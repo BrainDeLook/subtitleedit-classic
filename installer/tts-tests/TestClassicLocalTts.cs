@@ -29,7 +29,9 @@ class TestClassicLocalTts
  }
  static void Unit(string folder)
  {
-  Check(ClassicLocalTts.Catalog.Length==21 && ClassicLocalTts.Catalog.Count(e=>e.Id=="voxtraltts")==1,"twenty-one local engines registered, including Voxtral TTS");
+  var expected = "irodori cosy vox chatter fish index25 higgs firered kugel breeze f5 pocket vibe index dots confucius moss omni kokoro omnicpp zonos voxtraltts".Split(' ');
+  var ids = ClassicLocalTts.Catalog.Select(e => e.Id).ToArray();
+  Check(ids.Distinct().Count() == ids.Length && expected.All(id => ids.Contains(id)), "all stable local TTS engines registered without duplicates");
   foreach(var e in ClassicLocalTts.Catalog)foreach(var model in e.Models)foreach(var file in model.Files)Check(file.Bytes>0 && file.Hash.Length==64 && (file.File.EndsWith(".gguf") || file.Url != null),e.Id+" / "+model.Key+" complete model manifest");
   var cosy=ClassicLocalTts.Catalog.First(x=>x.Id=="cosy");Check(cosy.Models.All(m=>m.Files.Length==6) && cosy.Presets.Length==8,"CosyVoice stages all six companions and eight presets");
   var chatter=ClassicLocalTts.Catalog.First(x=>x.Id=="chatter");Check(chatter.LanguageChoices("Turbo").Single()=="en|English" && chatter.Languages.Any(l=>l.StartsWith("ru|")),"Turbo restricted to English; Base advertises Russian");
