@@ -37,7 +37,9 @@ class TestClassicSpeechExtensions
  {
   var engine=ClassicSpeechCatalog.Get(ClassicSpeechCatalog.Crisp,"parakeet");var model=engine.Models.First();
   Check(engine.Models.Any(m=>m.Name.StartsWith("parakeet-ultra-")) && engine.Models.Any(m=>m.Name.StartsWith("phonon2-")),"Ultra and Phonon-2 catalog entries");
-  Check(ClassicSpeechExtras.Catalog.Aligners.Count==14,"Canary Qwen and twelve language aligners");
+  var aligners = ClassicSpeechExtras.Catalog.Aligners.Select(a => a.Choice).ToArray();
+  var expected = "en de fr es it ja zh nl pt ar uk cs".Split(' ').Select(code => "wav2vec2-aligner-" + code).Concat(new[] { "canary-ctc", "qwen3-forced", "qwen3-forced-ultra" });
+  Check(!expected.Except(aligners).Any() && aligners.Distinct().Count()==aligners.Length,"Canary, Qwen including Ultra and twelve language aligners");
   foreach(var vad in ClassicSpeechExtras.VadChoices){var opt=new ClassicSpeechOptions{UseVad=true,Vad=vad,DetectSpeakers=true};var a=ClassicSpeechRunner.Arguments(engine,model,opt,"audio.wav","result",null,true);Check(a.Contains("--diarize-method") && a.Contains("sortformer") && a[a.IndexOf("--vad-model")+1]==ClassicSpeechExtras.VadPath(engine,opt),"typed VAD and speaker arguments: "+vad);}
   var other=ClassicSpeechCatalog.Get(ClassicSpeechCatalog.Qwen,null);var qwen=other.Models.First(m=>!m.Aligner);var args=ClassicSpeechRunner.Arguments(other,qwen,new ClassicSpeechOptions{UseVad=true,DetectSpeakers=true},"audio.wav","result","aligner.gguf",true);Check(!args.Contains("--vad") && !args.Contains("--diarize"),"Crisp-only flags cannot leak into Qwen CPP");
   var echo=ClassicSpeechCatalog.Get(ClassicSpeechCatalog.Crisp,"index-echo");var echoArgs=ClassicSpeechRunner.Arguments(echo,echo.Models[0],new ClassicSpeechOptions{Language="en",Vad="webrtc"},"audio.wav","result",null,true);Check(echoArgs.Contains("--target-lang") && !echoArgs.Contains("-l") && echoArgs[echoArgs.IndexOf("--vad-model")+1].EndsWith("ggml-silero-v6.2.0.bin"),"Index-Echo target language and compulsory Silero");
