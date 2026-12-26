@@ -31,16 +31,16 @@ class TestClassicActors
    var actors=(ListView)Get(form,"listViewActors");Check(actors.CheckBoxes && actors.Items.Count==3,"actor checkboxes include unnamed actor");
    foreach(ListViewItem i in actors.Items)i.Checked=i.Text=="Alice";
    Check((bool)Call(form,"CaptureSpeechActors"),"single actor accepted");
-   var filtered=(Subtitle)Call(form,"SpeakingSubtitle",sub,true);
+   var filtered=(Subtitle)Call(form,"SpeakingSubtitle",sub,true,null);
    Check(filtered.Paragraphs.Count==4 && filtered.Paragraphs[0].Text=="Alice one" && filtered.Paragraphs[2].Text=="Alice two" && filtered.Paragraphs[1].Text=="" && filtered.Paragraphs[3].Text=="","only selected actor reaches every speech engine; indices preserved");
    Check(sub.Paragraphs[1].Text=="Bob","source subtitle preserved");
    actors.Items.Cast<ListViewItem>().First(i=>i.Text=="Bob").Checked=true;Call(form,"CaptureSpeechActors");
-   filtered=(Subtitle)Call(form,"SpeakingSubtitle",sub,true);Check(filtered.Paragraphs[1].Text=="Bob" && filtered.Paragraphs[3].Text=="","multiple actor selection");
+   filtered=(Subtitle)Call(form,"SpeakingSubtitle",sub,true,null);Check(filtered.Paragraphs[1].Text=="Bob" && filtered.Paragraphs[3].Text=="","multiple actor selection");
    Call(form,"FillActorListView");Check(actors.CheckedItems.Count==2,"checkbox selection survives list rebuild");
    var engine=(Control)Get(form,"nikseComboBoxEngine");
    engine.Text="Qwen3 TTS (CrispASR / local)";Application.DoEvents();
    Check(actors.CheckedItems.Count==2,"actor selection survives Qwen switch");
-   Call(form,"CaptureSpeechActors");filtered=(Subtitle)Call(form,"SpeakingSubtitle",sub,true);
+   Call(form,"CaptureSpeechActors");filtered=(Subtitle)Call(form,"SpeakingSubtitle",sub,true,null);
    Check(filtered.Paragraphs[1].Text=="Bob" && filtered.Paragraphs[3].Text=="","Qwen receives only checked actors");
    using(var b=new Bitmap(form.Width,form.Height)){form.DrawToBitmap(b,new Rectangle(Point.Empty,b.Size));b.Save(Path.Combine(folder,"actors.png"));}
    var settings=ClassicDubbingSettings.Load();Check(!settings.RemoveAllSpeech,"existing settings default to selective removal");
