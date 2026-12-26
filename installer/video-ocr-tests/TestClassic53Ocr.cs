@@ -17,7 +17,8 @@ class TestClassic53Ocr
         {
             var pattern=ClassicOcrSearchReplace.Pattern("мир",false,false,true);var text=ClassicOcrSearchReplace.Replace("Мир, мирный и мир.",pattern,"$5",false,out var count);Check(count==2 && text=="$5, мирный и $5.","Unicode whole-word/literal-dollar replacement");
             text=ClassicOcrSearchReplace.Replace("123 abc",ClassicOcrSearchReplace.Pattern("(\\d+)",true,true,false),"[$1]",true,out count);Check(count==1 && text=="[123] abc","Regex replacement groups");
-            Check(ClassicCrispVideoOcr.PinnedVersion("cpu")=="0.17.14" && ClassicCrispVideoOcr.PinnedVersion("cuda")=="0.17.14","Stable OCR builds");
+            foreach (var variant in new[] { "cpu", "cuda" })
+                Check(ClassicCrispVideoOcr.EngineFolder(variant).EndsWith(Path.Combine("CrispEmbed", "0.17.21", variant), StringComparison.OrdinalIgnoreCase),"Stable OCR builds");
             typeof(Configuration).GetField("DataDirectory",BindingFlags.Static|BindingFlags.Public).SetValue(null,folder+Path.DirectorySeparatorChar);
             foreach(var language in new[]{"rus","eng","hrv","ron"})using(var rules=new ClassicVideoOcrRules(language))Check(rules.ReplaceList!=null,"Missing OCR dictionary "+language);
             Console.WriteLine("PASS: Unicode/whole-word/regex replacement, stable OCR versions and all bundled rule files");return;
@@ -29,7 +30,7 @@ class TestClassic53Ocr
         ClassicCrispVideoOcr.RecognizeAsync(groups,folder,options,CancellationToken.None,null).GetAwaiter().GetResult();
         Check(!string.IsNullOrWhiteSpace(groups[0].Text),"Native OCR produced no text");File.WriteAllText(Path.Combine(folder,"recognized.txt"),groups[0].Text);
         if(args.Length>5)Check(groups[0].Text.IndexOf(args[5],StringComparison.OrdinalIgnoreCase)>=0,"Native OCR did not match the known subtitle: "+groups[0].Text);
-        Console.WriteLine("PASS native CrispEmbed "+ClassicCrispVideoOcr.PinnedVersion(options.CrispVariant)+": "+groups[0].Text);
+        Console.WriteLine("PASS native CrispEmbed "+ClassicCrispVideoOcr.EngineFolder(options.CrispVariant)+": "+groups[0].Text);
     }
     static void Check(bool condition,string message){if(!condition)throw new Exception(message);}
 }
