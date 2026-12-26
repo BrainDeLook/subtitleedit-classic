@@ -6,7 +6,6 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
-using MessageBox = Nikse.SubtitleEdit.Forms.SeMsgBox.MessageBox;
 
 namespace Nikse.SubtitleEdit.Forms
 {
@@ -16,6 +15,7 @@ namespace Nikse.SubtitleEdit.Forms
         public bool AutoClose { get; internal set; }
         private readonly CancellationTokenSource _cancellationTokenSource;
         private readonly string _title;
+        private readonly Button _retry;
 
         public DownloadFfmpeg(string title)
         {
@@ -27,6 +27,19 @@ namespace Nikse.SubtitleEdit.Forms
             buttonCancel.Text = LanguageSettings.Current.General.Cancel;
             UiUtil.FixLargeFonts(this, buttonCancel);
             _cancellationTokenSource = new CancellationTokenSource();
+            _retry = new Button
+            {
+                Name = "buttonRetry", Text = ClassicLocalization.Text("Повторить", "Retry"),
+                Size = buttonCancel.Size, Anchor = buttonCancel.Anchor, Visible = false,
+                Location = new System.Drawing.Point(buttonCancel.Left - buttonCancel.Width - 6, buttonCancel.Top),
+                UseVisualStyleBackColor = true, TabIndex = buttonCancel.TabIndex - 1,
+            };
+            _retry.Click += DownloadFfmpeg_Shown;
+            Controls.Add(_retry);
+            labelPleaseWait.MaximumSize = new System.Drawing.Size(ClientSize.Width - 24, 0);
+            labelPleaseWait.Top = 12;
+            ClientSize = new System.Drawing.Size(ClientSize.Width, Math.Max(ClientSize.Height, 146));
+            FormClosed += (_, _) => _cancellationTokenSource.Cancel();
         }
 
         private void DownloadFfmpeg_KeyDown(object sender, KeyEventArgs e)
@@ -54,7 +67,7 @@ namespace Nikse.SubtitleEdit.Forms
             return Environment.OSVersion.Version.Major == 6 && Environment.OSVersion.Version.Minor == 1;
         }
 
-        private void DownloadFfmpeg_Shown(object sender, EventArgs e)
+        private async void DownloadFfmpeg_Shown(object sender, EventArgs e)
         {
             var url = ClassicRuntimePins.FfmpegUrl;
             if (IntPtr.Size == 4)
@@ -68,7 +81,7 @@ namespace Nikse.SubtitleEdit.Forms
 
             if (_title.Contains("ffprobe", StringComparison.OrdinalIgnoreCase))
             {
-                // ffmpeg902.zip contains only ffmpeg.exe; keep the separate probe package.
+                // ffmpeg91.zip contains only ffmpeg.exe; keep the separate probe package.
                 url = "https://github.com/SubtitleEdit/support-files/releases/download/ffmpeg-v8/ffprobe.zip";
                 if (IntPtr.Size == 4)
                 {
@@ -78,39 +91,45 @@ namespace Nikse.SubtitleEdit.Forms
 
             try
             {
+                _retry.Visible = false;
+                AcceptButton = null;
                 labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait;
                 Cursor = Cursors.WaitCursor;
                 using (var httpClient = DownloaderFactory.MakeHttpClient())
                 using (var downloadStream = new MemoryStream())
                 {
-                    var downloadTask = httpClient.DownloadAsync(url, downloadStream, new Progress<float>((progress) =>
+                    await httpClient.DownloadAsync(url, downloadStream, new Progress<float>(progress =>
                     {
+                        if (IsDisposed || Cursor != Cursors.WaitCursor)
+                        {
+                            return;
+                        }
+
                         var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
                         labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + "  " + pct + "%";
                     }), _cancellationTokenSource.Token);
 
-                    while (!downloadTask.IsCompleted && !downloadTask.IsCanceled)
+                    if (!IsDisposed && !_cancellationTokenSource.IsCancellationRequested)
                     {
-                        Application.DoEvents();
+                        CompleteDownload(downloadStream);
                     }
-
-                    if (downloadTask.IsCanceled)
-                    {
-                        DialogResult = DialogResult.Cancel;
-                        labelPleaseWait.Refresh();
-                        return;
-                    }
-
-                    CompleteDownload(downloadStream);
                 }
+            }
+            catch (OperationCanceledException) when (_cancellationTokenSource.IsCancellationRequested)
+            {
             }
             catch (Exception exception)
             {
-                labelPleaseWait.Text = string.Empty;
+                if (IsDisposed || _cancellationTokenSource.IsCancellationRequested)
+                {
+                    return;
+                }
+
                 Cursor = Cursors.Default;
-                MessageBox.Show($"Unable to download {url}!" + Environment.NewLine + Environment.NewLine +
-                    exception.Message + Environment.NewLine + Environment.NewLine + exception.StackTrace);
-                DialogResult = DialogResult.Cancel;
+                var heading = ClassicLocalization.Text("Не удалось скачать", "Unable to download");
+                labelPleaseWait.Text = $"{heading} {_title}.{Environment.NewLine}{exception.Message}";
+                _retry.Visible = true;
+                AcceptButton = _retry;
             }
         }
 
@@ -138,9 +157,7 @@ namespace Nikse.SubtitleEdit.Forms
             var hash = Utilities.GetSha512Hash(downloadStream.ToArray());
             if (!sha512Hashes.Contains(hash) && !ClassicRuntimePins.ApprovedFfmpeg(downloadStream.ToArray()))
             {
-                MessageBox.Show("ffmpeg SHA 512 hash does not match - download aborted!"); ;
-                DialogResult = DialogResult.Cancel;
-                return;
+                throw new InvalidDataException(ClassicLocalization.Text("Контрольная сумма FFmpeg не совпала.", "The FFmpeg checksum did not match."));
             }
 
             downloadStream.Position = 0;

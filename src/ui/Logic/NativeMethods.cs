@@ -32,6 +32,19 @@ namespace Nikse.SubtitleEdit.Logic
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Ansi, BestFitMapping = false)]
         internal static extern IntPtr LoadLibrary(string dllToLoad);
 
+        [DllImport("kernel32.dll", EntryPoint = "LoadLibraryExW", ExactSpelling = true, SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern IntPtr LoadLibraryEx(string path, IntPtr reserved, uint flags);
+
+        internal static IntPtr LoadPlayerLibrary(string fileName)
+        {
+            // Resolve adjacent player dependencies without changing the process working directory.
+            const uint loadWithAlteredSearchPath = 0x00000008;
+            return Configuration.IsRunningOnWindows && System.IO.Path.IsPathRooted(fileName)
+                ? LoadLibraryEx(fileName, IntPtr.Zero, loadWithAlteredSearchPath)
+                : CrossLoadLibrary(fileName);
+        }
+
+
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Ansi, BestFitMapping = false)]
         internal static extern IntPtr GetProcAddress(IntPtr hModule, string procedureName);
 

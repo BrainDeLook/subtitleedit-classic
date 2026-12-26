@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 namespace Nikse.SubtitleEdit.Controls
 {
@@ -17,6 +18,20 @@ namespace Nikse.SubtitleEdit.Controls
             var row=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false,Padding=new Padding(10,5,10,5)};Controls.Add(row);
             _play=Button(row,"▶ / Ⅱ",()=>player.TogglePlayPause());Button(row,"−5 s",()=>player.CurrentPosition=Math.Max(0,player.CurrentPosition-5));Button(row,"+5 s",()=>player.CurrentPosition=Math.Min(player.Duration,player.CurrentPosition+5));
             Button(row,"CC",()=>{player.PreviewSubtitlesVisible=!player.PreviewSubtitlesVisible;player.LastParagraph=null;});Button(row,"⛶",exit);row.Controls.Add(_clock);
+            if(player.ShowVideoFlipButton)Button(row,"↔",()=>player.CycleVideoFlipAction?.Invoke());
+            var buttons = row.Controls.OfType<Button>().ToArray();
+            void FitCommands()
+            {
+                var available = row.ClientSize.Width - row.Padding.Horizontal;
+                var clockWidth = TextRenderer.MeasureText("00:00:00", _clock.Font).Width + _clock.Margin.Horizontal;
+                var showClock = available >= clockWidth + buttons.Length * 62;
+                _clock.Visible = showClock;
+                if (showClock) available -= clockWidth;
+                var width = Math.Max(1, Math.Min(76, available / buttons.Length - buttons[0].Margin.Horizontal));
+                foreach (var button in buttons) button.Width = width;
+            }
+            row.SizeChanged += (_, _) => FitCommands();
+            FitCommands();
             _mouse=Cursor.Position;_timer.Tick+=(sender,e)=>TickControls();_timer.Start();
         }
         private Button Button(FlowLayoutPanel row,string text,Action action)

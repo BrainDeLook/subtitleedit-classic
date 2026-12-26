@@ -49,6 +49,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                 case TextToSpeechEngineId.SupertonicCrisp: return "Supertonic (CrispASR)";
                 case TextToSpeechEngineId.KugelAudio: return "KugelAudio (audio.cpp)";
                 case TextToSpeechEngineId.ZonosCrisp: return "Zonos TTS (CrispASR)";
+                case TextToSpeechEngineId.IrodoriCrisp: return "Irodori TTS v3 (CrispASR)";
                 case TextToSpeechEngineId.OmniStandalone: return "OmniVoice TTS";
                 case TextToSpeechEngineId.Qwen3Crisp: return "Qwen3 TTS (CrispASR)";
                 case TextToSpeechEngineId.VibeCrisp: return "VibeVoice (CrispASR)";
@@ -88,11 +89,12 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                 if (string.IsNullOrEmpty(item.Model)) item.Model = selected ? nikseComboBoxRegion.Text : Configuration.Settings.Tools.TextToSpeechElevenLabsModel;
                 if (string.IsNullOrEmpty(item.Language)) item.Language = ClassicElevenLabs.LanguageCode(selected ? nikseComboBoxLanguage.Text : Configuration.Settings.Tools.TextToSpeechElevenLabsLanguage, item.Model);
             }
+            item.SpokenText = SpokenTextOverride(paragraph);
             item.Text = paragraph.Text; item.StartMs = (long)Math.Round(paragraph.StartTime.TotalMilliseconds); item.EndMs = (long)Math.Round(paragraph.EndTime.TotalMilliseconds);
             item.CueMetadata = new ClassicTtsCueMetadata { Forced = paragraph.Forced, IsComment = paragraph.IsComment, Region = paragraph.Region, MarginL = paragraph.MarginL, MarginR = paragraph.MarginR, MarginV = paragraph.MarginV, Effect = paragraph.Effect, Language = paragraph.Language, Style = paragraph.Style, NewSection = paragraph.NewSection, Bookmark = paragraph.Bookmark };
             item.Actor = paragraph.Actor ?? ""; item.Style = paragraph.Extra ?? ""; item.Layer = paragraph.Layer; item.AudioFileName = audio?.Filename ?? ""; item.SpeedFactor = audio?.Factor ?? 1; item.Include = include;
             var reference = ClassicQwenReference.List(false).FirstOrDefault(v => v.Id == item.VoiceName || v.Name == item.VoiceName);
-            if (reference != null) { item.VoiceDisplayName = reference.Name; item.VoiceName = reference.Id; item.VoiceFileName = Path.Combine(ClassicQwenReference.Folder, reference.Id + ".wav"); item.VoiceTranscript = File.ReadAllText(Path.Combine(ClassicQwenReference.Folder, reference.Id + ".txt")); }
+            if (reference != null && !item.PerLineVoice) { item.VoiceDisplayName = reference.Name; item.VoiceName = reference.Id; item.VoiceFileName = Path.Combine(ClassicQwenReference.Folder, reference.Id + ".wav"); item.VoiceTranscript = File.ReadAllText(Path.Combine(ClassicQwenReference.Folder, reference.Id + ".txt")); }
             return item;
         }
         public static ClassicTtsSessionItem CloneSessionRow(ClassicTtsSessionItem row) => Newtonsoft.Json.JsonConvert.DeserializeObject<ClassicTtsSessionItem>(Newtonsoft.Json.JsonConvert.SerializeObject(row));
@@ -109,12 +111,14 @@ namespace Nikse.SubtitleEdit.Forms.Tts
         public void RestoreSessionRow(Paragraph paragraph, ClassicTtsSessionItem item)
         {
             var copy = CloneSessionRow(item); _speechSessionRows[paragraph.Id] = copy;
+            SetSpokenTextOverride(paragraph, copy.SpokenText);
             paragraph.Text = copy.Text; paragraph.StartTime.TotalMilliseconds = copy.StartMs; paragraph.EndTime.TotalMilliseconds = copy.EndMs;
         }
         private void RememberRegeneratedSessionRow(Paragraph paragraph, string voice, FileNameAndSpeedFactor audio)
         {
             var item = CaptureSessionRow(paragraph, audio, true);
-            if (_perLineOriginal == null || !item.PerLineVoice) {
+            if (voice != CloneFromVideoVoiceId) {
+                item.PerLineVoice = false;
                 if (item.VoiceName != voice) { item.VoiceFileName = ""; item.VoiceTranscript = ""; }
                 item.VoiceName = voice;
             }
@@ -176,6 +180,8 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                     {
                         var transcript = item.VoiceTranscript;
                         var reference = await ClassicQwenReference.ImportAsync(item.VoiceFileName, string.IsNullOrEmpty(item.VoiceDisplayName) ? item.VoiceName : item.VoiceDisplayName, transcript ?? "", 0, Math.Min(30, ClassicVoiceAssets.WaveSeconds(item.VoiceFileName)), true, _compatibleCancellation.Token, false);
+                        reference.PerLine = item.PerLineVoice;
+                        File.WriteAllText(Path.Combine(ClassicQwenReference.Folder, reference.Id + ".json"), Newtonsoft.Json.JsonConvert.SerializeObject(reference));
                         id = reference.Id; imported.Add(item.VoiceFileName, id); addedReferences.Add(reference);
                     }
                     item.VoiceName = id; item.VoiceFileName = Path.Combine(ClassicQwenReference.Folder, id + ".wav");
@@ -184,7 +190,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                 var info = video == null ? null : await Task.Run(() => UiUtil.GetVideoInfo(video));
                 _compatibleCancellation.Token.ThrowIfCancellationRequested();
                 var videoChanged = !string.Equals(_videoFileName, video, StringComparison.OrdinalIgnoreCase);
-                _subtitle.Paragraphs.Clear(); _speechSessionRows.Clear();
+                _subtitle.Paragraphs.Clear(); _speechSessionRows.Clear(); _spokenTextOverrides.Clear();
                 _subtitle.Header = session.SubtitleHeader ?? ""; _subtitle.Footer = session.SubtitleFooter ?? ""; _subtitle.FileName = session.SubtitleFileName ?? "";
                 foreach (var item in session.Items)
                 {
@@ -192,6 +198,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                     var metadata = item.CueMetadata;
                     if (metadata != null) { p.Forced = metadata.Forced; p.IsComment = metadata.IsComment; p.Region = metadata.Region; p.MarginL = metadata.MarginL; p.MarginR = metadata.MarginR; p.MarginV = metadata.MarginV; p.Effect = metadata.Effect; p.Language = metadata.Language; p.Style = metadata.Style; p.NewSection = metadata.NewSection; p.Bookmark = metadata.Bookmark; }
                     _subtitle.Paragraphs.Add(p); _speechSessionRows[p.Id] = item;
+                    SetSpokenTextOverride(p, item.SpokenText);
                 }
                 _subtitle.Renumber(); _subtitleFormat = string.IsNullOrWhiteSpace(_subtitle.Header) ? (SubtitleFormat)new SubRip() : new AdvancedSubStationAlpha();
                 _videoFileName = video; _videoInfo = info; _restoredSpeechSession = session; _perLineOriginal = null; _silentSpeechRows.Clear(); _castSpeakerNames.Clear(); _speechActorFilter = null;

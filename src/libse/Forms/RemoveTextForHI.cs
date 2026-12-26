@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Forms.FixCommonErrors;
 using System;
 using System.Collections.Generic;
@@ -20,6 +20,7 @@ namespace Nikse.SubtitleEdit.Core.Forms
         private readonly RemoveInterjection _removeInterjection;
         private IList<string> _interjections;
         private IList<string> _interjectionsSkipIfStartsWith;
+        private IDictionary<string, IList<InterjectionPunctuationRule>> _interjectionPunctuationRules;
 
         public RemoveTextForHI(RemoveTextForHISettings removeTextForHISettings)
         {
@@ -875,6 +876,7 @@ namespace Nikse.SubtitleEdit.Core.Forms
 
             // change unicode symbol U2010 with normal dash
             var input = inputWithoutUnicodeReplace.Replace("\u2010", "-");
+            input = ReplaceLeadingDialogDashes(input, out var dialogDash, out var dialogDashSpace);
             var originalAfterU2010Replace = input;
 
             var text = RemoveColon(input);
@@ -1017,7 +1019,7 @@ namespace Nikse.SubtitleEdit.Core.Forms
             text = text.Replace("<b> </b>", " ");
             text = text.Replace("<u></u>", string.Empty);
             text = text.Replace("<u> </u>", " ");
-            text = RemoveEmptyFontTag(text);
+            text = RemoveEmptyFontTags(text);
             text = text.Replace("  ", " ").Trim();
             text = RemoveColon(text);
             text = RemoveLineIfAllUppercase(text);
@@ -1034,6 +1036,7 @@ namespace Nikse.SubtitleEdit.Core.Forms
                 _interjectionRemoveContext.OnlySeparatedLines = Settings.RemoveInterjectionsOnlySeparateLine;
                 _interjectionRemoveContext.Interjections = _interjections;
                 _interjectionRemoveContext.InterjectionsSkipIfStartsWith = _interjectionsSkipIfStartsWith;
+                _interjectionRemoveContext.PunctuationRules = _interjectionPunctuationRules;
                 text = _removeInterjection.Invoke(_interjectionRemoveContext);
             }
 
@@ -1058,7 +1061,14 @@ namespace Nikse.SubtitleEdit.Core.Forms
                     var splitIndex = temp.StrippedText.LastIndexOfAny(splitChars);
                     if (splitIndex > 0)
                     {
-                        text = temp.Pre + temp.StrippedText.Insert(splitIndex + 1, Environment.NewLine) + temp.Post;
+                        // trim around the split: joining the lines left " - Do you..." with a
+                        // leading space, so the dialog check below missed the dash and added a
+                        // second one: "- - Do you..." (#17602)
+                        text = temp.Pre +
+                               temp.StrippedText.Substring(0, splitIndex + 1).TrimEnd() +
+                               Environment.NewLine +
+                               temp.StrippedText.Substring(splitIndex + 1).TrimStart() +
+                               temp.Post;
                     }
                 }
             }
@@ -1214,6 +1224,8 @@ namespace Nikse.SubtitleEdit.Core.Forms
                 return inputWithoutUnicodeReplace;
             }
 
+            if (dialogDash != '\0') text = RestoreLeadingDialogDashes(text, dialogDash, dialogDashSpace);
+
             if (inputWithoutUnicodeReplace.Contains("\u2010") && !inputWithoutUnicodeReplace.Contains("-"))
             {
                 text = text.Replace("-", "\u2010"); // try to keep original dashes
@@ -1222,34 +1234,262 @@ namespace Nikse.SubtitleEdit.Core.Forms
             return text.Trim();
         }
 
-        private static string RemoveEmptyFontTag(string text)
-        {
-            var indexOfStartFont = text.IndexOf("<font ", StringComparison.OrdinalIgnoreCase);
-            if (indexOfStartFont >= 0)
-            {
-                var indexOfEndFont = text.IndexOf("</font>", StringComparison.OrdinalIgnoreCase);
-                if (indexOfEndFont > indexOfStartFont)
-                {
-                    var startTagBefore = text.Substring(0, indexOfEndFont).LastIndexOf('<');
-                    if (startTagBefore == indexOfStartFont)
-                    {
-                        var lastTwo = text.Substring(indexOfEndFont - 2, 2);
-                        if (lastTwo.TrimEnd().EndsWith('>'))
-                        {
-                            text = text.Remove(indexOfStartFont, indexOfEndFont + "</font>".Length - indexOfStartFont);
-                            if (lastTwo.EndsWith(' '))
-                            {
-                                text = text.Insert(indexOfStartFont, " ");
-                            }
+        private const char EnDash = '\u2013';
+        private const char EmDash = '\u2014';
 
-                            text = text.Replace("  ", " ");
+        /// <summary>
+        /// Index of the first char of a line after leading white space, html tags and ASSA tags.
+        /// </summary>
+        private static int IndexOfLineContentStart(string line)
+        {
+            var i = 0;
+            while (i < line.Length)
+            {
+                var c = line[i];
+                if (c == ' ' || c == '\t')
+                {
+                    i++;
+                }
+                else if (c == '<' || c == '{')
+                {
+                    var end = line.IndexOf(c == '<' ? '>' : '}', i + 1);
+                    if (end < 0)
+                    {
+                        break;
+                    }
+
+                    i = end + 1;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            return i;
+        }
+
+        /// <summary>
+        /// When the lines of a text use en or em dashes (and no hyphens) as dialog dashes,
+        /// replace those leading dashes with "- ". The dash used and whether it was followed
+        /// by a space are returned so <see cref="RestoreLeadingDialogDashes"/> can undo it.
+        /// </summary>
+        public static string ReplaceLeadingDialogDashes(string text, out char dash, out bool spaceAfter)
+        {
+            dash = '\0';
+            spaceAfter = true;
+            if (text.IndexOf(EnDash) < 0 && text.IndexOf(EmDash) < 0)
+            {
+                return text;
+            }
+
+            var lines = text.SplitToLines();
+            if (lines.Count < 2)
+            {
+                return text; // a single line dash is not a dialog
+            }
+
+            var dashIndices = new int[lines.Count];
+            for (var i = 0; i < lines.Count; i++)
+            {
+                var line = lines[i];
+                var idx = IndexOfLineContentStart(line);
+                dashIndices[i] = -1;
+                if (idx >= line.Length)
+                {
+                    continue;
+                }
+
+                var c = line[idx];
+                if (c == '-')
+                {
+                    return text; // hyphen dialog dashes, leave everything as is
+                }
+
+                if (c != EnDash && c != EmDash)
+                {
+                    continue;
+                }
+
+                var next = idx + 1 < line.Length ? line[idx + 1] : '\0';
+                if (next == c || next == '-')
+                {
+                    continue; // "––" or "—-" is not a dialog dash
+                }
+
+                if (dash == '\0')
+                {
+                    dash = c;
+                    spaceAfter = next == ' ';
+                }
+                else if (dash != c)
+                {
+                    dash = '\0';
+                    return text; // mixed dash types
+                }
+
+                dashIndices[i] = idx;
+            }
+
+            if (dash == '\0')
+            {
+                return text;
+            }
+
+            var sb = new StringBuilder(text.Length + lines.Count);
+            for (var i = 0; i < lines.Count; i++)
+            {
+                if (i > 0)
+                {
+                    sb.Append(Environment.NewLine);
+                }
+
+                var line = lines[i];
+                var idx = dashIndices[i];
+                if (idx < 0)
+                {
+                    sb.Append(line);
+                    continue;
+                }
+
+                var rest = line.Substring(idx + 1).TrimStart(' ');
+                sb.Append(line, 0, idx).Append("- ").Append(rest);
+            }
+
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Turn leading "-" dialog dashes back into the dash style found by
+        /// <see cref="ReplaceLeadingDialogDashes"/>.
+        /// </summary>
+        public static string RestoreLeadingDialogDashes(string text, char dash, bool spaceAfter)
+        {
+            var lines = text.SplitToLines();
+            var changed = false;
+            for (var i = 0; i < lines.Count; i++)
+            {
+                var line = lines[i];
+                var idx = IndexOfLineContentStart(line);
+                if (idx >= line.Length || line[idx] != '-' || (idx + 1 < line.Length && line[idx + 1] == '-'))
+                {
+                    continue;
+                }
+
+                var rest = line.Substring(idx + 1).TrimStart(' ');
+                lines[i] = line.Substring(0, idx) + dash + (spaceAfter && rest.Length > 0 ? " " : string.Empty) + rest;
+                changed = true;
+            }
+
+            return changed ? string.Join(Environment.NewLine, lines) : text;
+        }
+
+        private static string RemoveEmptyFontTags(string text)
+        {
+            const string opening = "<font";
+            const string closing = "</font>";
+            var first = text.IndexOf(opening, StringComparison.OrdinalIgnoreCase);
+            if (first < 0)
+            {
+                return text;
+            }
+
+            var result = new StringBuilder(text.Length);
+            result.Append(text, 0, first);
+            var pending = new Stack<(int Start, int Length)>();
+            var removed = 0;
+            for (var i = first; i < text.Length; i++)
+            {
+                if (text[i] == '<')
+                {
+                    var rest = text.AsSpan(i);
+                    if (pending.Count > 0 && rest.StartsWith(closing, StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Remove only the opening tag. Its whitespace is already in the output.
+                        var tag = pending.Pop();
+                        result.Remove(tag.Start, tag.Length);
+                        removed++;
+                        i += closing.Length - 1;
+                        continue;
+                    }
+
+                    if (rest.StartsWith(opening, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var end = FindFontTagEnd(text, i + opening.Length);
+                        if (end >= 0)
+                        {
+                            var length = end - i + 1;
+                            pending.Push((result.Length, length));
+                            result.Append(text, i, length);
+                            i = end;
+                            continue;
                         }
                     }
                 }
+
+                // Any real content makes every enclosing font tag non-empty.
+                if (!char.IsWhiteSpace(text[i]))
+                {
+                    pending.Clear();
+                }
+
+                result.Append(text[i]);
+            }
+
+            if (removed == 0)
+            {
+                return text;
+            }
+
+            // Adjacent empty tags can leave a run of spaces. Keep the existing
+            // limit of one space-reduction pass per removal.
+            text = result.ToString();
+            while (removed-- > 0 && text.Contains("  "))
+            {
+                text = text.Replace("  ", " ");
             }
 
             return text;
         }
+
+        private static int FindFontTagEnd(string text, int start)
+        {
+            bool IsBoundary(int index) => index < text.Length && (text[index] == '>' || char.IsWhiteSpace(text[index]));
+
+            if (!IsBoundary(start))
+            {
+                return -1;
+            }
+
+            for (var i = start; i < text.Length; i++)
+            {
+                switch (text[i])
+                {
+                    case '>':
+                        return i;
+                    case '<':
+                        return -1; // A new tag starts before this one closes.
+                    case '"':
+                    case '\'':
+                        // An apostrophe in an unquoted value must not pair with a later tag.
+                        if (!text.AsSpan(start, i - start).TrimEnd().EndsWith("=".AsSpan()))
+                        {
+                            return -1;
+                        }
+
+                        // Skip quoted attribute values, including literal '<' and '>'.
+                        i = text.IndexOf(text[i], i + 1);
+                        if (i < 0 || !IsBoundary(i + 1))
+                        {
+                            return -1;
+                        }
+                        break;
+                }
+            }
+
+            return -1;
+        }
+
 
         private void AddWarning()
         {
@@ -1549,16 +1789,23 @@ namespace Nikse.SubtitleEdit.Core.Forms
                 return text;
             }
 
+            var whitelist = Settings.UppercaseWhitelist;
+
             var sb = new StringBuilder();
-            char[] endTrimChars = { '.', '!', '?', ':' };
+            // Commas, semicolons and quote marks too: IsAllUppercase accepts them, so a
+            // whitelisted word punctuated any other way ("OK," / '"OK"') failed the lookup
+            // below and the whole line was deleted.
+            char[] endTrimChars = { '.', '!', '?', ':', ',', ';', '"', '\'', '\u201d', '\u2019' };
             char[] trimChars = { ' ', '-', '—' };
             foreach (var line in text.SplitToLines())
             {
                 var lineNoHtml = HtmlUtil.RemoveHtmlTags(line, true);
-                if (lineNoHtml == lineNoHtml.ToUpperInvariant() && lineNoHtml != lineNoHtml.ToLowerInvariant())
+                if (Utilities.IsAllUppercase(lineNoHtml) && Utilities.HasUppercase(lineNoHtml))
                 {
-                    var temp = lineNoHtml.TrimEnd(endTrimChars).Trim().Trim(trimChars);
-                    if (temp.Length == 1 || temp == "YES" || temp == "NO" || temp == "WHY" || temp == "HI" || temp == "OK")
+                    var temp = lineNoHtml.Trim(endTrimChars).Trim().Trim(trimChars);
+                    // Single-letter lines (e.g. "I") are always kept; otherwise keep only the
+                    // user-configurable whitelist words / acronyms (OK, TV, WWE, ...) - issue #11563.
+                    if (temp.Length == 1 || whitelist.Contains(temp))
                     {
                         sb.AppendLine(line);
                     }
@@ -1609,16 +1856,48 @@ namespace Nikse.SubtitleEdit.Core.Forms
 
         public static IList<string> GetInterjectionList(string twoLetterIsoLanguageName, out List<string> skipIfStartsWith)
         {
-            var interjections = InterjectionsRepository.LoadInterjections(twoLetterIsoLanguageName);
+            return GetInterjectionList(twoLetterIsoLanguageName, out skipIfStartsWith, out _);
+        }
 
-            skipIfStartsWith = interjections.SkipIfStartsWith;
-
+        private static IList<string> GetInterjectionList(string language, out List<string> skipIfStartsWith,
+            out IDictionary<string, IList<InterjectionPunctuationRule>> punctuationRules)
+        {
+            var interjections = InterjectionsRepository.LoadInterjections(language);
             var interjectionList = new HashSet<string>();
-            foreach (var s in interjections.Interjections)
+            var rules = new Dictionary<string, IList<InterjectionPunctuationRule>>(StringComparer.OrdinalIgnoreCase);
+            var bareWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in interjections.Interjections)
             {
+                // Matching is on the word itself (with \b word boundaries), and the punctuation
+                // around it is cleaned up afterwards, so an entry written the way it appears in a
+                // subtitle ("Hein ?", "¡Ay!", "Ben...") could never match: \b next to punctuation
+                // needs a letter on the other side. Match on the word (#12065)...
+                var s = TrimInterjectionPunctuation(entry);
                 if (s.Length <= 0)
                 {
                     continue;
+                }
+
+                // ...but keep the entry's punctuation as a condition: in many languages a word is
+                // only an interjection with certain punctuation, so "hein ?" must not match a bare
+                // "hein" or "hein !". An entry without punctuation matches whatever follows.
+                var trimmed = entry.Trim(InterjectionSpaceChars);
+                var start = trimmed.IndexOf(s, StringComparison.Ordinal);
+                var prefix = start > 0 ? RemoveInterjectionSpaces(trimmed.Substring(0, start)) : string.Empty;
+                var suffix = start >= 0 ? RemoveInterjectionSpaces(trimmed.Substring(start + s.Length)) : string.Empty;
+                if (prefix.Length == 0 && suffix.Length == 0)
+                {
+                    bareWords.Add(s);
+                }
+                else
+                {
+                    if (!rules.TryGetValue(s, out var list))
+                    {
+                        list = new List<InterjectionPunctuationRule>();
+                        rules.Add(s, list);
+                    }
+
+                    list.Add(new InterjectionPunctuationRule(prefix, suffix));
                 }
 
                 interjectionList.Add(s);
@@ -1629,13 +1908,55 @@ namespace Nikse.SubtitleEdit.Core.Forms
 
             var sortedList = new List<string>(interjectionList);
             sortedList.Sort((a, b) => b.Length.CompareTo(a.Length));
+            foreach (var word in bareWords)
+            {
+                rules.Remove(word);
+            }
+
+            punctuationRules = rules;
+
+            // The skip list is compared from where the interjection starts, so a leading "¡"/"¿"
+            // or a trailing "?" in an entry would stop it from ever matching either.
+            var skip = new List<string>();
+            if (interjections.SkipIfStartsWith != null)
+            {
+                foreach (var entry in interjections.SkipIfStartsWith)
+                {
+                    var s = TrimInterjectionPunctuation(entry);
+                    if (s.Length > 0 && !skip.Contains(s))
+                    {
+                        skip.Add(s);
+                    }
+                }
+            }
+
+            skipIfStartsWith = skip;
             return sortedList;
         }
 
-        public void ReloadInterjection(string twoLetterIsoLanguageName)
+        public void ReloadInterjection(string language)
         {
-            _interjections = GetInterjectionList(twoLetterIsoLanguageName, out var skipList);
-            _interjectionsSkipIfStartsWith = skipList;
+            _interjections = GetInterjectionList(language, out var skip, out _interjectionPunctuationRules);
+            _interjectionsSkipIfStartsWith = skip;
+        }
+
+        private static readonly char[] InterjectionTrimChars = { ' ', '\t', ' ', ' ', '¡', '¿', '!', '?', '.', '…', ',', ';', ':' };
+
+        private static readonly char[] InterjectionSpaceChars = { ' ', '\t', '\u00A0', '\u202F', '\u2009' };
+
+        private static string RemoveInterjectionSpaces(string s)
+        {
+            foreach (var c in InterjectionSpaceChars)
+            {
+                s = s.Replace(c.ToString(), string.Empty);
+            }
+
+            return s;
+        }
+
+        private static string TrimInterjectionPunctuation(string s)
+        {
+            return s == null ? string.Empty : s.Trim(InterjectionTrimChars);
         }
     }
 }

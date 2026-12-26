@@ -1,7 +1,9 @@
 ﻿using Nikse.SubtitleEdit.Core.Enums;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -23,6 +25,20 @@ namespace Nikse.SubtitleEdit.Core.Common
 
         public SubtitleFormat OriginalFormat { get; set; }
         public Encoding OriginalEncoding { get; private set; }
+
+        // These exact types detect their format by parsing, so the successful probe can also load the file.
+        private static readonly HashSet<Type> FormatsThatLoadToDetect = new HashSet<Type>
+        {
+            typeof(SubRip),
+            typeof(AdvancedSubStationAlpha),
+            typeof(SubStationAlpha),
+            typeof(WebVTT),
+            typeof(Sami),
+            typeof(YouTubeSbv),
+            typeof(Json),
+        };
+
+        private static readonly ConcurrentDictionary<Type, string[]> AlternateExtensionsByType = new ConcurrentDictionary<Type, string[]>();
 
         public List<HistoryItem> HistoryItems { get; }
         public bool CanUndo => HistoryItems.Count > 0;
@@ -255,7 +271,7 @@ namespace Nikse.SubtitleEdit.Core.Common
             List<string> lines;
             try
             {
-                lines = ReadLinesFromFile(fileName, null, out var encoding);
+                lines = ReadLinesFromFile(fileName, null, out var encoding, out _);
                 subtitle.OriginalEncoding = encoding;
             }
             catch (Exception exception)
@@ -264,26 +280,7 @@ namespace Nikse.SubtitleEdit.Core.Common
                 return null;
             }
 
-            var ext = Path.GetExtension(fileName).ToLowerInvariant();
-            foreach (var subtitleFormat in formatsToLookFor.Where(p => p.Extension == ext && !p.Name.StartsWith("Unknown", StringComparison.Ordinal)))
-            {
-                if (subtitleFormat.IsMine(lines, fileName))
-                {
-                    subtitle.FinalizeFormat(fileName, false, null, lines, subtitleFormat, true);
-                    return subtitle;
-                }
-            }
-
-            foreach (var subtitleFormat in formatsToLookFor.Where(p => p.Extension != ext || p.Name.StartsWith("Unknown", StringComparison.Ordinal)))
-            {
-                if (subtitleFormat.IsMine(lines, fileName))
-                {
-                    subtitle.FinalizeFormat(fileName, false, null, lines, subtitleFormat, true);
-                    return subtitle;
-                }
-            }
-
-            return null;
+            return subtitle.DetectTextFormat(formatsToLookFor, fileName, lines, false, null, true) != null ? subtitle : null;
         }
 
         public SubtitleFormat LoadSubtitle(string fileName, out Encoding encoding, Encoding useThisEncoding)
@@ -293,83 +290,166 @@ namespace Nikse.SubtitleEdit.Core.Common
 
         public SubtitleFormat LoadSubtitle(string fileName, out Encoding encoding, Encoding useThisEncoding, bool batchMode, double? sourceFrameRate = null, bool loadSubtitle = true)
         {
+            return LoadSubtitle(fileName, out encoding, useThisEncoding, out _, batchMode, sourceFrameRate, loadSubtitle);
+        }
+
+        public SubtitleFormat LoadSubtitle(string fileName, out Encoding encoding, Encoding useThisEncoding, out List<string> lines, bool batchMode = false, double? sourceFrameRate = null, bool loadSubtitle = true)
+        {
             FileName = fileName;
             Paragraphs = new List<Paragraph>();
-            List<string> lines;
+            bool fromWord;
             try
             {
-                lines = ReadLinesFromFile(fileName, useThisEncoding, out encoding);
+                lines = ReadLinesFromFile(fileName, useThisEncoding, out encoding, out fromWord);
             }
             catch (Exception exception)
             {
                 System.Diagnostics.Debug.WriteLine(exception.Message);
                 encoding = Encoding.UTF8;
+                lines = null;
                 return null;
             }
 
-            var ext = Path.GetExtension(fileName).ToLowerInvariant();
-            foreach (var subtitleFormat in SubtitleFormat.AllSubtitleFormats.Where(p => p.Extension == ext && !p.Name.StartsWith("Unknown", StringComparison.Ordinal)))
+            var format = DetectTextFormat(SubtitleFormat.AllSubtitleFormats, fileName, lines, batchMode, sourceFrameRate, loadSubtitle);
+            if (format != null)
             {
-                if (subtitleFormat.IsMine(lines, fileName))
-                {
-                    return FinalizeFormat(fileName, batchMode, sourceFrameRate, lines, subtitleFormat, loadSubtitle);
-                }
+                return format;
             }
 
-            foreach (var subtitleFormat in SubtitleFormat.AllSubtitleFormats.Where(p => p.Extension != ext || p.Name.StartsWith("Unknown", StringComparison.Ordinal)))
+            if (fromWord)
             {
-                if (subtitleFormat.IsMine(lines, fileName))
-                {
-                    return FinalizeFormat(fileName, batchMode, sourceFrameRate, lines, subtitleFormat, loadSubtitle);
-                }
+                var guessed = new UnknownFormatImporter { UseFrames = true }.AutoGuessImport(lines, string.Empty);
+                if (guessed.Paragraphs.Count == 0) return null;
+                Header = guessed.Header;
+                if (loadSubtitle) Paragraphs = guessed.Paragraphs;
+                return OriginalFormat = guessed.OriginalFormat ?? new SubRip();
             }
 
             if (useThisEncoding == null && encoding?.CodePage!=Encoding.Unicode.CodePage && MayBeUtf16(fileName))
             {
-                return LoadSubtitle(fileName, out encoding, Encoding.Unicode);
+                return LoadSubtitle(fileName, out encoding, Encoding.Unicode, out lines, batchMode, sourceFrameRate, loadSubtitle);
             }
 
             return null;
         }
 
-        private static List<string> ReadLinesFromFile(string fileName, Encoding useThisEncoding, out Encoding encoding)
+        private static List<string> ReadLinesFromFile(string fileName, Encoding useThisEncoding, out Encoding encoding, out bool fromWord)
         {
-            StreamReader sr;
-            if (useThisEncoding != null)
+            var extension = Path.GetExtension(fileName);
+            fromWord = false;
+            if (extension.Equals(".doc", StringComparison.OrdinalIgnoreCase) || extension.Equals(".docx", StringComparison.OrdinalIgnoreCase))
             {
-                sr = new StreamReader(fileName, useThisEncoding);
-            }
-            else
-            {
-                try
+                var wordLines = WordDocumentReader.GetLines(fileName);
+                fromWord = wordLines != null || extension.Equals(".docx", StringComparison.OrdinalIgnoreCase);
+                if (fromWord)
                 {
-                    sr = new StreamReader(fileName, LanguageAutoDetect.GetEncodingFromFile(fileName), true);
-                }
-                catch
-                {
-                    var fs = new FileStream(fileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                    sr = new StreamReader(fs);
+                    encoding = Encoding.UTF8;
+                    return wordLines ?? new List<string>();
                 }
             }
 
-            encoding = sr.CurrentEncoding;
-            var lines = sr.ReadToEnd().SplitToLines();
-            sr.Close();
-            sr.Dispose();
-            return lines;
+            var requestedEncoding = useThisEncoding ?? LanguageAutoDetect.GetEncodingFromFile(fileName);
+            return FileUtil.ReadAllTextShared(fileName, requestedEncoding, out encoding).SplitToLines();
         }
 
-        private SubtitleFormat FinalizeFormat(string fileName, bool batchMode, double? sourceFrameRate, List<string> lines, SubtitleFormat subtitleFormat, bool loadSubtitle)
+        private SubtitleFormat DetectTextFormat(IEnumerable<SubtitleFormat> formats, string fileName, List<string> lines, bool batchMode, double? sourceFrameRate, bool loadSubtitle)
         {
-            Header = null;
-            subtitleFormat.BatchMode = batchMode;
-            subtitleFormat.BatchSourceFrameRate = sourceFrameRate;
-            if (loadSubtitle)
+            foreach (var format in GetFormatsInDetectionOrder(formats, Path.GetExtension(fileName)))
             {
-                subtitleFormat.LoadSubtitle(this, lines, fileName);
+                var parsed = loadSubtitle && FormatsThatLoadToDetect.Contains(format.GetType())
+                    ? new Subtitle { Header = null, Footer = null, FileName = fileName }
+                    : null;
+                try
+                {
+                    var detected = parsed != null
+                        ? format.TryLoadAndDetect(parsed, lines, fileName, keep: true)
+                        : format.IsMine(lines, fileName);
+                    if (!detected)
+                    {
+                        continue;
+                    }
+                }
+                catch (Exception exception)
+                {
+                    Debug.WriteLine($"{format.Name} detection failed: {exception.Message}");
+                    continue;
+                }
+
+                Header = parsed?.Header;
+                format.BatchMode = batchMode;
+                format.BatchSourceFrameRate = sourceFrameRate;
+                if (parsed != null)
+                {
+                    Paragraphs = parsed.Paragraphs;
+                    Footer = parsed.Footer ?? Footer;
+                }
+                else if (loadSubtitle)
+                {
+                    format.LoadSubtitle(this, lines, fileName);
+                }
+
+                OriginalFormat = format;
+                return format;
             }
-            OriginalFormat = subtitleFormat;
-            return subtitleFormat;
+
+            return null;
+        }
+
+        private static IEnumerable<SubtitleFormat> GetFormatsInDetectionOrder(IEnumerable<SubtitleFormat> formats, string extension)
+        {
+            if (string.IsNullOrEmpty(extension))
+            {
+                foreach (var format in formats)
+                {
+                    yield return format;
+                }
+
+                yield break;
+            }
+
+            var unmatched = new List<SubtitleFormat>();
+            foreach (var format in formats)
+            {
+                if (string.Equals(format.Extension, extension, StringComparison.OrdinalIgnoreCase) &&
+                    !format.Name.StartsWith("Unknown", StringComparison.Ordinal))
+                {
+                    yield return format;
+                }
+                else
+                {
+                    unmatched.Add(format);
+                }
+            }
+
+            var fallback = new List<SubtitleFormat>(unmatched.Count);
+            foreach (var format in unmatched)
+            {
+                if (format.Name.StartsWith("Unknown", StringComparison.Ordinal))
+                {
+                    fallback.Add(format);
+                    continue;
+                }
+
+                var type = format.GetType();
+                if (!AlternateExtensionsByType.TryGetValue(type, out var alternates))
+                {
+                    alternates = AlternateExtensionsByType.GetOrAdd(type, format.AlternateExtensions.ToArray());
+                }
+
+                if (alternates.Contains(extension, StringComparer.OrdinalIgnoreCase))
+                {
+                    yield return format;
+                }
+                else
+                {
+                    fallback.Add(format);
+                }
+            }
+
+            foreach (var format in fallback)
+            {
+                yield return format;
+            }
         }
 
         public void MakeHistoryForUndo(string description, string subtitleFormatFriendlyName, DateTime fileModified, Subtitle original, string originalSubtitleFileName, int lineNumber, int linePosition, int linePositionOriginal)
@@ -431,11 +511,45 @@ namespace Nikse.SubtitleEdit.Core.Common
             }
         }
 
+        public void ChangeFrameRateWholeMilliseconds(double oldFrameRate, double newFrameRate)
+        {
+            var factor = SubtitleFormat.GetFrameForCalculation(oldFrameRate) / SubtitleFormat.GetFrameForCalculation(newFrameRate);
+            Paragraph previous = null;
+            var previousOriginalEndMs = 0d;
+            foreach (var p in Paragraphs)
+            {
+                var originalStartMs = p.StartTime.TotalMilliseconds;
+                var originalEndMs = p.EndTime.TotalMilliseconds;
+
+                var newStartMs = Math.Round(originalStartMs * factor, MidpointRounding.AwayFromZero);
+                var newDurationMs = Math.Round((originalEndMs - originalStartMs) * factor, MidpointRounding.AwayFromZero);
+                p.StartTime.TotalMilliseconds = newStartMs;
+                p.EndTime.TotalMilliseconds = newStartMs + newDurationMs;
+
+                // The two roundings can push the previous end one millisecond past this start,
+                // turning a clean join into an overlap the source never had. Overlaps that were
+                // already in the source are left as they were.
+                if (previous != null &&
+                    previousOriginalEndMs <= originalStartMs &&
+                    previous.EndTime.TotalMilliseconds > p.StartTime.TotalMilliseconds)
+                {
+                    previous.EndTime.TotalMilliseconds = p.StartTime.TotalMilliseconds;
+                }
+
+                previous = p;
+                previousOriginalEndMs = originalEndMs;
+            }
+        }
+
         public void AdjustDisplayTimeUsingPercent(double percent, List<int> selectedIndexes, List<double> shotChanges = null, bool enforceDurationLimits = true)
         {
+            // List.Contains per paragraph made this O(paragraphs * selection) - quadratic with
+            // "select all". The ascending walk has to stay: each iteration reads the next
+            // paragraph's (possibly already adjusted) start time.
+            var selected = selectedIndexes == null ? null : new HashSet<int>(selectedIndexes);
             for (int i = 0; i < Paragraphs.Count; i++)
             {
-                if (selectedIndexes == null || selectedIndexes.Contains(i))
+                if (selected == null || selected.Contains(i))
                 {
                     double nextStartMilliseconds = double.MaxValue;
                     if (i + 1 < Paragraphs.Count)
@@ -456,8 +570,10 @@ namespace Nikse.SubtitleEdit.Core.Common
                         }
                     }
 
-                    // handle overlap with next
-                    if (newEndMilliseconds > nextStartMilliseconds)
+                    // handle overlap with next - measured against the minimum gap, the way
+                    // AdjustDisplayTimeUsingMilliseconds does. Testing only for a hard overlap
+                    // let a new end land inside the gap (or exactly on the next start).
+                    if (newEndMilliseconds > nextStartMilliseconds - Configuration.Settings.General.MinimumMillisecondsBetweenLines)
                     {
                         newEndMilliseconds = nextStartMilliseconds - Configuration.Settings.General.MinimumMillisecondsBetweenLines;
                     }
@@ -534,10 +650,10 @@ namespace Nikse.SubtitleEdit.Core.Common
                 }
             }
 
-            // handle overlap with next
-            if (newEndTimeInMs > nextStartTimeInMs - Configuration.Settings.General.MinimumMillisecondsBetweenLines)
+            // Shortening an existing overlap must not move the end farther than requested.
+            if (ms > 0 && newEndTimeInMs > nextStartTimeInMs)
             {
-                newEndTimeInMs = nextStartTimeInMs - Configuration.Settings.General.MinimumMillisecondsBetweenLines;
+                newEndTimeInMs = nextStartTimeInMs - 10;
             }
 
             // handle shot change if supplied -- keep earliest time
@@ -554,6 +670,11 @@ namespace Nikse.SubtitleEdit.Core.Common
                 {
                     newEndTimeInMs = p.StartTime.TotalMilliseconds + Configuration.Settings.General.SubtitleMaximumDisplayMilliseconds;
                 }
+            }
+
+            if (ms < 0)
+            {
+                newEndTimeInMs = Math.Max(p.StartTime.TotalMilliseconds + 100, newEndTimeInMs);
             }
 
             if (ms > 0 && newEndTimeInMs < p.EndTime.TotalMilliseconds || ms < 0 && newEndTimeInMs > p.EndTime.TotalMilliseconds)
@@ -598,7 +719,16 @@ namespace Nikse.SubtitleEdit.Core.Common
             if (p.GetCharactersPerSecond() > maxCharactersPerSecond)
             {
                 var numberOfCharacters = (double)p.Text.CountCharacters(true);
-                var maxDurationMilliseconds = (numberOfCharacters / maxCharactersPerSecond) * 1000.0;
+                // Whole milliseconds, rounded up: the fractional value truncates on save to one ms
+                // short, which is just over the maximum this branch exists to enforce (#14418).
+                // Verified with the same division GetCharactersPerSecond performs rather than a
+                // plain Math.Ceiling, so binary-fraction noise does not add a needless millisecond.
+                var maxDurationMilliseconds = Math.Floor(numberOfCharacters / maxCharactersPerSecond * 1000.0);
+                if (numberOfCharacters / (maxDurationMilliseconds / 1000.0) > maxCharactersPerSecond)
+                {
+                    maxDurationMilliseconds += 1;
+                }
+
                 p.EndTime.TotalMilliseconds = p.StartTime.TotalMilliseconds + maxDurationMilliseconds;
             }
 
@@ -633,9 +763,17 @@ namespace Nikse.SubtitleEdit.Core.Common
 
         public void SetFixedDuration(List<int> selectedIndexes, double fixedDurationMilliseconds, List<double> shotChanges = null)
         {
+            // See AdjustDisplayTimeUsingPercent: probing a set instead of the list keeps this
+            // linear when the whole subtitle is selected.
+            if (fixedDurationMilliseconds <= 0)
+            {
+                return;
+            }
+
+            var selected = selectedIndexes == null ? null : new HashSet<int>(selectedIndexes);
             for (var i = 0; i < Paragraphs.Count; i++)
             {
-                if (selectedIndexes == null || selectedIndexes.Contains(i))
+                if (selected == null || selected.Contains(i))
                 {
                     var p = GetParagraphOrDefault(i);
                     if (p == null)
@@ -940,7 +1078,9 @@ namespace Nikse.SubtitleEdit.Core.Common
         /// Fast hash code for subtitle - includes pre (encoding atm) + header + number + start + end + text + style + actor + extra.
         /// </summary>
         /// <returns>Hash value that can be used for quick compare</returns>
-        public int GetFastHashCode(string pre)
+        public int GetFastHashCode(string pre) => GetFastHashCode(pre, 0);
+
+        public int GetFastHashCode(string pre, long videoOffsetMilliseconds)
         {
             unchecked // Overflow is fine, just wrap
             {
@@ -962,8 +1102,8 @@ namespace Nikse.SubtitleEdit.Core.Common
                 {
                     var p = Paragraphs[i];
                     hash = hash * 23 + p.Number.GetHashCode();
-                    hash = hash * 23 + p.StartTime.TotalMilliseconds.GetHashCode();
-                    hash = hash * 23 + p.EndTime.TotalMilliseconds.GetHashCode();
+                    hash = hash * 23 + (p.StartTime.TotalMilliseconds + videoOffsetMilliseconds).GetHashCode();
+                    hash = hash * 23 + (p.EndTime.TotalMilliseconds + videoOffsetMilliseconds).GetHashCode();
                     hash = hash * 23 + p.Text.GetHashCode();
                     if (p.Style != null)
                     {

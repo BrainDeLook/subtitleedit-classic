@@ -5,10 +5,14 @@ namespace Nikse.SubtitleEdit.Logic.VideoOcr
 // Catalog from stable v5.2.0; the Video OCR whitelist matches its ViewModel.
 public static class ClassicCrispOcrCatalog
 {
-public static List<CrispEmbedBackend> VideoBackends() => GetBackends().Where(b=>new[]{"GLM-OCR","DeepSeek-OCR-2","PP-OCRv6"}.Contains(b.Name)).ToList();
+    public static List<CrispEmbedBackend> VideoBackends()
+    {
+        var backends = GetBackends().ToDictionary(backend => backend.Name);
+        return new[] { "GLM-OCR", "DeepSeek-OCR-2", "PP-OCRv6" }.Select(name => backends[name]).ToList();
+    }
     public static List<CrispEmbedBackend> GetBackends()
     {
-        return new List<CrispEmbedBackend>
+        var backends = new List<CrispEmbedBackend>
         {
             // PP-OCRv6 (CrispEmbed v0.17.0) is a detector + recognizer pair rather than a VLM:
             // two small GGUFs instead of one ~1 GB model, and it keeps punctuation and per-line
@@ -113,7 +117,9 @@ public static List<CrispEmbedBackend> VideoBackends() => GetBackends().Where(b=>
                     },
                 },
             },
-        };
+        }.ToDictionary(backend => backend.Name);
+        return new[] { "DeepSeek-OCR-2", "PP-OCRv6", "GLM-OCR", "Qwen3-VL-2B", "GOT-OCR2" }
+            .Select(name => backends[name]).ToList();
     }
 
 }

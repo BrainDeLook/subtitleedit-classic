@@ -27,7 +27,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             import.Click+=(s,e)=>{using(var dialog=new ClassicQwenReferenceImport())if(dialog.ShowDialog(this)==DialogResult.OK){settings.Voice=dialog.Reference.Id;model.SelectedIndex=1;}};
             table.Controls.Add(import,0,5);
             var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};var ok=new Button{Text="OK",DialogResult=DialogResult.OK};var cancel=new Button{Text=L("Отмена","Cancel"),DialogResult=DialogResult.Cancel};buttons.Controls.Add(cancel);buttons.Controls.Add(ok);table.Controls.Add(buttons,0,6);
-            ok.Click+=(s,e)=>{settings.Clone=model.SelectedIndex==1;settings.Design=model.SelectedIndex==2;settings.Instructions=style.Text;settings.Save();};Controls.Add(table);AcceptButton=ok;CancelButton=cancel;
+            ok.Click+=(s,e)=>{settings.Clone=model.SelectedIndex==1;settings.Design=model.SelectedIndex==2;settings.Instructions=style.Text;settings.Save();};Controls.Add(table);AcceptButton=ok;CancelButton=cancel;ActiveControl=model;
         }
     }
     public sealed class ClassicQwenReferenceImport : Form
@@ -87,7 +87,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                 }catch(OperationCanceledException){}catch(Exception error){MessageBox.Show(this,error.Message,Text);}
                 finally{try{if(Directory.Exists(job))Directory.Delete(job,true);}catch(IOException){}catch(UnauthorizedAccessException){}_operation.Dispose();_operation=null;import.Enabled=open.Enabled=transcribe.Enabled=true;if(_closeRequested)Close();}
             };
-            import.Click+=async(s,e)=>{_operation=new CancellationTokenSource();import.Enabled=open.Enabled=transcribe.Enabled=false;try{Reference=await ClassicQwenReference.ImportAsync(path.Text,name.Text,transcript.Text,(double)start.Value,(double)duration.Value,consent.Checked,_operation.Token, requireTranscript,_audioTrack);}catch(OperationCanceledException){}catch(Exception error){MessageBox.Show(this,error.Message,Text);}finally{_operation.Dispose();_operation=null;import.Enabled=open.Enabled=transcribe.Enabled=true;if(Reference!=null){DialogResult=DialogResult.OK;Close();}else if(_closeRequested)Close();}};Controls.Add(table);AcceptButton=import;
+            import.Click+=async(s,e)=>{_operation=new CancellationTokenSource();import.Enabled=open.Enabled=transcribe.Enabled=false;try{Reference=await ClassicQwenReference.ImportAsync(path.Text,name.Text,transcript.Text,(double)start.Value,(double)duration.Value,consent.Checked,_operation.Token, requireTranscript,_audioTrack);}catch(OperationCanceledException){}catch(Exception error){MessageBox.Show(this,error.Message,Text);}finally{_operation.Dispose();_operation=null;import.Enabled=open.Enabled=transcribe.Enabled=true;if(Reference!=null){DialogResult=DialogResult.OK;Close();}else if(_closeRequested)Close();}};Controls.Add(table);AcceptButton=import;ActiveControl=name;
         }
     }
 }

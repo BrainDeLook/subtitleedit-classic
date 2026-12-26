@@ -7,6 +7,29 @@ namespace Tests.Core
     [TestClass]
     public class SubtitleTest
     {
+        [TestMethod]
+        public void ShortenCueWithoutRemovingItsExistingOverlap()
+        {
+            var subtitle = new Subtitle();
+            subtitle.Paragraphs.Add(new Paragraph("First", 100, 2000));
+            subtitle.Paragraphs.Add(new Paragraph("Second", 1000, 3000));
+
+            subtitle.AdjustDisplayTimeUsingSeconds(-0.2, new List<int> { 0 }, enforceDurationLimits: false);
+
+            Assert.AreEqual(1800d, subtitle.Paragraphs[0].EndTime.TotalMilliseconds);
+            Assert.AreEqual(3000d, subtitle.Paragraphs[1].EndTime.TotalMilliseconds);
+        }
+
+        [TestMethod]
+        public void ZeroFixedDurationKeepsOriginalTimeCodes()
+        {
+            var subtitle = new Subtitle();
+            subtitle.Paragraphs.Add(new Paragraph("Test", 100, 1000));
+
+            subtitle.SetFixedDuration(null, 0);
+
+            Assert.AreEqual(1000d, subtitle.Paragraphs[0].EndTime.TotalMilliseconds);
+        }
 
         [TestMethod]
         public void TestRemoveParagraphsByIds1()

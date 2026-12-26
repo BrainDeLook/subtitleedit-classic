@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -23,6 +23,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
 
         public void ConfigureSelectedSpeech(List<AudioClipsGet.AudioClip> clips)
         {
+            SkipPersistentPeakCache = true;
             _selectedSpeech = new ClassicSelectedSpeech(clips.Select(c => Tuple.Create(c.Paragraph, c.AudioFileName)));
             Text += " — " + ClassicSpeechSettings.L("выбранные строки", "selected lines");
             _selectedSpeechGrid = new DataGridView { Name = "selectedSpeechResults", Dock = DockStyle.Fill, AllowUserToAddRows = false, AllowUserToDeleteRows = false, ReadOnly = true, RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false, BackgroundColor = SystemColors.Window };
@@ -106,10 +107,20 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                     var folder = Path.Combine(job, Guid.NewGuid().ToString("N")); Directory.CreateDirectory(folder);
                     var wave = Path.Combine(folder, "clip.wav"); File.Copy(row.AudioFile, wave);
                     Subtitle transcript;
-                    if (modern) transcript = await ClassicSpeechRunner.TranscribeAsync(engine, model, _modernOptions, wave, folder, aligner == null ? null : ClassicSpeechCatalog.ModelPath(engine, aligner), token, progress);
+                    if (modern) transcript = await ClassicSpeechRunner.TranscribeAsync(engine, model, _modernOptions, wave, folder, aligner == null ? null : ClassicSpeechCatalog.ModelPath(engine, aligner), token, progress, allowSingleWords: false);
                     else transcript = TranscribeViaWhisper(wave, wave);
                     token.ThrowIfCancellationRequested();
                     if (transcript == null) return null;
+                    if (modern && ClassicSpeechRunner.HighlightWordsRequested(engine, _modernOptions))
+                    {
+                        var phrases = new List<string>();
+                        foreach (var cue in transcript.Paragraphs)
+                        {
+                            var plain = HtmlUtil.RemoveHtmlTags(cue.Text, true);
+                            if (phrases.Count == 0 || phrases[phrases.Count - 1] != plain) phrases.Add(plain);
+                        }
+                        return string.Join(Environment.NewLine, phrases);
+                    }
                     if (modern)
                     {
                         string previous = null;
@@ -125,6 +136,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                     transcript = ClassicSpeechExtras.ProcessByActor(transcript, group => post.Fix(AudioToTextPostProcessor.Engine.Whisper, group, checkBoxUsePostProcessing.Checked,
                         Configuration.Settings.Tools.WhisperPostProcessingAddPeriods, Configuration.Settings.Tools.WhisperPostProcessingMergeLines, Configuration.Settings.Tools.WhisperPostProcessingFixCasing,
                         false, Configuration.Settings.Tools.WhisperPostProcessingSplitLines));
+                    transcript = FixSpeechCommonErrors(transcript, checkBoxUsePostProcessing.Checked, language);
                     return string.Join(Environment.NewLine, transcript.Paragraphs.Select(p => p.Text).Where(t => !string.IsNullOrWhiteSpace(t)));
                 }, failedOnly, cancel, RefreshSelectedSpeechRow);
             }

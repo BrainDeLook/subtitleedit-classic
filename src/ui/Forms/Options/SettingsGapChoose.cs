@@ -10,6 +10,24 @@ namespace Nikse.SubtitleEdit.Forms.Options
     {
         public int MinGapMs { get; internal set; }
 
+        private bool _bridgeLimit;
+
+        public void SetGap(int milliseconds, bool bridgeLimit)
+        {
+            _bridgeLimit = bridgeLimit;
+            if (bridgeLimit)
+            {
+                Text = ClassicLocalization.Text("Максимальная пауза", "Maximum gap");
+                labelFrames.Text = ClassicLocalization.Text("Кадры", "Frames");
+            }
+
+            var rate = Configuration.Settings.General.CurrentFrameRate;
+            numericUpDownFrames.Maximum = 2000;
+            comboBoxFrameRate.Text = rate.ToString("0.###", CultureInfo.CurrentCulture);
+            numericUpDownFrames.Value = Math.Min(2000, (int)Math.Round(milliseconds * rate / 1000));
+            CalcMilliseconds();
+        }
+
         public SettingsGapChoose()
         {
             UiUtil.PreInitialize(this);
@@ -45,12 +63,14 @@ namespace Nikse.SubtitleEdit.Forms.Options
             var frameRate = GetFrameRate();
             MinGapMs = (int)Math.Round(1000.0 / frameRate * (double)numericUpDownFrames.Value);
             labelCalcInfo.Text = string.Format(LanguageSettings.Current.Settings.XFramesAtYFrameRateGivesZMs, numericUpDownFrames.Value, frameRate, MinGapMs);
-            labelUseCalc.Text = string.Format(LanguageSettings.Current.Settings.UseXAsNewGap, MinGapMs);
+            labelUseCalc.Text = _bridgeLimit
+                ? ClassicLocalization.Text($"Предел паузы — {MinGapMs} мс", $"Maximum gap — {MinGapMs} ms")
+                : string.Format(LanguageSettings.Current.Settings.UseXAsNewGap, MinGapMs);
         }
 
         private double GetFrameRate()
         {
-            if (double.TryParse(comboBoxFrameRate.Text, NumberStyles.AllowDecimalPoint, CultureInfo.CurrentCulture, out var frameRate))
+            if (double.TryParse(comboBoxFrameRate.Text, NumberStyles.AllowDecimalPoint, CultureInfo.CurrentCulture, out var frameRate) && frameRate > 0)
             {
                 return frameRate;
             }

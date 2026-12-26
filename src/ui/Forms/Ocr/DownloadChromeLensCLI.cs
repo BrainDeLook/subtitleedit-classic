@@ -28,30 +28,25 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             _cancellationTokenSource = new CancellationTokenSource();
         }
 
-        private void DownloadChromeLensCLI_Shown(object sender, EventArgs e)
+        private async void DownloadChromeLensCLI_Shown(object sender, EventArgs e)
         {
             try
             {
                 _tempFileName = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".7z");
+                using var partialFile = new TemporaryDownload(_tempFileName);
                 using (var downloadStream = new FileStream(_tempFileName, FileMode.Create, FileAccess.Write))
                 using (var httpClient = DownloaderFactory.MakeHttpClient())
                 {
                     var downloadTask = httpClient.DownloadAsync(DownloadUrl, downloadStream, new Progress<float>((progress) =>
                     {
+                        if (IsDisposed || _cancellationTokenSource.IsCancellationRequested) return;
                         var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
                         labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + "  " + pct + "%";
                         labelPleaseWait.Refresh();
                     }), _cancellationTokenSource.Token);
 
-                    while (!downloadTask.IsCompleted && !downloadTask.IsCanceled)
+                    if (!await DownloadDialog.WaitAsync(this, downloadTask, _cancellationTokenSource))
                     {
-                        Application.DoEvents();
-                    }
-
-                    if (downloadTask.IsCanceled)
-                    {
-                        DialogResult = DialogResult.Cancel;
-                        labelPleaseWait.Refresh();
                         return;
                     }
 
@@ -88,7 +83,6 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             labelPleaseWait.Text = string.Empty;
             Cursor = Cursors.Default;
             DialogResult = DialogResult.OK;
-            File.Delete(_tempFileName);
         }
 
         private void Extract7Zip(string tempFileName, string dir, string skipFolderLevel)

@@ -73,6 +73,78 @@ namespace Nikse.SubtitleEdit.Core.VobSub
             return ParseDisplayControlCommands(true, colorLookupTable, fourColors, useCustomColors, crop);
         }
 
+        /// <summary>
+        /// Standalone DVD SUP has no IFO color table. Identify the outline by its
+        /// contact with the transparent background, retaining the inner antialiasing.
+        /// </summary>
+        public Bitmap GetDvdSupBitmap()
+        {
+            // Keep the three opaque indices distinguishable until the outline is known.
+            var bitmap = GetBitmap(null, Color.Transparent, Color.Red, Color.Green, Color.Blue, false);
+            if (bitmap == null) return null;
+            var image = new NikseBitmap(bitmap);
+            bitmap.Dispose();
+            var pixels = new Color[image.Width * image.Height];
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = image.GetPixel(i % image.Width, i / image.Width);
+            }
+            var width = image.Width;
+            var counts = new int[4];
+            var edges = new int[4];
+            static int Index(Color c) => c.A == 0 ? 0 : c.R != 0 ? 1 : c.G != 0 ? 2 : 3;
+
+            bool TouchesBackground(int i) =>
+                i < width || i >= pixels.Length - width || i % width == 0 || i % width == width - 1 ||
+                pixels[i - width].A == 0 || pixels[i + width].A == 0 ||
+                pixels[i - 1].A == 0 || pixels[i + 1].A == 0;
+
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                var index = Index(pixels[i]);
+                if (index != 0)
+                {
+                    counts[index]++;
+                    if (TouchesBackground(i))
+                    {
+                        edges[index]++;
+                    }
+                }
+            }
+
+            // Require one color to account for over 75% of the exposed
+            // pixels, with a second color inside it. Otherwise prefer pattern.
+            var outline = 0;
+            var totalEdges = edges[1] + edges[2] + edges[3];
+            var total = counts[1] + counts[2] + counts[3];
+            for (var i = 1; i <= 3; i++)
+            {
+                // The fill must survive removal of exposed pixels. A detached
+                // mark alone is insufficient evidence for inverting the pattern.
+                var otherEdges = totalEdges - edges[i];
+                var otherPixels = total - counts[i];
+                if (edges[i] > 3 * otherEdges && otherPixels > otherEdges)
+                {
+                    outline = i;
+                    break;
+                }
+            }
+
+            var pattern = counts[1] > 0 ? 1 : counts[2] > 0 ? 2 : 3;
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                var index = Index(pixels[i]);
+                if (index != 0)
+                {
+                    // Some encoders repeat the stroke color outside as a shadow.
+                    var ink = outline == 0 ? index == pattern : index != outline && !TouchesBackground(i);
+                    image.SetPixel(i % width, i / width, ink ? Color.White : Color.Black);
+                }
+            }
+
+            return image.GetBitmap();
+        }
+
         private Bitmap ParseDisplayControlCommands(bool createBitmap, List<Color> colorLookUpTable, List<Color> fourColors, bool useCustomColors, bool crop)
         {
             ImageDisplayArea = new Rectangle();

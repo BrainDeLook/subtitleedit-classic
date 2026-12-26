@@ -94,6 +94,11 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             var voskFolder = Path.Combine(Configuration.DataDirectory, "Vosk");
             var selectName = string.IsNullOrEmpty(lastDownloadedModel) ? Configuration.Settings.Tools.VoskModel : lastDownloadedModel;
             comboBoxModels.Items.Clear();
+            if (!Directory.Exists(voskFolder))
+            {
+                return;
+            }
+
             foreach (var directory in Directory.GetDirectories(voskFolder))
             {
                 var name = Path.GetFileName(directory);
@@ -237,8 +242,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                 MessageBox.Show(this, $"{errorCount} error(s)!{Environment.NewLine}{errors}");
             }
 
-            var fileList = Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, _outputBatchFileNames);
-            MessageBox.Show(this, string.Format(LanguageSettings.Current.AudioToText.XFilesSavedToVideoSourceFolder, listViewInputFiles.Items.Count - errorCount) + fileList);
+            using (var files = new ClassicGeneratedFilesForm(_outputBatchFileNames)) files.ShowDialog(this);
 
             groupBoxInputFiles.Enabled = true;
             buttonGenerate.Enabled = true;
@@ -651,10 +655,18 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
 
         private void buttonRemoveFile_Click(object sender, EventArgs e)
         {
+            if (listViewInputFiles.SelectedIndices.Count == 0)
+            {
+                return;
+            }
+
+            var first = listViewInputFiles.SelectedIndices[0];
             for (var i = listViewInputFiles.SelectedIndices.Count - 1; i >= 0; i--)
             {
                 listViewInputFiles.Items.RemoveAt(listViewInputFiles.SelectedIndices[i]);
             }
+
+            listViewInputFiles.SelectAfterRemoval(first);
         }
 
         private void buttonClear_Click(object sender, EventArgs e)

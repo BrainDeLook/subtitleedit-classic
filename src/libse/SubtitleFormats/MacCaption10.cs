@@ -1,8 +1,9 @@
-using System.Linq;
+using Nikse.SubtitleEdit.Core.Cea608;
 using Nikse.SubtitleEdit.Core.Cea708;
 using Nikse.SubtitleEdit.Core.Common;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -15,6 +16,59 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         public override string Extension => ".mcc";
 
         public override string Name => "MacCaption 1.0";
+
+        public override bool IsMine(List<string> lines, string fileName)
+        {
+            // Captions only come from "hh:mm:ss:ff<tab>data" lines, so a file without one has
+            // none - skip the per-line load (Trim, nine StartsWith, a regex) of every other file
+            // reaching this format during auto-detect.
+            if (lines != null && !lines.Exists(IsTimeCodeLine))
+            {
+                return false;
+            }
+
+            return base.IsMine(lines, fileName);
+        }
+
+        /// <summary>True where RegexTimeCodes matches the trimmed line.</summary>
+        private static bool IsTimeCodeLine(string line)
+        {
+            var start = 0;
+            while (start < line.Length && char.IsWhiteSpace(line[start]))
+            {
+                start++;
+            }
+
+            if (line.Length - start < 12)
+            {
+                return false;
+            }
+
+            for (var k = 0; k < 11; k++)
+            {
+                var c = line[start + k];
+                if (k % 3 == 2 ? c != ':' : !char.IsDigit(c))
+                {
+                    return false;
+                }
+            }
+
+            if (line[start + 11] != '\t')
+            {
+                return false;
+            }
+
+            // the tab is only kept by Trim when something follows it
+            for (var k = start + 12; k < line.Length; k++)
+            {
+                if (!char.IsWhiteSpace(line[k]))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         // ANC data bytes may be represented by one ASCII character according to the following schema:
         private static readonly Dictionary<char, string> AncDictionary = new Dictionary<char, string>
@@ -36,6 +90,19 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             { 'U', "E1000000" },
             { 'Z', "00" },
         };
+
+        private static readonly string[] AncByChar = CreateAncByChar();
+
+        private static string[] CreateAncByChar()
+        {
+            var table = new string['Z' + 1];
+            foreach (var kvp in AncDictionary)
+            {
+                table[kvp.Key] = kvp.Value;
+            }
+
+            return table;
+        }
 
         public override string ToText(Subtitle subtitle, string title)
         {
@@ -84,78 +151,66 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             sb.AppendLine("Time Code Rate=30DF"); // 30DF = 30 drop frame = 29.97
             sb.AppendLine();
 
+            var savedFrameRate = Configuration.Settings.General.CurrentFrameRate;
             Configuration.Settings.General.CurrentFrameRate = GetFrameForCalculation(29.97);
-
-            var timeCode = new TimeCode();
-            if (subtitle.Paragraphs.Count > 0 && subtitle.Paragraphs[0].StartTime.Hours > 0)
+            try
             {
-                timeCode = new TimeCode(subtitle.Paragraphs[0].StartTime.Hours, 0, 0, 0);
-            }
+                var timeCode = new TimeCode();
+                if (subtitle.Paragraphs.Count > 0 && subtitle.Paragraphs[0].StartTime.Hours > 0)
+                {
+                    timeCode = new TimeCode(subtitle.Paragraphs[0].StartTime.Hours, 0, 0, 0);
+                }
 
-            var i = 0;
-            var counter = 0;
-            int frameNo = 0;
-            while (i < subtitle.Paragraphs.Count)
+                var i = 0;
+                var counter = 0;
+                int frameNo = 0;
+                while (i < subtitle.Paragraphs.Count)
+                {
+                    var p = subtitle.Paragraphs[i];
+                    if (timeCode.TotalMilliseconds < p.StartTime.TotalMilliseconds)
+                    {
+                        // write empty lines (filler)
+                        var empty = VancDataWriter.GenerateEmpty(counter++);
+                        var s = $"{ToTimeCode(timeCode.TotalMilliseconds)}\t{CompressHex(empty)}";
+                        sb.AppendLine(s);
+                        frameNo = StepToNextFrame(frameNo, timeCode);
+                        continue;
+                    }
+
+                    // write text lines
+                    var lines = VancDataWriter.GenerateLinesFromText(p.Text, counter);
+                    counter += lines.Length;
+                    foreach (var line in lines)
+                    {
+                        sb.AppendLine($"{ToTimeCode(timeCode.TotalMilliseconds)}\t{CompressHex(line)}");
+                        frameNo = StepToNextFrame(frameNo, timeCode);
+                    }
+
+                    // filler between start/end text
+                    while (timeCode.TotalMilliseconds < p.EndTime.TotalMilliseconds)
+                    {
+                        // write empty lines (filler)
+                        var empty = VancDataWriter.GenerateEmpty(counter++);
+                        sb.AppendLine($"{ToTimeCode(timeCode.TotalMilliseconds)}\t{CompressHex(empty)}");
+                        frameNo = StepToNextFrame(frameNo, timeCode);
+                    }
+
+                    // write end text
+                    var endTimeText = VancDataWriter.GenerateTextInit(counter++);
+                    sb.AppendLine($"{ToTimeCode(timeCode.TotalMilliseconds)}\t{CompressHex(endTimeText)}");
+                    frameNo = StepToNextFrame(frameNo, timeCode);
+                    i++;
+                }
+
+                var lastLine = VancDataWriter.GenerateEmpty(counter);
+                sb.AppendLine($"{ToTimeCode(timeCode.TotalMilliseconds)}\t{CompressHex(lastLine)}");
+
+                return sb.ToString();
+            }
+            finally
             {
-                var p = subtitle.Paragraphs[i];
-                if (timeCode.TotalMilliseconds < p.StartTime.TotalMilliseconds)
-                {
-                    // write empty lines (filler)
-                    var empty = VancDataWriter.GenerateEmpty(counter++);
-                    var s = $"{ToTimeCode(timeCode.TotalMilliseconds)}\t{CompressHex(empty)}";
-                    sb.AppendLine(s);
-                    frameNo = StepToNextFrame(frameNo, timeCode);
-                    continue;
-                }
-
-                // write text lines
-                var lines = VancDataWriter.GenerateLinesFromText(p.Text, counter);
-                counter += lines.Length;
-                foreach (var line in lines)
-                {
-                    sb.AppendLine($"{ToTimeCode(p.StartTime.TotalMilliseconds)}\t{CompressHex(line)}");
-                }
-                frameNo = StepToNextFrame(frameNo, timeCode);
-
-                // filler between start/end text
-                while (timeCode.TotalMilliseconds < p.EndTime.TotalMilliseconds)
-                {
-                    // write empty lines (filler)
-                    var empty = VancDataWriter.GenerateEmpty(counter++);
-                    sb.AppendLine($"{ToTimeCode(timeCode.TotalMilliseconds)}\t{CompressHex(empty)}");
-                    frameNo = StepToNextFrame(frameNo, timeCode);
-                }
-
-                // write end text
-                var endTimeText = VancDataWriter.GenerateTextInit(counter++);
-                sb.AppendLine($"{ToTimeCode(p.EndTime.TotalMilliseconds)}\t{CompressHex(endTimeText)}");
-                frameNo = StepToNextFrame(frameNo, timeCode);
-                i++;
+                Configuration.Settings.General.CurrentFrameRate = savedFrameRate;
             }
-
-            //int counter = 0;
-            //for (int i = 0; i < subtitle.Paragraphs.Count; i++)
-            //{
-            //    var p = subtitle.Paragraphs[i];
-            //    if (i == 0)
-            //    {
-            //        var firstText = VancDataWriter.GenerateTextInit(counter++);
-            //        sb.AppendLine($"{ToTimeCode(p.StartTime.TotalMilliseconds)}\t{CompressHex(firstText)}");
-            //    }
-            //    var lines = VancDataWriter.GenerateLinesFromText(p.Text, counter);
-            //    counter += lines.Length;
-            //    foreach (var line in lines)
-            //    {
-            //        sb.AppendLine($"{ToTimeCode(p.StartTime.TotalMilliseconds)}\t{CompressHex(line)}");
-            //    }
-            //    var endTimeText = VancDataWriter.GenerateTextInit(counter++);
-            //    sb.AppendLine($"{ToTimeCode(p.EndTime.TotalMilliseconds)}\t{CompressHex(endTimeText)}");
-            //}
-
-            var lastLine = VancDataWriter.GenerateEmpty(counter);
-            sb.AppendLine($"{ToTimeCode(timeCode.TotalMilliseconds)}\t{CompressHex(lastLine)}");
-
-            return sb.ToString();
         }
 
         private static int StepToNextFrame(int frameNo, TimeCode timeCode)
@@ -165,6 +220,12 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             {
                 timeCode.TotalMilliseconds = new TimeCode(timeCode.Hours, timeCode.Minutes, timeCode.Seconds + 1, 0).TotalMilliseconds;
                 frameNo = 0;
+                // Drop-frame (29.97DF): skip frames 0 and 1 at every minute boundary except multiples of 10
+                if (timeCode.Seconds == 0 && timeCode.Minutes % 10 != 0)
+                {
+                    frameNo = 2;
+                    timeCode.TotalMilliseconds += FramesToMilliseconds(2);
+                }
             }
             else
             {
@@ -187,13 +248,14 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             var timeCodeList = new List<TimeCode>();
             var header = new StringBuilder();
             var state = new CommandState();
+            var frames = new List<KeyValuePair<long, Cea608.CcData[]>>();
             char[] splitChars = { ':', ';', ',' };
             for (var index = 0; index < lines.Count; index++)
             {
                 var line = lines[index];
                 var s = line.Trim();
                 if (string.IsNullOrEmpty(s) || s.StartsWith("//", StringComparison.Ordinal) || s.StartsWith("File Format=MacCaption_MCC", StringComparison.Ordinal) || s.StartsWith("UUID=", StringComparison.Ordinal) ||
-                    s.StartsWith("Creation Program=") || s.StartsWith("Creation Date=") || s.StartsWith("Creation Time=") ||
+                    s.StartsWith("Creation Program=", StringComparison.Ordinal) || s.StartsWith("Creation Date=", StringComparison.Ordinal) || s.StartsWith("Creation Time=", StringComparison.Ordinal) ||
                     s.StartsWith("Code Rate=", StringComparison.Ordinal) || s.StartsWith("Time Code Rate=", StringComparison.Ordinal))
                 {
                     header.AppendLine(line);
@@ -207,7 +269,9 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                     }
 
                     var startTime = DecodeTimeCodeFrames(s.Substring(0, match.Length - 1), splitChars);
-                    var text = GetText(timeCodeList.Count, s.Substring(match.Index + match.Length).Trim(), index == lines.Count - 1, state);
+                    var ancData = s.Substring(match.Index + match.Length).Trim();
+                    var text = GetTextAndCcData(timeCodeList.Count, ancData, index == lines.Count - 1, state, out var ccData);
+                    frames.Add(new KeyValuePair<long, Cea608.CcData[]>((long)Math.Round(startTime.TotalMilliseconds), ccData));
                     timeCodeList.Add(startTime);
                     if (string.IsNullOrEmpty(text))
                     {
@@ -219,16 +283,88 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 }
             }
 
+            // Most MCC files (e.g. from MacCaption or a CEA-608 upconvert) carry CEA-608 in the
+            // caption data packets too, and many only CEA-608 with CEA-708 padding - use CEA-608
+            // CC1 (else the first caption track) when the CEA-708 data gave no text.
+            if (subtitle.Paragraphs.Count == 0)
+            {
+                // decoded only when needed - it runs CEA-608 and a second CEA-708 decode per frame
+                var closedCaptionDecoder = new ClosedCaptionDecoder();
+                foreach (var frame in frames)
+                {
+                    closedCaptionDecoder.AddFrame(frame.Key, frame.Value);
+                }
+
+                var tracks = closedCaptionDecoder.Finish(0);
+                if (tracks.Count > 0)
+                {
+                    subtitle.Paragraphs.AddRange(tracks.TryGetValue(1, out var cc1) ? cc1 : tracks.First().Value);
+                }
+            }
+
             subtitle.RemoveEmptyLines();
             subtitle.Renumber();
         }
 
-        public static System.Collections.Generic.List<Nikse.SubtitleEdit.Core.Cea708.CcData> GetAllCcData(string ancData)
+        /// <summary>
+        /// The CEA-708 text of one MCC line (see <see cref="GetText"/>) plus the valid cc_data
+        /// triplets (CEA-608 and CEA-708) of its caption distribution packet - parsed once for both.
+        /// </summary>
+        private static string GetTextAndCcData(int lineIndex, string input, bool flush, CommandState state, out Cea608.CcData[] ccData)
+        {
+            ccData = Array.Empty<Cea608.CcData>();
+            var bytes = HexStringToByteArray(GetHex(input));
+            if (bytes.Length < 10)
+            {
+                return string.Empty;
+            }
+
+            Smpte291M cea708;
+            try
+            {
+                cea708 = new Smpte291M(bytes);
+                ccData = cea708.CcDataSectionCcData.CcData
+                    .Where(cc => cc.Valid)
+                    .Select(cc => new Cea608.CcData(cc.Type, cc.Data1, cc.Data2))
+                    .ToArray();
+            }
+            catch
+            {
+                return string.Empty;
+            }
+
+            try
+            {
+                return cea708.GetText(lineIndex, flush, state);
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        /// <summary>
+        /// All cc_data triplets (valid or not) of the caption distribution packet in one MCC
+        /// line's ANC data, empty if it has none.
+        /// </summary>
+        public static List<Nikse.SubtitleEdit.Core.Cea708.CcData> GetAllCcData(string ancData)
         {
             var bytes = HexStringToByteArray(GetHex(ancData));
-            if (bytes.Length < 10) return new System.Collections.Generic.List<Nikse.SubtitleEdit.Core.Cea708.CcData>();
-            return new Smpte291M(bytes).CcDataSectionCcData.CcData.ToList();
+            if (bytes.Length < 10)
+            {
+                return new List<Nikse.SubtitleEdit.Core.Cea708.CcData>();
+            }
+
+            try
+            {
+                return new Smpte291M(bytes).CcDataSectionCcData.CcData.ToList();
+            }
+            catch
+            {
+                return new List<Nikse.SubtitleEdit.Core.Cea708.CcData>();
+            }
         }
+
         public static string GetText(int lineIndex, string input, bool flush, CommandState state)
         {
             var hexString = GetHex(input);
@@ -238,16 +374,24 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 return string.Empty;
             }
 
-            var cea708 = new Smpte291M(bytes);
-            return cea708.GetText(lineIndex, flush, state);
+            try
+            {
+                var cea708 = new Smpte291M(bytes);
+                return cea708.GetText(lineIndex, flush, state);
+            }
+            catch
+            {
+                return string.Empty;
+            }
         }
 
         private static string GetHex(string input)
         {
-            var sb = new StringBuilder();
+            var sb = new StringBuilder(input.Length * 2);
             foreach (var ch in input)
             {
-                if (AncDictionary.TryGetValue(ch, out var hexValue))
+                var hexValue = ch < AncByChar.Length ? AncByChar[ch] : null;
+                if (hexValue != null)
                 {
                     sb.Append(hexValue);
                 }

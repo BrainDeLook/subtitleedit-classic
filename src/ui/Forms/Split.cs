@@ -4,6 +4,7 @@ using Nikse.SubtitleEdit.Logic;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 using MessageBox = Nikse.SubtitleEdit.Forms.SeMsgBox.MessageBox;
 
@@ -76,14 +77,9 @@ namespace Nikse.SubtitleEdit.Forms
             labelLines.Text = string.Format(LanguageSettings.Current.Split.NumberOfLinesX, _subtitle.Paragraphs.Count);
             labelCharacters.Text = string.Format(LanguageSettings.Current.Split.NumberOfCharactersX, _totalNumberOfCharacters);
 
-            try
-            {
-                numericUpDownParts.Value = Configuration.Settings.Tools.SplitNumberOfParts;
-            }
-            catch
-            {
-                // ignored
-            }
+            numericUpDownParts.Maximum = Math.Max(numericUpDownParts.Minimum, _subtitle.Paragraphs.Count);
+            numericUpDownParts.Value = Math.Min(numericUpDownParts.Maximum,
+                Math.Max(numericUpDownParts.Minimum, Configuration.Settings.Tools.SplitNumberOfParts));
 
             if (Configuration.Settings.Tools.SplitVia.Trim().Equals("lines", StringComparison.OrdinalIgnoreCase))
             {
@@ -101,8 +97,6 @@ namespace Nikse.SubtitleEdit.Forms
             UiUtil.InitializeSubtitleFormatComboBox(comboBoxSubtitleFormats, format.FriendlyName);
 
             UiUtil.InitializeTextEncodingComboBox(comboBoxEncoding);
-
-            numericUpDownParts.Maximum = _subtitle.Paragraphs.Count;
 
             if (!string.IsNullOrEmpty(_fileName))
             {
@@ -139,110 +133,72 @@ namespace Nikse.SubtitleEdit.Forms
                 fileNameNoExt = LanguageSettings.Current.SplitSubtitle.Untitled;
             }
 
-            if (numericUpDownParts.Value == 0)
+            listViewParts.Items.Clear();
+            var numberOfParts = (int)numericUpDownParts.Value;
+            buttonSplit.Enabled = numberOfParts <= _subtitle.Paragraphs.Count;
+            if (!buttonSplit.Enabled)
             {
-                buttonSplit.Enabled = false;
+                _loading = false;
                 return;
             }
 
-            listViewParts.Items.Clear();
-            var startNumber = 0;
+            var cueCount = _subtitle.Paragraphs.Count;
             if (RadioButtonLines.Checked)
             {
-                var partSize = (int)(_subtitle.Paragraphs.Count / numericUpDownParts.Value);
-                for (var i = 0; i < numericUpDownParts.Value; i++)
+                var partSize = cueCount / numberOfParts;
+                for (var i = 0; i < numberOfParts; i++)
                 {
-                    var noOfLines = partSize;
-                    if (i == numericUpDownParts.Value - 1)
-                    {
-                        noOfLines = (int)(_subtitle.Paragraphs.Count - (numericUpDownParts.Value - 1) * partSize);
-                    }
-
-                    var temp = new Subtitle { Header = _subtitle.Header };
-                    var size = 0;
-                    for (var number = 0; number < noOfLines; number++)
-                    {
-                        var p = _subtitle.Paragraphs[startNumber + number];
-                        temp.Paragraphs.Add(new Paragraph(p));
-                        size += HtmlUtil.RemoveHtmlTags(p.Text, true).Length;
-                    }
-                    startNumber += noOfLines;
-                    _parts.Add(temp);
-
-                    var lvi = new ListViewItem($"{noOfLines:#,###,###}");
-                    lvi.SubItems.Add($"{size:#,###,###}");
-                    lvi.SubItems.Add(fileNameNoExt + ".Part" + (i + 1) + format.Extension);
-                    listViewParts.Items.Add(lvi);
+                    var start = i * partSize;
+                    var cueLength = i == numberOfParts - 1 ? cueCount - start : partSize;
+                    var part = new Subtitle { Header = _subtitle.Header, Footer = _subtitle.Footer };
+                    part.Paragraphs.AddRange(_subtitle.Paragraphs.GetRange(start, cueLength).Select(p => new Paragraph(p)));
+                    _parts.Add(part);
                 }
             }
-            else if (radioButtonCharacters.Checked)
+            else
             {
-                var partSize = (int)(_totalNumberOfCharacters / numericUpDownParts.Value);
-                var nextLimit = partSize;
-                var currentSize = 0;
-                var temp = new Subtitle { Header = _subtitle.Header };
-                for (var i = 0; i < _subtitle.Paragraphs.Count; i++)
-                {
-                    var p = _subtitle.Paragraphs[i];
-                    var size = HtmlUtil.RemoveHtmlTags(p.Text, true).Length;
-                    if (currentSize + size > nextLimit + 4 && _parts.Count < numericUpDownParts.Value - 1)
-                    {
-                        _parts.Add(temp);
-                        var lvi = new ListViewItem($"{temp.Paragraphs.Count:#,###,###}");
-                        lvi.SubItems.Add($"{currentSize:#,###,###}");
-                        lvi.SubItems.Add(fileNameNoExt + ".Part" + _parts.Count + format.Extension);
-                        listViewParts.Items.Add(lvi);
-                        currentSize = size;
-                        temp = new Subtitle { Header = _subtitle.Header };
-                        temp.Paragraphs.Add(new Paragraph(p));
-                    }
-                    else
-                    {
-                        currentSize += size;
-                        temp.Paragraphs.Add(new Paragraph(p));
-                    }
-                }
-                _parts.Add(temp);
-                var lvi2 = new ListViewItem($"{temp.Paragraphs.Count:#,###,###}");
-                lvi2.SubItems.Add($"{currentSize:#,###,###}");
-                lvi2.SubItems.Add(fileNameNoExt + ".Part" + numericUpDownParts.Value + ".srt");
-                listViewParts.Items.Add(lvi2);
-            }
-            else if (radioButtonTime.Checked)
-            {
+                var byTime = radioButtonTime.Checked;
                 var startMs = _subtitle.Paragraphs[0].StartTime.TotalMilliseconds;
-                var endMs = _subtitle.Paragraphs[_subtitle.Paragraphs.Count - 1].EndTime.TotalMilliseconds;
-                var partSize = (endMs - startMs) / (double)numericUpDownParts.Value;
-                var nextLimit = startMs + partSize;
-                var currentSize = 0;
-                var temp = new Subtitle { Header = _subtitle.Header };
-                for (var i = 0; i < _subtitle.Paragraphs.Count; i++)
+                var endMs = _subtitle.Paragraphs[cueCount - 1].EndTime.TotalMilliseconds;
+                var partDuration = (endMs - startMs) / numberOfParts;
+                var nextTimeLimit = startMs + partDuration;
+                var characterLimit = _totalNumberOfCharacters / numberOfParts;
+                var characters = 0;
+                var part = new Subtitle { Header = _subtitle.Header, Footer = _subtitle.Footer };
+                for (var i = 0; i < cueCount; i++)
                 {
-                    var p = _subtitle.Paragraphs[i];
-                    var size = HtmlUtil.RemoveHtmlTags(p.Text, true).Replace("\r\n", "\n") .Length;
-                    if (p.StartTime.TotalMilliseconds > nextLimit - 10 && _parts.Count < numericUpDownParts.Value - 1)
+                    var cue = _subtitle.Paragraphs[i];
+                    var cueCharacters = HtmlUtil.RemoveHtmlTags(cue.Text, true).Length;
+                    var cueTime = cue.StartTime.TotalMilliseconds + 10;
+                    var pastLimit = byTime ? partDuration > 0 && cueTime > nextTimeLimit : characters + cueCharacters > characterLimit + 4;
+                    var reserveCueForEachPart = cueCount - i < numberOfParts - _parts.Count;
+                    if (part.Paragraphs.Count > 0 && _parts.Count < numberOfParts - 1 && (pastLimit || reserveCueForEachPart))
                     {
-                        _parts.Add(temp);
-                        var lvi = new ListViewItem($"{temp.Paragraphs.Count:#,###,###}");
-                        lvi.SubItems.Add($"{currentSize:#,###,###}");
-                        lvi.SubItems.Add(fileNameNoExt + ".Part" + _parts.Count + format.Extension);
-                        listViewParts.Items.Add(lvi);
-                        temp = new Subtitle { Header = _subtitle.Header };
-                        temp.Paragraphs.Add(new Paragraph(p));
-                        nextLimit += partSize;
-                        currentSize = 0;
+                        _parts.Add(part);
+                        part = new Subtitle { Header = _subtitle.Header, Footer = _subtitle.Footer };
+                        characters = 0;
+                        if (byTime && partDuration > 0)
+                        {
+                            var nextInterval = Math.Floor((cueTime - startMs) / partDuration) + 1;
+                            nextTimeLimit = Math.Max(nextTimeLimit + partDuration, startMs + nextInterval * partDuration);
+                        }
                     }
-                    else
-                    {
-                        currentSize += size;
-                        temp.Paragraphs.Add(new Paragraph(p));
-                    }
+
+                    part.Paragraphs.Add(new Paragraph(cue));
+                    characters += cueCharacters;
                 }
-                _parts.Add(temp);
-                var lvi2 = new ListViewItem($"{temp.Paragraphs.Count:#,###,###}");
-                lvi2.SubItems.Add($"{currentSize:#,###,###}");
-                lvi2.SubItems.Add(fileNameNoExt + ".Part" + numericUpDownParts.Value + ".srt");
-                listViewParts.Items.Add(lvi2);
+
+                _parts.Add(part);
+            }
+
+            for (var i = 0; i < _parts.Count; i++)
+            {
+                var part = _parts[i];
+                var characters = part.Paragraphs.Sum(p => HtmlUtil.RemoveHtmlTags(p.Text, true).Length);
+                var item = new ListViewItem($"{part.Paragraphs.Count:#,###,###}");
+                item.SubItems.Add($"{characters:#,###,###}");
+                item.SubItems.Add(fileNameNoExt + ".Part" + (i + 1) + format.Extension);
+                listViewParts.Items.Add(item);
             }
 
             _loading = false;
@@ -256,32 +212,23 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void buttonSplit_Click(object sender, EventArgs e)
         {
-            var overwrite = false;
             var format = Utilities.GetSubtitleFormatByFriendlyName(comboBoxSubtitleFormats.SelectedItem.ToString());
-            var fileNameNoExt = Path.GetFileNameWithoutExtension(textBoxFileName.Text);
-            if (string.IsNullOrWhiteSpace(fileNameNoExt))
-            {
-                fileNameNoExt = LanguageSettings.Current.SplitSubtitle.Untitled;
-            }
-
-            var number = 1;
             try
             {
-                foreach (var sub in _parts)
+                var files = listViewParts.Items.Cast<ListViewItem>()
+                    .Select(item => Path.Combine(textBoxOutputFolder.Text, item.SubItems[2].Text)).ToArray();
+                var existing = files.Where(File.Exists).ToArray();
+                if (existing.Length > 0 && MessageBox.Show(this,
+                        LanguageSettings.Current.SplitSubtitle.OverwriteExistingFiles + Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, existing),
+                        Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 {
-                    var fileName = Path.Combine(textBoxOutputFolder.Text, fileNameNoExt + ".Part" + number + format.Extension);
-                    var allText = sub.ToText(format);
-                    if (File.Exists(fileName) && !overwrite)
-                    {
-                        if (MessageBox.Show(LanguageSettings.Current.SplitSubtitle.OverwriteExistingFiles, "", MessageBoxButtons.YesNo) == DialogResult.No)
-                        {
-                            return;
-                        }
+                    return;
+                }
 
-                        overwrite = true;
-                    }
-                    FileUtil.WriteAllText(fileName, allText, GetCurrentEncoding());
-                    number++;
+                var encoding = GetCurrentEncoding();
+                for (var i = 0; i < files.Length; i++)
+                {
+                    FileUtil.WriteAllText(files[i], _parts[i].ToText(format), encoding);
                 }
             }
             catch (Exception exception)

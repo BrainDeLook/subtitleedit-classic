@@ -850,13 +850,7 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
                 return false;
             }
 
-            var dir = Path.GetDirectoryName(dllFile);
-            if (dir != null)
-            {
-                Directory.SetCurrentDirectory(dir);
-            }
-
-            _libVlcDll = NativeMethods.CrossLoadLibrary(dllFile);
+            _libVlcDll = NativeMethods.LoadPlayerLibrary(dllFile);
             LoadLibVlcDynamic();
             string[] initParameters = { "--no-skip-frames" };
             _libVlc = _libvlc_new(initParameters.Length, initParameters);
@@ -882,19 +876,11 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
             if (Configuration.IsRunningOnWindows)
             {
                 dllFile = GetVlcPath("libvlc.dll");
-                if (File.Exists(dllFile))
-                {
-                    var dir = Path.GetDirectoryName(dllFile);
-                    if (dir != null)
-                    {
-                        Directory.SetCurrentDirectory(dir);
-                    }
-                }
             }
 
             try
             {
-                _libVlcDll = NativeMethods.CrossLoadLibrary(dllFile);
+                _libVlcDll = NativeMethods.LoadPlayerLibrary(dllFile);
             }
             catch (Exception exception)
             {

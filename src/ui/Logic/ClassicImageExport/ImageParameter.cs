@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -10,6 +10,8 @@ namespace Nikse.SubtitleEdit.Logic.ClassicImageExport {
 
 public class ImageParameter
 {
+    public double PixelAspectRatio { get; set; } = 1;
+
     public ExportAlignment Alignment { get; set; }
     public ExportContentAlignment ContentAlignment { get; set; }
     public int PaddingLeftRight { get; set; }

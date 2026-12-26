@@ -137,18 +137,25 @@ namespace Nikse.SubtitleEdit.Forms
                 toolStripMenuItemOpenVideoFromUrl, toolStripMenuItemOpenDvd, toolStripMenuItemSetAudioTrack, openSecondSubtitleToolStripMenuItem);
             NavigationGroup(toolStripMenuItemVideo.DropDownItems, "classicVideoRecognition", "Распознавание речи и OCR", "Speech recognition and OCR",
                 audioToTextWhisperTolStripMenuItem, videoaudioToTextToolStripMenuItem, _classicVideoOcrMenu);
-            NavigationGroup(toolStripMenuItemVideo.DropDownItems, "classicVideoVoice", "Озвучка и музыка", "Speech and music",
+            var speech = NavigationGroup(toolStripMenuItemVideo.DropDownItems, "classicVideoVoice", "Озвучка и музыка", "Speech and music",
                 textToSpeechAndAddToVideoToolStripMenuItem, FindClassicMenu(menuStrip1.Items, "classicBackgroundMusic"));
+            NavigationAction(speech.DropDownItems, "classicDubbingWorkspace", "Рабочее окно дубляжа…", "Dubbing workspace…",
+                () => OpenClassicSpeechWindow(true));
             NavigationGroup(toolStripMenuItemVideo.DropDownItems, "classicVideoExport", "Создать и экспортировать видео", "Create and export video",
                 generateVideoWithHardcodedSubtitleToolStripMenuItem, generateVideoWithSoftcodedSubtitlesToolStripMenuItem,
                 generaeTransparentVideoWithSubtitleToolStripMenuItem, generateBlankVideoToolStripMenuItem, _classicVideoTools);
             NavigationGroup(toolStripMenuItemVideo.DropDownItems, "classicVideoChapters", "Главы и смены плана", "Chapters and shot changes",
                 toolStripMenuItemImportChapters, toolStripMenuItemImportShotChanges, toolStripMenuItemListShotChanges);
-            NavigationGroup(toolStripMenuItemVideo.DropDownItems, "classicVideoPlayback", "Воспроизведение и панели", "Playback and panels",
+            var playback = NavigationGroup(toolStripMenuItemVideo.DropDownItems, "classicVideoPlayback", "Воспроизведение и панели", "Playback and panels",
                 setVideoOffsetToolStripMenuItem, smpteTimeModedropFrameToolStripMenuItem, toolStripMenuItemAddWaveformBatch,
                 FindClassicMenu(menuStrip1.Items, "classicFfmpegPlayer"), FindClassicMenu(menuStrip1.Items, "classicFfmpegAudio"),
                 FindClassicMenu(menuStrip1.Items, "classicFfmpegHardware"), FindClassicMenu(menuStrip1.Items, "classicTrackTimeline"),
+                FindClassicMenu(menuStrip1.Items, "classicEditOriginalTiming"), FindClassicMenu(menuStrip1.Items, "classicTimelineThumbnails"),
                 undockVideoControlsToolStripMenuItem, redockVideoControlsToolStripMenuItem);
+            NavigationAction(playback.DropDownItems, "classicUndockVideoOnly", "Отстыковать только видео", "Undock video only",
+                () => UndockClassicSinglePanel(ClassicUndockedPanel.Video));
+            NavigationAction(playback.DropDownItems, "classicUndockWaveformOnly", "Отстыковать только осциллограмму", "Undock waveform only",
+                () => UndockClassicSinglePanel(ClassicUndockedPanel.Waveform));
 
             var grid = NavigationGroup(optionsToolStripMenuItem.DropDownItems, "classicGridSettings", "Список субтитров", "Subtitle list", _classicColumnsMenu);
             if (_classicQuickColumns == null)
@@ -165,6 +172,9 @@ namespace Nikse.SubtitleEdit.Forms
             var spelling = NavigationGroup(toolStripMenuItemSpellCheckMain.DropDownItems, "classicGridSpellingGroup", "Орфография в таблице", "Grid spelling",
                 _gridSpellToggle, _gridSpellSettings);
             ReplaceNavigationAlias(grid.DropDownItems, spelling, "classicGridSpellingSettingsLink");
+            var twoPointSync = NavigationAction(toolStripMenuItemSynchronization.DropDownItems, "classicTypedTwoPointSync",
+                "Синхронизация по двум введённым тайм-кодам…", "Two-point sync with typed start times…", ShowClassicTypedTwoPointSync);
+            twoPointSync.ShortcutKeys = Keys.Control | Keys.Alt | Keys.Shift | Keys.P;
             var keyboard = NavigationGroup(optionsToolStripMenuItem.DropDownItems, "classicKeyboardSettings", "Клавиатура и команды", "Keyboard and commands",
                 FindClassicMenu(menuStrip1.Items, "classicShortcutSteps"));
             NavigationAction(keyboard.DropDownItems, "classicShortcutSettings", "Горячие клавиши Classic…", "Classic shortcuts…", () => ShowSettings(settings => settings.SelectNavigationSection("shortcuts")));
@@ -181,9 +191,13 @@ namespace Nikse.SubtitleEdit.Forms
             ReplaceNavigationAlias(contextGrid.DropDownItems, highlights, "classicGridHighlightSettingsContext");
             ReplaceNavigationAlias(contextGrid.DropDownItems, spelling, "classicGridSpellingContextLink");
             ReplaceNavigationAlias(contextMenuStripWaveform.Items, FindClassicMenu(menuStrip1.Items, "classicWaveformSettings"), "classicWaveformSettingsContext");
-            NavigationGroup(contextMenuStripListView.Items, "classicContextSplit", "Разделить и объединить", "Split and merge",
+            var splitMerge = NavigationGroup(contextMenuStripListView.Items, "classicContextSplit", "Разделить и объединить", "Split and merge",
                 splitLineToolStripMenuItem, _assistedSplitContext, _assistedMoveContext, toolStripMenuItemMergeLines,
                 toolStripMenuItemMergeDialog, mergeBeforeToolStripMenuItem, mergeAfterToolStripMenuItem);
+            var keepBreaks = NavigationAction(splitMerge.DropDownItems, "classicMergeKeepBreaks", "Объединить, сохранив переносы",
+                "Merge and keep line breaks", () => MergeSelectedLines(BreakMode.KeepBreaks));
+            splitMerge.DropDownItems.Remove(keepBreaks);
+            splitMerge.DropDownItems.Insert(splitMerge.DropDownItems.IndexOf(toolStripMenuItemMergeLines) + 1, keepBreaks);
             NavigationGroup(contextMenuStripListView.Items, "classicContextFormat", "Форматирование", "Formatting",
                 boldToolStripMenuItem, italicToolStripMenuItem, underlineToolStripMenuItem, boxToolStripMenuItem,
                 colorToolStripMenuItem, toolStripMenuItemFont, toolStripMenuItemAlignment,
@@ -193,6 +207,13 @@ namespace Nikse.SubtitleEdit.Forms
                 toolStripMenuItemAssaTools, toolStripMenuItemAssStyles, toolStripMenuItemSetRegion, toolStripMenuItemSetLanguage,
                 toolStripMenuItemWebVttStyle, toolStripMenuItemWebVTT, toolStripMenuWebVttBrowserPreview,
                 toolStripMenuItemBookmark, _classicForcedContext);
+
+            var selectedItems = toolStripMenuItemSelectedLines.DropDownItems;
+            var limits = NavigationAction(selectedItems, "classicSelectedDurationLimits",
+                "Ограничить продолжительность…", "Apply duration limits…", () => ApplyDisplayTimeLimits(true));
+            limits.Text = _language.Menu.ContextMenu.ApplyDurationLimitsForSelectedLines;
+            selectedItems.Remove(limits);
+            selectedItems.Insert(selectedItems.IndexOf(adjustDisplayTimeForSelectedLinesToolStripMenuItem) + 1, limits);
 
             var translationItems = toolStripMenuItemTranslateSelected.DropDownItems;
             var selectedTranslation = NavigationAction(translationItems, "classicTranslateSelectedTogether",
@@ -250,6 +271,13 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void RefreshClassicNavigation()
         {
+            var keepBreaks = FindClassicMenu(contextMenuStripListView.Items, "classicMergeKeepBreaks");
+            if (keepBreaks != null)
+            {
+                keepBreaks.Text = ClassicAssistedText.L("Объединить, сохранив переносы", "Merge and keep line breaks");
+                keepBreaks.Available = toolStripMenuItemMergeLines.Available && SubtitleListview1.SelectedItems.Count > 1;
+            }
+
             var selectedTranslation = FindClassicMenu(contextMenuStripListView.Items, "classicTranslateSelectedTogether");
             if (selectedTranslation != null) selectedTranslation.Enabled = SubtitleListview1.SelectedItems.Count > 0;
             foreach (var root in new[] { fileToolStripMenuItem, toolsToolStripMenuItem, toolStripMenuItemVideo, optionsToolStripMenuItem, toolStripMenuItemSpellCheckMain, editToolStripMenuItem })
@@ -350,7 +378,8 @@ namespace Nikse.SubtitleEdit.Forms
                     item = new ToolStripMenuItem { Name = "classicColumn_" + column };
                     item.Click += (s, e) => SetClassicColumnVisibility(column, !CaptureClassicColumns().Single(p => p.Key == column.ToString()).Visible);
                 }
-                item.Text = ColumnLabel(column);
+                var headerIndex = SubtitleListview1.GetColumnIndex(column);
+                item.Text = headerIndex >= 0 ? SubtitleListview1.Columns[headerIndex].Text : ColumnLabel(column);
                 item.Checked = preference.Visible;
                 item.Enabled = ClassicColumnPreference.CanToggle(column);
                 item.ToolTipText = ColumnNote(column);

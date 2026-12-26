@@ -15,9 +15,9 @@ namespace Nikse.SubtitleEdit.Forms
 
         private readonly byte[] _previewBuffer;
 
-        public PacEncoding(byte[] previewBuffer, string fileName)
+        public PacEncoding(byte[] previewBuffer, string fileName, int suggestedCodePage = -1)
         {
-            CodePageIndex = Configuration.Settings.General.LastPacCodePage;
+            CodePageIndex = Pac.IsValidCodePage(suggestedCodePage) ? suggestedCodePage : Configuration.Settings.General.LastPacCodePage;
             UiUtil.PreInitialize(this);
             InitializeComponent();
             UiUtil.FixFonts(this);

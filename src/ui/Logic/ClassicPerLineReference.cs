@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -29,9 +29,11 @@ namespace Nikse.SubtitleEdit.Logic
   }
   public static async Task<string> ExtractAsync(string video,Paragraph cue,IEnumerable<Paragraph> timeline,int track,string folder,CancellationToken cancel)
   {
-   var range=Range(cue,timeline);Directory.CreateDirectory(folder);var file=Path.Combine(folder,"reference.wav");
+   var selected=Range(cue,timeline);var range=MediaTimeline.ForFile(video).ToFfmpegRange(selected.Item1,selected.Item2);
+   if(range.DurationSeconds<=0)throw new ArgumentException("Voice reference precedes the first audio frame.");
+   Directory.CreateDirectory(folder);var file=Path.Combine(folder,"reference.wav");
    string N(double n)=>n.ToString("0.######",CultureInfo.InvariantCulture);
-   var args="-nostdin -y -ss "+N(range.Item1)+" -t "+N(range.Item2)+" -i "+ClassicSpeechRunner.Quote(video)+" -map 0:a:"+Math.Max(0,track)+" -vn -ar 24000 -ac 1 -af apad=whole_dur=1 -t "+N(Math.Max(1,range.Item2))+" -c:a pcm_s16le "+ClassicSpeechRunner.Quote(file);
+   var args="-nostdin -y -ss "+N(range.StartSeconds)+" -t "+N(range.DurationSeconds)+" -i "+ClassicSpeechRunner.Quote(video)+" -map 0:a:"+Math.Max(0,track)+" -vn -ar 24000 -ac 1 -af apad=whole_dur=1 -t "+N(Math.Max(1,range.DurationSeconds))+" -c:a pcm_s16le "+ClassicSpeechRunner.Quote(file);
    try{await ClassicSpeechRunner.RunProcessAsync(new ProcessStartInfo(Configuration.Settings.General.FFmpegLocation,args),cancel,null).ConfigureAwait(false);using(var stream=File.OpenRead(file))if(new WaveHeader(stream).LengthInSeconds<.99)throw new InvalidDataException("No usable voice reference audio.");return file;}
    catch{if(File.Exists(file))File.Delete(file);throw;}
   }

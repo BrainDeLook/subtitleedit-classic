@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Nikse.SubtitleEdit.Core.Common;
@@ -48,6 +48,41 @@ namespace Nikse.SubtitleEdit.Logic
             var to=toSsa?new[]{"5","6","7","9","10","11"}:new[]{"7","8","9","4","5","6"};
             var index=Array.IndexOf(from,style.Alignment);if(index>=0)style.Alignment=to[index];style.RawLine=string.Empty;return style;
         }
+        public static void MoveRows<T>(System.Windows.Forms.ListView list, List<T> styles, string direction)
+        {
+            var selected = list.SelectedIndices.Cast<int>().ToArray();
+            if (selected.Length == 0)
+            {
+                return;
+            }
+
+            var order = Order(styles.Count, selected, direction);
+            var rows = list.Items.Cast<System.Windows.Forms.ListViewItem>().ToArray();
+            var original = styles.ToArray();
+            var focus = list.FocusedItem ?? rows[selected[0]];
+            list.BeginUpdate();
+            try
+            {
+                list.Items.Clear();
+                for (var i = 0; i < order.Count; i++)
+                {
+                    styles[i] = original[order[i]];
+                }
+
+                list.Items.AddRange(order.Select(i => rows[i]).ToArray());
+                foreach (var i in selected)
+                {
+                    rows[i].Selected = true;
+                }
+                focus.Focused = true;
+            }
+            finally
+            {
+                list.EndUpdate();
+            }
+            focus.EnsureVisible();
+        }
+
         public static List<int> Order(int count,IEnumerable<int> selected,string move)
         {
             var order=Enumerable.Range(0,count).ToList();var chosen=new HashSet<int>(selected.Where(i=>i>=0 && i<count));

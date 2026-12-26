@@ -12,14 +12,13 @@ namespace Nikse.SubtitleEdit.Forms
     {
         public Subtitle ImportedSubtitle { get; private set; }
         private readonly Timer _refreshTimer = new Timer();
-        private readonly string _fileName;
+        private string _fileName;
 
         public ImportUnknownFormat(string fileName)
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
             UiUtil.FixFonts(this);
-            _fileName = fileName;
             _refreshTimer.Interval = 400;
             _refreshTimer.Tick += RefreshTimerTick;
 
@@ -69,18 +68,18 @@ namespace Nikse.SubtitleEdit.Forms
             try
             {
                 SubtitleListview1.Items.Clear();
-                var encoding = LanguageAutoDetect.GetEncodingFromFile(fileName);
-                textBoxText.Text = File.ReadAllText(fileName, encoding);
-
-                // check for RTF file
-                if (fileName.EndsWith(".rtf", StringComparison.OrdinalIgnoreCase) && !textBoxText.Text.TrimStart().StartsWith("{\\rtf", StringComparison.Ordinal))
+                _fileName = fileName;
+                if (fileName.EndsWith(".doc", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))
                 {
-                    using (var rtb = new RichTextBox())
+                    var lines = WordDocumentReader.GetLines(fileName);
+                    if (lines != null || fileName.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))
                     {
-                        rtb.Rtf = textBoxText.Text;
-                        textBoxText.Text = rtb.Text;
+                        textBoxText.Lines = lines?.ToArray() ?? Array.Empty<string>();
+                        return;
                     }
                 }
+                var encoding = LanguageAutoDetect.GetEncodingFromFile(fileName);
+                textBoxText.Text = FileUtil.ReadAllTextShared(fileName, encoding);
             }
             catch (Exception ex)
             {
@@ -91,7 +90,7 @@ namespace Nikse.SubtitleEdit.Forms
         private void buttonOpenText_Click(object sender, EventArgs e)
         {
             openFileDialog1.Title = buttonOpenText.Text;
-            openFileDialog1.Filter = LanguageSettings.Current.ImportText.TextFiles + "|*.txt|" + LanguageSettings.Current.General.AllFiles + "|*.*";
+            openFileDialog1.Filter = LanguageSettings.Current.ImportText.TextFiles + "|*.txt;*.doc;*.docx;*.rtf;*.csv;*.tsv;*.json;*.xml|" + LanguageSettings.Current.General.AllFiles + "|*.*";
             openFileDialog1.FileName = string.Empty;
             if (openFileDialog1.ShowDialog() == DialogResult.OK)
             {

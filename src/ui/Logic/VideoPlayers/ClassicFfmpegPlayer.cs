@@ -26,6 +26,8 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
         public long AudioBytesDelivered { get; private set; }
         private readonly Stopwatch _clock = new Stopwatch(); private double _position, _duration, _rate = 1;
         private bool _playing, _disposed; private int _serial, _width = 640, _height = 360, _volume = 75, _audioTrack;
+        private MediaTimeline _timeline;
+        private string _previewSubtitleFile;
         private WaveOutEvent _sound; private double[] _frames = new double[0];
         public static bool PreferHardware { get; set; } = true;
         public bool HardwareDecoding { get; set; } = PreferHardware;
@@ -34,7 +36,7 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
         public override string PlayerName => "FFmpeg";
         public override int Volume { get => _volume; set { _volume = Math.Max(0, Math.Min(100, value)); try { if (_sound != null) _sound.Volume = _volume / 100f; } catch (ObjectDisposedException) { } } }
         public override double Duration => _duration;
-        public override double CurrentPosition { get => Math.Min(_duration, _position + (_playing ? _clock.Elapsed.TotalSeconds * _rate : 0)); set { _position = Math.Max(0, Math.Min(_duration, value)); _clock.Restart(); Restart(); } }
+        public override double CurrentPosition { get => Math.Min(_duration, _position + (_playing ? _clock.Elapsed.TotalSeconds * _rate : 0)); set { _position = Math.Max(_timeline.OffsetSeconds, Math.Min(_duration, value)); _clock.Restart(); Restart(); } }
         public override double PlayRate { get => _rate; set { if (value < .5 || value > 2 || double.IsNaN(value)) throw new ArgumentOutOfRangeException(nameof(value)); _position = CurrentPosition; _rate = value; Restart(); } }
         public override bool IsPaused => !_playing;
         public override bool IsPlaying => _playing;
@@ -50,13 +52,15 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
             try
             {
                 var info = await ClassicMediaJobs.Probe(file, token); if (_disposed) return;
-                _duration = info.Seconds; AudioTracks = info.Streams.Where(s => s.Type == "audio").ToList();
+                _timeline = await Task.Run(() => MediaTimeline.ForFile(file), token);
+                if (_disposed) return;
+                _duration = _timeline.GetPlayerEnd(info.Seconds); _position = _timeline.OffsetSeconds; AudioTracks = info.Streams.Where(s => s.Type == "audio").ToList();
                 if (info.Width > 0) { _width = Math.Min(1280, info.Width); _width -= _width % 2; _height = Math.Max(2, (int)Math.Round((double)info.Height * _width / info.Width / 2) * 2); }
                 OnVideoLoaded?.Invoke(this, EventArgs.Empty); Restart();
                 var probe = Path.Combine(Path.GetDirectoryName(Configuration.Settings.General.FFmpegLocation), "ffprobe.exe");
                 // Presentation frame timestamps, including VFR and reordered B-frames.
                 var timestamps = await ClassicMediaJobs.Capture(probe, "-v error -select_streams v:0 -show_entries frame=best_effort_timestamp_time -of csv=p=0 " + ClassicMediaJobs.Q(file), token);
-                _frames = timestamps.Split('\n').Select(s => double.TryParse(s.Trim().Split(',')[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : -1).Where(n => n >= 0).Distinct().OrderBy(n => n).ToArray();
+                _frames = timestamps.Split('\n').Select(s => double.TryParse(s.Trim().Split(',')[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? _timeline.RawFrameToPlayer(n) : -1).Where(n => n >= 0).Distinct().OrderBy(n => n).ToArray();
                 if (!_disposed && !_playing) Restart();
             }
             catch (OperationCanceledException) { }
@@ -72,6 +76,28 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
         public override void Play() { if (_disposed || _playing) return; _playing = true; _clock.Restart(); Restart(); }
         public override void Pause() { if (_playing) _position = CurrentPosition; _playing = false; _clock.Reset(); Restart(); }
         public override void Stop() { _playing = false; CurrentPosition = 0; }
+
+        internal void SetPreviewSubtitle(string file)
+        {
+            _position = CurrentPosition;
+            _previewSubtitleFile = file;
+            Restart();
+        }
+
+        internal static string PreviewVideoFilter(int width, int height, double playerPosition, string subtitleFile)
+        {
+            var scale = "scale=" + width + ":" + height;
+            if (string.IsNullOrEmpty(subtitleFile))
+            {
+                return scale;
+            }
+
+            var offset = N(playerPosition);
+            return scale + ",setpts=PTS+" + offset + "/TB,ass=" +
+                   ClassicFontCollection.EscapeFilterValue(subtitleFile) +
+                   ClassicFontCollection.FilterOption + ",setpts=PTS-" + offset + "/TB";
+        }
+
         private void Restart()
         {
             if (_disposed || _picture == null || _duration <= 0) return;
@@ -92,14 +118,16 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
             try
             {
                 string decodeError = "";
-                using (var process = Start((HardwareDecoding && !softwareFallback ? "-hwaccel auto " : "") + "-ss " + N(at) + " -i " + ClassicMediaJobs.Q(VideoFileName) + " -an -sn -vf scale=" + _width + ":" + _height + " -pix_fmt bgr24 -fps_mode passthrough " + (play ? "" : "-frames:v 1 ") + "-f rawvideo pipe:1", message => decodeError = message))
+                var filter = ClassicMediaJobs.Q(PreviewVideoFilter(_width, _height, at, _previewSubtitleFile));
+                using (var process = Start((HardwareDecoding && !softwareFallback ? "-hwaccel auto " : "") + "-ss " + N(_timeline.ToFfmpeg(at)) + " -i " + ClassicMediaJobs.Q(VideoFileName) + " -an -sn -vf " + filter + " -pix_fmt bgr24 -fps_mode passthrough " + (play ? "" : "-frames:v 1 ") + "-f rawvideo pipe:1", message => decodeError = message))
                 using (token.Register(() => { try { if (!process.HasExited) process.Kill(); } catch (InvalidOperationException) { } }))
                 {
                     int frame = Array.FindIndex(_frames, t => t >= at - .0001); if (frame < 0) frame = 0;
+                    var decoded = 0;
                     var bytes = new byte[_width * _height * 3];
                     while (await ReadFrame(process.StandardOutput.BaseStream, bytes, token).ConfigureAwait(false))
                     {
-                        double timestamp = frame < _frames.Length ? _frames[frame] : at + frame / Math.Max(1, Configuration.Settings.General.CurrentFrameRate); frame++;
+                        double timestamp = frame < _frames.Length ? _frames[frame] : at + decoded / Math.Max(1, Configuration.Settings.General.CurrentFrameRate); frame++; decoded++;
                         if (play) { double wait = (timestamp - at) / _rate - _clock.Elapsed.TotalSeconds; if (wait > 0) await Task.Delay(TimeSpan.FromSeconds(wait), token).ConfigureAwait(false); }
                         token.ThrowIfCancellationRequested();
                         var bitmap = new Bitmap(_width, _height, PixelFormat.Format24bppRgb); var data = bitmap.LockBits(new Rectangle(0, 0, _width, _height), ImageLockMode.WriteOnly, bitmap.PixelFormat);
@@ -133,7 +161,7 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
         {
             try
             {
-                using (var process = Start("-ss " + N(at) + " -i " + ClassicMediaJobs.Q(VideoFileName) + " -map 0:a:" + _audioTrack + " -vn -sn -af atempo=" + N(_rate) + " -ar 48000 -ac 2 -f s16le pipe:1"))
+                using (var process = Start("-ss " + N(_timeline.ToFfmpeg(at)) + " -i " + ClassicMediaJobs.Q(VideoFileName) + " -map 0:a:" + _audioTrack + " -vn -sn -af atempo=" + N(_rate) + " -ar 48000 -ac 2 -f s16le pipe:1"))
                 using (token.Register(() => { try { if (!process.HasExited) process.Kill(); } catch (InvalidOperationException) { } }))
                 using (var sound = new WaveOutEvent { DesiredLatency = 100 })
                 {

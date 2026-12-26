@@ -22,6 +22,8 @@ namespace Nikse.SubtitleEdit.Forms
         private bool _syncWave, _waveCloseRequested;
         private readonly Label _waveStatus = new Label {AutoSize = true};
         private readonly Button _loadWave = new Button {AutoSize = true};
+        private readonly CheckBox _showIsolatedWave = new CheckBox { AutoSize = true, Enabled = false, Name = "classicTimingShowIsolatedWave" };
+        private WavePeakData _isolatedPeaks;
         private static AudioVisualizer NewVisualizer(bool original)
         {
             return new AudioVisualizer {Dock = DockStyle.Fill, Locked = original, AllowNewSelection = false, ShowWaveform = true, ShowGridLines = true, BackgroundColor = Color.FromArgb(24,24,24), Color = Color.LimeGreen, SelectedColor = Color.YellowGreen, ParagraphColor = original ? Color.SteelBlue : Color.DarkOrange, TextColor = Color.White, CursorColor = Color.OrangeRed, GridColor = Color.FromArgb(60,60,60), TextSize = 9};
@@ -30,9 +32,32 @@ namespace Nikse.SubtitleEdit.Forms
         {
             var area = new TableLayoutPanel {Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5};
             foreach (var style in new[] {new RowStyle(SizeType.AutoSize), new RowStyle(SizeType.Absolute,18), new RowStyle(SizeType.Percent,50), new RowStyle(SizeType.Absolute,18), new RowStyle(SizeType.Percent,50)}) area.RowStyles.Add(style);
-            var bar = new FlowLayoutPanel {Dock = DockStyle.Fill, AutoSize = true, WrapContents = false};
+            var bar = new FlowLayoutPanel {Dock = DockStyle.Fill, AutoSize = true, WrapContents = true};
             _loadWave.Text = L("Осциллограмма", "Waveform"); var zoomIn = new Button {Text = "+", Width = 35}; var zoomOut = new Button {Text = "−", Width = 35}; var reset = new Button {Text = L("Вернуть исходное", "Reset selected"), AutoSize = true}; var listen = new Button {Text = L("Прослушать", "Listen"), AutoSize = true};
-            bar.Controls.AddRange(new Control[] {_loadWave,zoomIn,zoomOut,reset,listen,_waveStatus}); area.Controls.Add(bar,0,0);
+            _showIsolatedWave.Text = L("Осциллограмма выделенной речи", "Isolated speech waveform");
+            _showIsolatedWave.Margin = new Padding(6, 6, 3, 3);
+            _showIsolatedWave.CheckedChanged += (s, e) => UpdateAnalysisWaveform();
+            _undoEdit.Text = L("Отменить ручную правку", "Undo adjustment");
+            _undoEdit.Click += (s, e) =>
+            {
+                if (_operation != null || _grid.CurrentRow == null || !_grid.EndEdit()) return;
+                var row = _grid.CurrentRow.Index;
+                if (_proposals == null)
+                {
+                    var p = _source.Paragraphs[_indices[row]];
+                    _results[row] = new SubtitleRetimer.LineResult(p.StartTime.TotalSeconds, p.EndTime.TotalSeconds, SubtitleRetimer.LineStatus.NoSpeech);
+                }
+                else
+                {
+                    _results[row] = _proposals[row];
+                }
+
+                DisplayResult(row);
+                _undoEdit.Enabled = false;
+                _apply.Enabled = _grid.Rows.Cast<DataGridViewRow>().Any(r => Equals(r.Cells[0].Value, true));
+                RefreshWaveform();
+            };
+            bar.Controls.AddRange(new Control[] {_loadWave,zoomIn,zoomOut,reset,_undoEdit,listen,_showIsolatedWave,_waveStatus}); area.Controls.Add(bar,0,0);
             area.Controls.Add(new Label {Text = L("Исходные тайминги", "Original time codes"), Dock = DockStyle.Fill},0,1); area.Controls.Add(_waveOriginal,0,2);
             area.Controls.Add(new Label {Text = L("Новые тайминги — перетаскивай начало, конец или всю реплику", "Proposed time codes — drag start, end or the whole cue"), Dock = DockStyle.Fill},0,3); area.Controls.Add(_waveAligned,0,4);
             _loadWave.Click += async(s,e) => await LoadWaveformAsync(); zoomIn.Click += (s,e) => _waveAligned.ZoomIn(); zoomOut.Click += (s,e) => _waveAligned.ZoomOut();
@@ -55,16 +80,35 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 var wave = Path.Combine(folder,"source.wav");
                 await ClassicSpeechRunner.RunProcessAsync(new ProcessStartInfo(Configuration.Settings.General.FFmpegLocation,"-nostdin -y -i "+ClassicSpeechRunner.Quote(_video)+" -map 0:a:"+Math.Max(0,_audioTrack)+" -vn -af aresample=async=1:first_pts=0 -ar 16000 -ac 1 -c:a pcm_s16le "+ClassicSpeechRunner.Quote(wave)),cancel,null);
-                var peaks = await Task.Run(() => {cancel.ThrowIfCancellationRequested(); using (var generator = new WavePeakGenerator(wave)) return generator.GeneratePeaks(0,Path.Combine(folder,"peaks.dat"));},cancel);
-                cancel.ThrowIfCancellationRequested(); _waveOriginal.WavePeaks = peaks; _waveAligned.WavePeaks = peaks; RefreshWaveform(); FocusWaveformRow(); _waveStatus.Text = L("Границы можно двигать мышью", "Drag cue boundaries");
+                var timeline = MediaTimeline.ForFile(_video);
+                var peaks = await Task.Run(() => {cancel.ThrowIfCancellationRequested(); using (var generator = new WavePeakGenerator(wave)) return generator.GeneratePeaks(timeline.OffsetMilliseconds,Path.Combine(folder,"peaks.dat"));},cancel);
+                cancel.ThrowIfCancellationRequested(); _waveOriginal.WavePeaks = peaks; UpdateAnalysisWaveform(); FocusWaveformRow(); _waveStatus.Text = L("Границы можно двигать мышью", "Drag cue boundaries");
             }
             catch (OperationCanceledException) {_waveStatus.Text = L("Отменено", "Cancelled");}
             catch (Exception ex) {_waveStatus.Text = ex.Message;}
             finally {if (Directory.Exists(folder)) Directory.Delete(folder,true); _waveOperation.Dispose(); _waveOperation = null; _loadWave.Enabled = true; if (_waveCloseRequested && _operation == null) Close();}
         }
+
+        private void UpdateAnalysisWaveform()
+        {
+            var peaks = _showIsolatedWave.Checked ? _isolatedPeaks : _waveOriginal.WavePeaks;
+            if (ReferenceEquals(_waveAligned.WavePeaks, peaks))
+            {
+                return;
+            }
+
+            var zoom = _waveAligned.ZoomFactor;
+            var position = _waveAligned.StartPositionSeconds;
+            _waveAligned.WavePeaks = peaks;
+            _waveAligned.ZoomFactor = zoom;
+            _waveAligned.StartPositionSeconds = position;
+            RefreshWaveform();
+            _waveAligned.Invalidate();
+        }
         private void MarkManual(int row)
         {
             if (_results == null) _results = _indices.Select(i => new SubtitleRetimer.LineResult(_source.Paragraphs[i].StartTime.TotalSeconds,_source.Paragraphs[i].EndTime.TotalSeconds,SubtitleRetimer.LineStatus.NoSpeech)).ToArray();
+            _undoEdit.Enabled = true;
             _results[row] = _results[row] with {Status = SubtitleRetimer.LineStatus.AdjustedByHand}; _grid.Rows[row].Cells[0].Value = true; _grid.Rows[row].Cells[5].Value = L("Изменено вручную", "Adjusted by hand"); _apply.Enabled = true;
         }
         public bool ApplyWaveformEdit(int row, double start, double end)

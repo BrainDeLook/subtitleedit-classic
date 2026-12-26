@@ -1,3 +1,4 @@
+using Nikse.SubtitleEdit.Core.Http;
 using System;
 using System.Collections.Generic;
 using System.Net.Http;
@@ -55,7 +56,7 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
             for (var attempt = 0; attempt <= retryDelays.Length; attempt++)
             {
                 var postContent = MakeContent(text, sourceLanguageCode, targetLanguageCode);
-                result = await _httpClient.PostAsync("/translate", postContent, cancellationToken);
+                result = await ClassicHttpRetry.PostAsync(_httpClient, "/translate", postContent, cancellationToken);
                 resultContent = await result.Content.ReadAsStringAsync();
 
                 if (!DeepLTranslate.ShouldRetry(result, resultContent) || attempt == retryDelays.Length)

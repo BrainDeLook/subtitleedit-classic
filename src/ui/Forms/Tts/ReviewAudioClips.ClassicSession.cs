@@ -16,6 +16,11 @@ namespace Nikse.SubtitleEdit.Forms.Tts
         private CancellationTokenSource _sessionExportCancellation;
         private bool _closeAfterSessionExport;
         private Button _saveSessionButton, _historyButton;
+        internal void SetDubbingReviewApproval(IReadOnlyList<bool> approved)
+        {
+            if (!approved.Any(value => value)) return;
+            for (var i = 0; i < approved.Count; i++) listViewAudioClips.Items[i].Checked = approved[i];
+        }
         private void InitializeSessionReview()
         {
             var oldSize = ClientSize; var controls = Controls.Cast<Control>().ToArray(); var bounds = controls.Select(c => c.Bounds).ToArray(); var anchors = controls.Select(c => c.Anchor).ToArray();
@@ -86,7 +91,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                 for (int i = 0; i < takes.Count; i++) { var take = takes[i]; var item = new ListViewItem((i + 1).ToString() + (i == takes.Count - 1 ? " *" : "")) { Tag = take }; item.SubItems.Add(take.VoiceName); item.SubItems.Add(take.EngineName); item.SubItems.Add(take.Text); list.Items.Add(item); } list.Items[list.Items.Count - 1].Selected = true;
                 var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 38, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(5) }; var cancel = new Button { Text = TextToSpeech.SessionLabel("Отмена", "Cancel"), DialogResult = DialogResult.Cancel }; var restore = new Button { Text = TextToSpeech.SessionLabel("Восстановить", "Restore"), AutoSize = true, DialogResult = DialogResult.OK }; var play = new Button { Text = TextToSpeech.SessionLabel("Прослушать", "Play"), AutoSize = true };
                 play.Click += (s, e) => { if (list.SelectedItems.Count == 0) return; Stop(); var saved = _fileNames[index].Filename; try { _fileNames[index].Filename = ((ClassicTtsSessionItem)list.SelectedItems[0].Tag).AudioFileName; Play(true); } finally { _fileNames[index].Filename = saved; } };
-                bar.Controls.AddRange(new Control[] { cancel, restore, play }); dialog.Controls.Add(list); dialog.Controls.Add(bar); dialog.AcceptButton = restore; dialog.CancelButton = cancel;
+                bar.Controls.AddRange(new Control[] { cancel, restore, play }); dialog.Controls.Add(list); dialog.Controls.Add(bar); dialog.AcceptButton = restore; dialog.CancelButton = cancel; dialog.ActiveControl = list;
                 var result = dialog.ShowDialog(this); Stop(); if (result == DialogResult.OK && list.SelectedItems.Count > 0) RestoreTake(index, (ClassicTtsSessionItem)list.SelectedItems[0].Tag);
             }
         }

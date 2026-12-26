@@ -1,4 +1,5 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Http;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Core.Translate;
 using System;
@@ -62,7 +63,7 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
 
             var content = new FormUrlEncodedContent(formData);
 
-            var result = await _httpClient.PostAsync("n2mt", content, cancellationToken);
+            var result = await ClassicHttpRetry.PostAsync(_httpClient, "n2mt", content, cancellationToken);
             var bytes = await result.Content.ReadAsByteArrayAsync();
             var json = Encoding.UTF8.GetString(bytes).Trim();
 

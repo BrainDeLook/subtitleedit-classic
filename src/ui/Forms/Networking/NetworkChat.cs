@@ -60,7 +60,7 @@ namespace Nikse.SubtitleEdit.Forms.Networking
         public void AddChatMessage(SeNetworkService.SeUser user, string message)
         {
             ListViewItem item = new ListViewItem(user.UserName);
-            item.Tag = _networkSession.CurrentUser;
+            item.Tag = user;
             item.ForeColor = Utilities.GetColorFromUserName(user.UserName);
             item.ImageIndex = Utilities.GetNumber0To7FromUserName(user.UserName);
             item.SubItems.Add(new ListViewItem.ListViewSubItem(item, message));

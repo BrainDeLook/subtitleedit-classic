@@ -1,4 +1,4 @@
-using Nikse.SubtitleEdit.Logic;
+﻿using Nikse.SubtitleEdit.Logic;
 using System;
 using System.Drawing;
 using System.IO;
@@ -122,6 +122,9 @@ namespace Nikse.SubtitleEdit.Forms
 
             var sourcePage = AddPage(tabs, T("Источник и размер", "Source and size"));
             var sourceTable = Table(sourcePage);
+            var outputSettings = new Button { Text = T("Имя и папка выходного файла…", "Output file name and folder…"), AutoSize = true };
+            outputSettings.Click += (_, __) => { using var dialog = new GenerateVideoWithHardSubsOutFile(); dialog.ShowDialog(this); };
+            AddFull(sourceTable, outputSettings);
             _stereoMode = Combo(new[] { T("Обычное 2D", "Normal 2D"), "Half side-by-side", "Half top-bottom" }, Math.Max(0, Math.Min(2, options.StereoMode)));
             _stereoDepth = Number(-100, 100, options.StereoDepth);
             _stereoDepth.Enabled = _stereoMode.SelectedIndex != 0;
@@ -151,7 +154,7 @@ namespace Nikse.SubtitleEdit.Forms
         private static NumericUpDown Number(decimal min, decimal max, decimal value, int decimals = 0) => new NumericUpDown { Minimum = min, Maximum = max, Value = Math.Min(max, Math.Max(min, value)), DecimalPlaces = decimals, Increment = decimals > 0 ? .1m : 1, Width = 105 };
         private static ComboBox Combo(string[] names, int index) { var combo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Top }; combo.Items.AddRange(names); combo.SelectedIndex = index; return combo; }
         private static TextBox PathBox(string path) => new TextBox { Text = path ?? string.Empty, ReadOnly = true, Dock = DockStyle.Fill };
-        private Control FilePicker(TextBox text, string filter, Action changed) { var panel = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Top, AutoSize = true }; panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 38)); var button = new Button { Text = "…", Dock = DockStyle.Fill }; button.Click += (s, e) => { using (var dialog = new OpenFileDialog { Filter = filter, CheckFileExists = true }) if (dialog.ShowDialog(this) == DialogResult.OK) { text.Text = dialog.FileName; changed?.Invoke(); } }; panel.Controls.Add(text, 0, 0); panel.Controls.Add(button, 1, 0); return panel; }
+        private Control FilePicker(TextBox text, string filter, Action changed) { var panel = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Top, AutoSize = true }; panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 38)); var button = new Button { Text = "…", Dock = DockStyle.Fill }; button.Click += (s, e) => { using (var dialog = new OpenFileDialog { Filter = filter, CheckFileExists = true, InitialDirectory = File.Exists(text.Text) ? Path.GetDirectoryName(text.Text) : string.Empty, FileName = File.Exists(text.Text) ? Path.GetFileName(text.Text) : string.Empty }) if (dialog.ShowDialog(this) == DialogResult.OK) { text.Text = dialog.FileName; changed?.Invoke(); } }; panel.Controls.Add(text, 0, 0); panel.Controls.Add(button, 1, 0); return panel; }
 
         private void AcceptOptions()
         {

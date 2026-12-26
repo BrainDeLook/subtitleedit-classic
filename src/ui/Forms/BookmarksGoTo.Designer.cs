@@ -111,7 +111,7 @@
             this.listViewBookmarks.TabIndex = 0;
             this.listViewBookmarks.UseCompatibleStateImageBehavior = false;
             this.listViewBookmarks.View = System.Windows.Forms.View.Details;
-            this.listViewBookmarks.DoubleClick += new System.EventHandler(this.listViewBookmarks_DoubleClick);
+            this.listViewBookmarks.MouseDoubleClick += new System.Windows.Forms.MouseEventHandler(this.listViewBookmarks_DoubleClick);
             // 
             // columnHeaderNumber
             // 

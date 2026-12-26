@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.BluRaySup;
+using Nikse.SubtitleEdit.Core.BluRaySup;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.ContainerFormats.Matroska;
 using Nikse.SubtitleEdit.Core.ContainerFormats.Mp4;
@@ -742,7 +742,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                             done = true;
                         }
 
-                        if ((fileInfo.Extension == ".mp4" || fileInfo.Extension == ".m4v" || fileInfo.Extension == ".m4s" || fileInfo.Extension == ".3gp") && fileInfo.Length > 10000)
+                        if (MP4Parser.SupportsExtension(fileInfo.Extension) && fileInfo.Length > 10000)
                         {
                             var mp4Parser = new MP4Parser(fileName);
                             var mp4SubtitleTracks = mp4Parser.GetSubtitleTracks();
@@ -1382,7 +1382,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
         internal static bool BatchConvertSave(string targetFormat, TimeSpan offset, TextEncoding targetEncoding, string outputFolder, string targetFileName, int count, ref int converted, ref int errors,
                                               List<SubtitleFormat> formats, string fileName, Subtitle sub, SubtitleFormat format, IList<IBinaryParagraphWithPosition> binaryParagraphs, bool overwrite, int pacCodePage,
                                               double? targetFrameRate, ICollection<string> multipleReplaceImportFiles, List<string> actions = null,
-                                              Point? resolution = null, bool autoDetectLanguage = false, BatchConvertProgress progressCallback = null, string ebuHeaderFile = null, string assaStyleFile = null, string ocrEngine = null, string preExt = null, int? renumber = null, double? adjustDurationMs = null, PreprocessingSettings preprocessingSettings = null, CancellationToken cancellationToken = default, bool preserveSourceTimestamp = false, bool frameRateAlreadyAdjusted = false)
+                                              Point? resolution = null, bool autoDetectLanguage = false, BatchConvertProgress progressCallback = null, string ebuHeaderFile = null, string assaStyleFile = null, string ocrEngine = null, string preExt = null, int? renumber = null, double? adjustDurationMs = null, PreprocessingSettings preprocessingSettings = null, CancellationToken cancellationToken = default, bool preserveSourceTimestamp = false, bool frameRateAlreadyAdjusted = false, BatchOutputNames reservedOutputs = null)
         {
             if (string.IsNullOrWhiteSpace(preExt))
             {
@@ -1468,13 +1468,23 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                     }
                 }
 
+                var destinationName = targetFormat.RemoveChar(' ', '(', ')');
+                var destination = formats.Concat(SubtitleFormat.GetBinaryFormats(true)).FirstOrDefault(candidate =>
+                    candidate.Name.RemoveChar(' ', '(', ')').Equals(destinationName, StringComparison.OrdinalIgnoreCase) ||
+                    candidate.Extension.TrimStart('.').Equals(destinationName.TrimStart('.'), StringComparison.OrdinalIgnoreCase));
+                if (destination != null)
+                {
+                    var timeCodeError = ClassicFormatSaveValidation.TimeCodeError(sub, destination);
+                    if (timeCodeError.Length > 0) throw new InvalidDataException(timeCodeError);
+                }
+
                 foreach (var sf in formats)
                 {
                     if (sf.IsTextBased && sf.Name.RemoveChar(' ').Equals(targetFormat.RemoveChar(' '), StringComparison.OrdinalIgnoreCase))
                     {
                         targetFormatFound = true;
                         sf.BatchMode = true;
-                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, preExt + sf.Extension, outputFolder, overwrite, targetFileName);
+                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, preExt + sf.Extension, outputFolder, overwrite, targetFileName, reservedOutputs);
                         _stdOutWriter?.Write($"{count}: {Path.GetFileName(fileName)} -> {outputFileName}...");
 
                         if (sf.GetType() == typeof(WebVTT) || sf.GetType() == typeof(WebVTTFileWithLineNumber))
@@ -1592,7 +1602,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                                         s += "." + className + format.Extension;
                                     }
 
-                                    outputFileName = FormatOutputFileNameForBatchConvert(s, sf.Extension, outputFolder, overwrite, targetFileName);
+                                    outputFileName = FormatOutputFileNameForBatchConvert(s, sf.Extension, outputFolder, overwrite, targetFileName, reservedOutputs);
                                     FileUtil.WriteAllText(outputFileName, newSub.ToText(sf), targetEncoding);
                                 }
                             }
@@ -1608,7 +1618,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                     if (ebu.Name.RemoveChar(' ').Equals(targetFormat.RemoveChar(' '), StringComparison.OrdinalIgnoreCase))
                     {
                         targetFormatFound = true;
-                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, ebu.Extension, outputFolder, overwrite, targetFileName);
+                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, ebu.Extension, outputFolder, overwrite, targetFileName, reservedOutputs);
                         _stdOutWriter?.Write($"{count}: {Path.GetFileName(fileName)} -> {outputFileName}...");
                         if (!string.IsNullOrEmpty(ebuHeaderFile))
                         {
@@ -1653,7 +1663,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                         pac.BatchMode = true;
                         pac.CodePage = pacCodePage;
                         targetFormatFound = true;
-                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, pac.Extension, outputFolder, overwrite, targetFileName);
+                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, pac.Extension, outputFolder, overwrite, targetFileName, reservedOutputs);
                         _stdOutWriter?.Write($"{count}: {Path.GetFileName(fileName)} -> {outputFileName}...");
                         pac.Save(outputFileName, sub);
                         _stdOutWriter?.WriteLine(" done.");
@@ -1666,7 +1676,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                     if (pacUnicode.Name.RemoveChar(' ', '(', ')').Equals(targetFormat.RemoveChar(' ', '(', ')'), StringComparison.OrdinalIgnoreCase) || targetFormat.Equals(".fpc", StringComparison.OrdinalIgnoreCase) || targetFormat.Equals("fpc", StringComparison.OrdinalIgnoreCase))
                     {
                         targetFormatFound = true;
-                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, pacUnicode.Extension, outputFolder, overwrite, targetFileName);
+                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, pacUnicode.Extension, outputFolder, overwrite, targetFileName, reservedOutputs);
                         _stdOutWriter?.Write($"{count}: {Path.GetFileName(fileName)} -> {outputFileName}...");
                         pacUnicode.Save(outputFileName, sub);
                         _stdOutWriter?.WriteLine(" done.");
@@ -1679,7 +1689,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                     if (cavena890.Name.RemoveChar(' ').Equals(targetFormat.RemoveChar(' '), StringComparison.OrdinalIgnoreCase))
                     {
                         targetFormatFound = true;
-                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, cavena890.Extension, outputFolder, overwrite, targetFileName);
+                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, cavena890.Extension, outputFolder, overwrite, targetFileName, reservedOutputs);
                         _stdOutWriter?.Write($"{count}: {Path.GetFileName(fileName)} -> {outputFileName}...");
                         cavena890.Save(outputFileName, sub);
                         _stdOutWriter?.WriteLine(" done.");
@@ -1692,7 +1702,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                     if (cheetahCaption.Name.RemoveChar(' ').Equals(targetFormat.RemoveChar(' '), StringComparison.OrdinalIgnoreCase))
                     {
                         targetFormatFound = true;
-                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, cheetahCaption.Extension, outputFolder, overwrite, targetFileName);
+                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, cheetahCaption.Extension, outputFolder, overwrite, targetFileName, reservedOutputs);
                         _stdOutWriter?.Write($"{count}: {Path.GetFileName(fileName)} -> {outputFileName}...");
                         CheetahCaption.Save(outputFileName, sub);
                         _stdOutWriter?.WriteLine(" done.");
@@ -1705,7 +1715,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                     if (ayato.Name.RemoveChar(' ').Equals(targetFormat.RemoveChar(' '), StringComparison.OrdinalIgnoreCase))
                     {
                         targetFormatFound = true;
-                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, ayato.Extension, outputFolder, overwrite, targetFileName);
+                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, ayato.Extension, outputFolder, overwrite, targetFileName, reservedOutputs);
                         _stdOutWriter?.Write($"{count}: {Path.GetFileName(fileName)} -> {outputFileName}...");
                         ayato.Save(outputFileName, null, sub);
                         _stdOutWriter?.WriteLine(" done.");
@@ -1718,7 +1728,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                     if (capMakerPlus.Name.RemoveChar(' ').Equals(targetFormat.RemoveChar(' '), StringComparison.OrdinalIgnoreCase))
                     {
                         targetFormatFound = true;
-                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, capMakerPlus.Extension, outputFolder, overwrite, targetFileName);
+                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, capMakerPlus.Extension, outputFolder, overwrite, targetFileName, reservedOutputs);
                         _stdOutWriter?.Write($"{count}: {Path.GetFileName(fileName)} -> {outputFileName}...");
                         CapMakerPlus.Save(outputFileName, sub);
                         _stdOutWriter?.WriteLine(" done.");
@@ -1730,7 +1740,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                     if (LanguageSettings.Current.BatchConvert.PlainText.RemoveChar(' ').Equals(targetFormat.RemoveChar(' '), StringComparison.OrdinalIgnoreCase))
                     {
                         targetFormatFound = true;
-                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, ".txt", outputFolder, overwrite, targetFileName);
+                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, ".txt", outputFolder, overwrite, targetFileName, reservedOutputs);
                         _stdOutWriter?.Write($"{count}: {Path.GetFileName(fileName)} -> {outputFileName}...");
                         var exportOptions = new ExportText.ExportOptions
                         {
@@ -1754,16 +1764,23 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
 
                 if (!targetFormatFound)
                 {
+                    var imageFormats = new[] { BatchConvert.BluRaySubtitle, BatchConvert.VobSubSubtitle, BatchConvert.BdnXmlSubtitle, BatchConvert.DostImageSubtitle, BatchConvert.FcpImageSubtitle };
+                    if (imageFormats.Any(name => name.RemoveChar(' ').Equals(targetFormat.RemoveChar(' '), StringComparison.OrdinalIgnoreCase)))
+                    {
+                        var order = Enumerable.Range(0, sub.Paragraphs.Count).OrderBy(i => sub.Paragraphs[i].StartTime.TotalMilliseconds).ThenBy(i => sub.Paragraphs[i].EndTime.TotalMilliseconds).ToArray();
+                        var ordered = order.Select(i => sub.Paragraphs[i]).ToArray();
+                        sub.Paragraphs.Clear(); sub.Paragraphs.AddRange(ordered);
+                        if (binaryParagraphs != null && binaryParagraphs.Count == order.Length) binaryParagraphs = order.Select(i => binaryParagraphs[i]).ToList();
+                    }
                     if (BatchConvert.BluRaySubtitle.RemoveChar(' ').Equals(targetFormat.RemoveChar(' '), StringComparison.OrdinalIgnoreCase))
                     {
                         targetFormatFound = true;
-                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, preExt + ".sup", outputFolder, overwrite, targetFileName);
+                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, preExt + ".sup", outputFolder, overwrite, targetFileName, reservedOutputs);
                         _stdOutWriter?.Write($"{count}: {Path.GetFileName(fileName)} -> {outputFileName}...");
                         using (var form = new ExportPngXml())
                         {
                             form.Initialize(sub, format, ExportPngXml.ExportFormats.BluraySup, fileName, null, null);
-                            var width = 1920;
-                            var height = 1080;
+                            form.GetResolution(out var width, out var height);
                             if (!string.IsNullOrEmpty(Configuration.Settings.Tools.ExportBluRayVideoResolution))
                             {
                                 var parts = Configuration.Settings.Tools.ExportBluRayVideoResolution.Split('x');
@@ -1817,13 +1834,12 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                     else if (BatchConvert.VobSubSubtitle.RemoveChar(' ').Equals(targetFormat.RemoveChar(' '), StringComparison.OrdinalIgnoreCase))
                     {
                         targetFormatFound = true;
-                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, ".sub", outputFolder, overwrite, targetFileName);
+                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, ".sub", outputFolder, overwrite, targetFileName, reservedOutputs);
                         _stdOutWriter?.Write($"{count}: {Path.GetFileName(fileName)} -> {outputFileName}...");
                         using (var form = new ExportPngXml())
                         {
                             form.Initialize(sub, format, ExportPngXml.ExportFormats.VobSub, fileName, null, null);
-                            int width = DvbSubPes.DefaultScreenWidth;
-                            int height = DvbSubPes.DefaultScreenHeight;
+                            form.GetResolution(out var width, out var height);
 
                             if (!string.IsNullOrEmpty(Configuration.Settings.Tools.ExportVobSubVideoResolution))
                             {
@@ -1907,13 +1923,12 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                     else if (BatchConvert.DostImageSubtitle.RemoveChar(' ').Equals(targetFormat.RemoveChar(' '), StringComparison.OrdinalIgnoreCase))
                     {
                         targetFormatFound = true;
-                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, ".dost", outputFolder, overwrite, targetFileName);
+                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, ".dost", outputFolder, overwrite, targetFileName, reservedOutputs);
                         _stdOutWriter?.Write($"{count}: {Path.GetFileName(fileName)} -> {outputFileName}...");
                         using (var form = new ExportPngXml())
                         {
                             form.Initialize(sub, format, ExportPngXml.ExportFormats.Dost, fileName, null, null);
-                            int width = 1920;
-                            int height = 1080;
+                            form.GetResolution(out var width, out var height);
                             if (!string.IsNullOrEmpty(Configuration.Settings.Tools.ExportBluRayVideoResolution))
                             {
                                 var parts = Configuration.Settings.Tools.ExportBluRayVideoResolution.Split('x');
@@ -1970,13 +1985,12 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                     else if (BatchConvert.BdnXmlSubtitle.RemoveChar(' ').Equals(targetFormat.RemoveChar(' '), StringComparison.OrdinalIgnoreCase))
                     {
                         targetFormatFound = true;
-                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, ".xml", outputFolder, overwrite, targetFileName);
+                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, ".xml", outputFolder, overwrite, targetFileName, reservedOutputs);
                         _stdOutWriter?.Write($"{count}: {Path.GetFileName(fileName)} -> {outputFileName}...");
                         using (var form = new ExportPngXml())
                         {
                             form.Initialize(sub, format, ExportPngXml.ExportFormats.BdnXml, fileName, null, null);
-                            int width = 1920;
-                            int height = 1080;
+                            form.GetResolution(out var width, out var height);
                             if (!string.IsNullOrEmpty(Configuration.Settings.Tools.ExportBluRayVideoResolution))
                             {
                                 var parts = Configuration.Settings.Tools.ExportBluRayVideoResolution.Split('x');
@@ -2033,13 +2047,12 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                     else if (BatchConvert.FcpImageSubtitle.RemoveChar(' ').Equals(targetFormat.RemoveChar(' '), StringComparison.OrdinalIgnoreCase))
                     {
                         targetFormatFound = true;
-                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, ".xml", outputFolder, overwrite, targetFileName);
+                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, ".xml", outputFolder, overwrite, targetFileName, reservedOutputs);
                         _stdOutWriter?.Write($"{count}: {Path.GetFileName(fileName)} -> {outputFileName}...");
                         using (var form = new ExportPngXml())
                         {
                             form.Initialize(sub, format, ExportPngXml.ExportFormats.Fcp, fileName, null, null);
-                            int width = 1920;
-                            int height = 1080;
+                            form.GetResolution(out var width, out var height);
                             var parts = Configuration.Settings.Tools.ExportFcpVideoResolution.Split('x');
                             if (parts.Length == 2 && Utilities.IsInteger(parts[0]) && Utilities.IsInteger(parts[1]))
                             {
@@ -2108,7 +2121,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                                             title = Path.GetFileNameWithoutExtension(fileName);
                                         }
 
-                                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, ExportCustomText.GetFileExtension(template), outputFolder, overwrite, targetFileName);
+                                        outputFileName = FormatOutputFileNameForBatchConvert(fileName, ExportCustomText.GetFileExtension(template), outputFolder, overwrite, targetFileName, reservedOutputs);
                                         _stdOutWriter?.Write($"{count}: {Path.GetFileName(fileName)} -> {outputFileName}...");
                                         FileUtil.WriteAllText(outputFileName, ExportCustomText.GenerateCustomText(sub, null, title, null, template), targetEncoding);
                                         _stdOutWriter?.WriteLine(" done.");
@@ -2228,6 +2241,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
         {
             if (actions != null)
             {
+                var commonErrorsApplied = false;
                 foreach (var actionString in actions)
                 {
                     if (Enum.TryParse(actionString.TrimStart('/', '-'), true, out BatchAction action))
@@ -2237,17 +2251,15 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                             case BatchAction.FixCommonErrors:
                                 using (var fce = new FixCommonErrors { BatchMode = true })
                                 {
-                                    for (int i = 0; i < 3; i++)
+                                    var language = Configuration.Settings.Tools.BatchConvertLanguage;
+                                    if (string.IsNullOrEmpty(language) || autoDetectLanguage)
                                     {
-                                        var language = Configuration.Settings.Tools.BatchConvertLanguage;
-                                        if (string.IsNullOrEmpty(language) || autoDetectLanguage)
-                                        {
-                                            language = LanguageAutoDetect.AutoDetectGoogleLanguage(sub);
-                                        }
-
-                                        fce.RunBatch(sub, format, targetEncoding.Encoding, language);
-                                        sub = fce.FixedSubtitle;
+                                        language = LanguageAutoDetect.AutoDetectGoogleLanguage(sub);
                                     }
+
+                                    fce.RunBatch(sub, format, targetEncoding.Encoding, language);
+                                    sub = fce.FixedSubtitle;
+                                    commonErrorsApplied = true;
                                 }
 
                                 break;
@@ -2346,6 +2358,12 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                                 foreach (var p in sub.Paragraphs)
                                 {
                                     p.Text = Utilities.RemoveLineBreaks(p.Text);
+                                }
+
+                                // Joining lines can create long lines when the common-error rules ran earlier.
+                                if (commonErrorsApplied)
+                                {
+                                    goto case BatchAction.FixCommonErrors;
                                 }
 
                                 break;
@@ -2457,7 +2475,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
             return format is TimedTextImage || format is FinalCutProImage || format is SpuImage || format is Dost || format is SeImageHtmlIndex || format is BdnXml;
         }
 
-        internal static string FormatOutputFileNameForBatchConvert(string fileName, string extension, string outputFolder, bool overwrite, string targetFileName = null)
+        internal static string FormatOutputFileNameForBatchConvert(string fileName, string extension, string outputFolder, bool overwrite, string targetFileName = null, BatchOutputNames reservedOutputs = null)
         {
             var outputFileName = Path.ChangeExtension(fileName, extension);
             if (!string.IsNullOrEmpty(outputFolder) && Path.GetFileName(outputFileName) != null)
@@ -2488,6 +2506,16 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                         outputFileName = Path.Combine(path, targetFileName);
                     }
                 }
+            }
+
+            if (reservedOutputs != null)
+            {
+                var stem = Path.GetFileNameWithoutExtension(outputFileName);
+                var source = SubtitleFileNameLanguage.Parse(Path.GetFileNameWithoutExtension(fileName), includeEnglishNames: true);
+                var name = SubtitleFileNameLanguage.ParseForVideoTitle(stem, source.BaseName) ??
+                    SubtitleFileNameLanguage.Parse(stem, includeEnglishNames: true);
+                var languageSuffix = name.Language.Length > 0 ? name.Separator + name.Language + name.TrailingFlags : null;
+                return reservedOutputs.Reserve(outputFileName, overwrite, languageSuffix);
             }
 
             if (!overwrite)

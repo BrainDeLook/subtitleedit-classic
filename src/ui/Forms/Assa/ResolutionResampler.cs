@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Logic;
 using System;
@@ -170,6 +170,12 @@ namespace Nikse.SubtitleEdit.Forms.Assa
                     style.ShadowWidth = (decimal)AssaResampler.Resample(sourceHeight, targetHeight, (float)style.ShadowWidth);
                     style.Spacing = (decimal)AssaResampler.Resample(sourceWidth, targetWidth, (float)style.Spacing);
                 }
+            }
+
+            if (AdvancedSubStationAlpha.TryGetLayoutResolution(_subtitle.Header, out var layoutWidth, out var layoutHeight))
+            {
+                var layout = AdvancedSubStationAlpha.GetLayoutResolutionAfterResample(layoutWidth, layoutHeight, sourceWidth, sourceHeight, targetWidth, targetHeight);
+                _subtitle.Header = AdvancedSubStationAlpha.SetLayoutResolution(_subtitle.Header, layout.Width, layout.Height);
             }
 
             _subtitle.Header = AdvancedSubStationAlpha.GetHeaderAndStylesFromAdvancedSubStationAlpha(_subtitle.Header, styles);

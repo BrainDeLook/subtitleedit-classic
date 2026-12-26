@@ -1,4 +1,5 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Http;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Core.Translate;
 using System;
@@ -15,6 +16,7 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
     public class OllamaTranslate : IAutoTranslator, IDisposable
     {
         private HttpClient _httpClient;
+        public Action<string> PromptLog { get; set; }
 
         public static string StaticName { get; set; } = "Ollama (local LLM)";
         public override string ToString() => StaticName;
@@ -30,6 +32,8 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
             _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("Content-Type", "application/json");
             _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("accept", "application/json");
             _httpClient.BaseAddress = new Uri(Configuration.Settings.Tools.OllamaApiUrl.TrimEnd('/'));
+            if (!string.IsNullOrWhiteSpace(Configuration.Settings.Tools.OllamaApiKey))
+                _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Configuration.Settings.Tools.OllamaApiKey);
             _httpClient.Timeout = TimeSpan.FromMinutes(25);
         }
 
@@ -59,9 +63,10 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
             }
             var prompt = string.Format(Configuration.Settings.Tools.OllamaPrompt, sourceLanguageCode, targetLanguageCode);
             var input = "{ " + modelJson + " \"prompt\": \"" + Json.EncodeJsonText(prompt) + "\\n\\n" + Json.EncodeJsonText(text.Trim()) + "\", \"stream\": false }";
+            PromptLog?.Invoke(prompt + Environment.NewLine + Environment.NewLine + text.Trim());
             var content = new StringContent(input, Encoding.UTF8);
             content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json");
-            var result = await _httpClient.PostAsync(string.Empty, content, cancellationToken).ConfigureAwait(false);
+            var result = await ClassicHttpRetry.PostAsync(_httpClient, string.Empty, content, cancellationToken).ConfigureAwait(false);
             var bytes = await result.Content.ReadAsByteArrayAsync();
             var json = Encoding.UTF8.GetString(bytes).Trim();
             if (!result.IsSuccessStatusCode)

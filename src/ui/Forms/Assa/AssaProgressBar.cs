@@ -142,6 +142,7 @@ namespace Nikse.SubtitleEdit.Forms.Assa
 
             LoadExistingProgressBarSettings();
             listViewChapters.AutoSizeLastColumn();
+            ClassicPickerUi.FontButton(comboBoxFontName);
 
             _timerRender = new Timer { Interval = 100 };
             _timerRender.Tick += TimerRenderTick;
@@ -336,6 +337,7 @@ namespace Nikse.SubtitleEdit.Forms.Assa
 
         private void buttonOK_Click(object sender, EventArgs e)
         {
+            BuildProgressSubtitle();
             if (string.IsNullOrEmpty(_subtitle.Header))
             {
                 _subtitle.Header = AdvancedSubStationAlpha.DefaultHeader;
@@ -417,13 +419,11 @@ namespace Nikse.SubtitleEdit.Forms.Assa
                 return;
             }
 
-            foreach (ListViewItem selectedItem in listViewChapters.SelectedItems)
-            {
-                int index = selectedItem.Index;
-                _chapters.Paragraphs.RemoveAt(index);
-            }
+            var first = listViewChapters.SelectedIndices[0];
+            _chapters.Paragraphs.RemoveAt(first);
 
             RefreshListView();
+            listViewChapters.SelectAfterRemoval(first);
         }
 
         private void buttonForeColor_Click(object sender, EventArgs e)
@@ -530,6 +530,23 @@ namespace Nikse.SubtitleEdit.Forms.Assa
         }
 
         private void TimerRenderTick(object sender, EventArgs e)
+        {
+            BuildProgressSubtitle();
+            var format = new AdvancedSubStationAlpha();
+            textBoxSource.Text = format.ToText(_progessBarSubtitle, string.Empty);
+
+
+            var hashValue = _progessBarSubtitle.GetFastHashCode(string.Empty);
+            if (hashValue != _oldHashValue)
+            {
+                _videoPlayerContainer.SetSubtitleText(string.Empty, new Paragraph(), _progessBarSubtitle, format);
+                _oldHashValue = hashValue;
+            }
+
+            _videoPlayerContainer.RefreshProgressBar();
+        }
+
+        private void BuildProgressSubtitle()
         {
             _progessBarSubtitle = new Subtitle();
             var script = @"[Script Info]
@@ -673,19 +690,6 @@ Dialogue: -255,0:00:00.00,0:43:00.00,SE-progress-bar-bg,,0,0,0,,[PB_DRAWING]";
                     }
                 }
             }
-
-            var format = new AdvancedSubStationAlpha();
-            textBoxSource.Text = format.ToText(_progessBarSubtitle, string.Empty);
-
-
-            var hashValue = _progessBarSubtitle.GetFastHashCode(string.Empty);
-            if (hashValue != _oldHashValue)
-            {
-                _videoPlayerContainer.SetSubtitleText(string.Empty, new Paragraph(), _progessBarSubtitle, format);
-                _oldHashValue = hashValue;
-            }
-
-            _videoPlayerContainer.RefreshProgressBar();
         }
 
         private string GenerateProgressBar(VideoInfo videoInfo, int height, int duration)
@@ -730,26 +734,19 @@ Dialogue: -255,0:00:00.00,0:43:00.00,SE-progress-bar-bg,,0,0,0,,[PB_DRAWING]";
 
         private void buttonAdd_Click(object sender, EventArgs e)
         {
-            if (_chapters.Paragraphs.Count > 0)
+            var chapters = _chapters.Paragraphs;
+            var start = chapters.Count == 0 ? 0 : chapters.Last().StartTime.TotalMilliseconds + 300000;
+            if (start > _videoInfo.TotalMilliseconds)
             {
-                var startTimeMs = _chapters.Paragraphs.Last().StartTime.TotalMilliseconds + 60000 * 5;
-                var videoMs = _videoPlayerContainer.CurrentPosition * 1000.0;
-                if (videoMs - 999 > _chapters.Paragraphs.Last().StartTime.TotalMilliseconds)
-                {
-                    startTimeMs = videoMs;
-                }
-
-                _chapters.Paragraphs.Add(new Paragraph("Text", startTimeMs, startTimeMs));
-            }
-            else
-            {
-                _chapters.Paragraphs.Add(new Paragraph("Text", 0, 0));
+                start = Math.Max(0, _videoInfo.TotalMilliseconds - 60000);
             }
 
+            chapters.Add(new Paragraph($"Chapter {chapters.Count + 1}", start, start));
             RefreshListView();
             listViewChapters.SelectedItems.Clear();
             listViewChapters.Items[listViewChapters.Items.Count - 1].Selected = true;
             listViewChapters.Items[listViewChapters.Items.Count - 1].Focused = true;
+            listViewChapters.EnsureVisible(listViewChapters.Items.Count - 1);
         }
 
         private void RefreshListView()
@@ -832,8 +829,9 @@ Dialogue: -255,0:00:00.00,0:43:00.00,SE-progress-bar-bg,,0,0,0,,[PB_DRAWING]";
             textBoxChapterText.Text = p.Text;
         }
 
-        private void listViewChapters_DoubleClick(object sender, EventArgs e)
+        private void listViewChapters_DoubleClick(object sender, System.Windows.Forms.MouseEventArgs e)
         {
+            if (listViewChapters.GetItemAt(e.X, e.Y) == null) return;
             if (listViewChapters.SelectedItems.Count == 1)
             {
 

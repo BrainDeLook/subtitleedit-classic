@@ -42,7 +42,7 @@ namespace Nikse.SubtitleEdit.Core.SpellCheck
             _dictionaryFolder = dictionaryFolder ?? throw new NullReferenceException(nameof(dictionaryFolder));
             _languageName = languageName ?? throw new NullReferenceException(nameof(languageName));
             _doSpell = doSpell ?? throw new NullReferenceException(nameof(doSpell));
-            _nameList = new NameList(Configuration.DictionariesDirectory, languageName, Configuration.Settings.WordLists.UseOnlineNames, Configuration.Settings.WordLists.NamesUrl);
+            _nameList = new NameList(dictionaryFolder, languageName, Configuration.Settings.WordLists.UseOnlineNames, Configuration.Settings.WordLists.NamesUrl);
             _names = _nameList.GetNames();
             var namesMultiWordList = _nameList.GetMultiNames();
             if (Configuration.Settings.Tools.RememberUseAlwaysList)
@@ -50,26 +50,7 @@ namespace Nikse.SubtitleEdit.Core.SpellCheck
                 LoadUseAlwaysList();
             }
 
-            foreach (var namesItem in _names)
-            {
-                _namesListUppercase.Add(namesItem.ToUpperInvariant());
-            }
-
-            if (languageName.StartsWith("en_", StringComparison.OrdinalIgnoreCase))
-            {
-                foreach (var namesItem in _names)
-                {
-                    if (!namesItem.EndsWith('s'))
-                    {
-                        _namesListWithApostrophe.Add(namesItem + "'s");
-                        _namesListWithApostrophe.Add(namesItem + "’s");
-                    }
-                    else if (!namesItem.EndsWith('\''))
-                    {
-                        _namesListWithApostrophe.Add(namesItem + "'");
-                    }
-                }
-            }
+            RebuildNameForms();
 
             var paths = new[] { 
                 dictionaryFolder + languageName + "_user.xml", 
@@ -219,31 +200,37 @@ namespace Nikse.SubtitleEdit.Core.SpellCheck
             return _userWordList;
         }
 
+        private readonly Dictionary<string, List<string>> _nameParts = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+
+        private void RebuildNameForms()
+        {
+            _nameParts.Clear();
+            _namesListUppercase.Clear();
+            _namesListWithApostrophe.Clear();
+            bool english = _languageName.Split('_','-')[0].Equals("en", StringComparison.OrdinalIgnoreCase);
+            foreach (var name in _names)
+            {
+                if (name.Contains(PeriodAndDash))
+                {
+                    foreach (var part in name.Split(PeriodAndDash, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        if (!_nameParts.TryGetValue(part, out var names)) _nameParts[part] = names = new List<string>();
+                        names.Add(name);
+                    }
+                }
+                _namesListUppercase.Add(name.ToUpperInvariant());
+                if (!english) continue;
+                string ending = name.EndsWith('s') ? "" : "s";
+                _namesListWithApostrophe.Add(name + "'" + ending);
+                _namesListWithApostrophe.Add(name + "’" + ending);
+            }
+        }
+
         public void RemoveName(string word)
         {
-            if (word == null || word.Length <= 1 || !_names.Contains(word))
-            {
-                return;
-            }
-
-            _names.Remove(word);
-            _namesListUppercase.Remove(word.ToUpperInvariant());
-            if (_languageName.StartsWith("en_", StringComparison.Ordinal) && !word.EndsWith('s'))
-            {
-                _names.Remove(word + "s");
-                _namesListUppercase.Remove(word.ToUpperInvariant() + "S");
-            }
-            if (!word.EndsWith('s'))
-            {
-                _namesListWithApostrophe.Remove(word + "'s");
-                _namesListUppercase.Remove(word.ToUpperInvariant() + "'S");
-            }
-            if (!word.EndsWith('\''))
-            {
-                _namesListWithApostrophe.Remove(word + "'");
-            }
-
-            _nameList.Remove(word);
+            if (string.IsNullOrWhiteSpace(word) || !_nameList.Remove(word)) return;
+            _wordsWithDashesOrPeriods.Remove(word);
+            RebuildNameForms();
         }
 
         public string ReplaceKnownWordsOrNamesWithBlanks(string s)
@@ -428,27 +415,9 @@ namespace Nikse.SubtitleEdit.Core.SpellCheck
                 return false;
             }
 
-            _names.Add(word);
-            _namesListUppercase.Add(word.ToUpperInvariant());
-            if (_languageName.StartsWith("en_", StringComparison.Ordinal) && !word.EndsWith('s'))
-            {
-                _names.Add(word + "s");
-                _namesListUppercase.Add(word.ToUpperInvariant() + "S");
-            }
-            if (!word.EndsWith('s'))
-            {
-                _namesListWithApostrophe.Add(word + "'s");
-                _namesListUppercase.Add(word.ToUpperInvariant() + "'S");
-            }
-            if (!word.EndsWith('\''))
-            {
-                _namesListWithApostrophe.Add(word + "'");
-            }
-
-            _wordsWithDashesOrPeriods.Add(word);
-
-            var namesList = new NameList(Configuration.DictionariesDirectory, _languageName, Configuration.Settings.WordLists.UseOnlineNames, Configuration.Settings.WordLists.NamesUrl);
-            namesList.Add(word);
+            if (!_nameList.Add(word)) return false;
+            if (word.Contains(PeriodAndDash)) _wordsWithDashesOrPeriods.Add(word);
+            RebuildNameForms();
             return true;
         }
 
@@ -488,7 +457,7 @@ namespace Nikse.SubtitleEdit.Core.SpellCheck
             return _namesListUppercase.Contains(word) || 
                    _namesListWithApostrophe.Contains(word) ||
                    _nameList.IsInNamesMultiWordList(text, word) ||
-                   _namesListUppercase.Contains(word);
+                   (_nameParts.TryGetValue(word, out var names) && names.Exists(name => text.IndexOf(name, StringComparison.Ordinal) >= 0));
         }
 
         public bool HasUserWord(string word)

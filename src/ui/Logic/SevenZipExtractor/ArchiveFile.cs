@@ -28,7 +28,8 @@ namespace SevenZipExtractor
                 throw new SevenZipException("Archive file not found");
             }
 
-            var extension = Path.GetExtension(archiveFilePath);
+            var split = archiveFilePath.EndsWith(".7z.001", StringComparison.OrdinalIgnoreCase);
+            var extension = split ? ".7z" : Path.GetExtension(archiveFilePath);
 
             if (GuessFormatFromExtension(extension, out var format))
             {
@@ -46,7 +47,84 @@ namespace SevenZipExtractor
             Format = format;
 
             _archive = _sevenZipHandle.CreateInArchive(Formats.FormatGuidMapping[format]);
-            _archiveStream = new InStreamWrapper(File.OpenRead(archiveFilePath));
+            _archiveStream = new InStreamWrapper(split ? new VolumeStream(archiveFilePath) : File.OpenRead(archiveFilePath));
+        }
+
+        // Raw 7z volumes share one address space. Keep just the current file open.
+        private sealed class VolumeStream : Stream
+        {
+            private readonly List<long> _starts = new List<long>();
+            private readonly string _prefix;
+            private FileStream _part;
+            private int _current = -1;
+            public override long Length { get; }
+            public override long Position { get; set; }
+            public override bool CanRead => true;
+            public override bool CanSeek => true;
+            public override bool CanWrite => false;
+
+            public VolumeStream(string first)
+            {
+                _prefix = first.Substring(0, first.Length - 3);
+                long total = 0;
+                for (int i = 0; ; i++)
+                {
+                    var file = new FileInfo(PartName(i));
+                    if (!file.Exists) break;
+                    if (file.Length == 0) throw new InvalidDataException("Empty 7z volume: " + file.Name);
+                    _starts.Add(total);
+                    total = checked(total + file.Length);
+                }
+                Length = total;
+            }
+
+            private string PartName(int index) => _prefix + (index + 1).ToString("D3", CultureInfo.InvariantCulture);
+
+            public override long Seek(long offset, SeekOrigin origin)
+            {
+                var start = origin switch
+                {
+                    SeekOrigin.Begin => 0L,
+                    SeekOrigin.Current => Position,
+                    SeekOrigin.End => Length,
+                    _ => throw new ArgumentOutOfRangeException(nameof(origin))
+                };
+                var target = checked(start + offset);
+                if (target < 0) throw new IOException("Seek before first 7z volume");
+                return Position = target;
+            }
+
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                int read = 0;
+                while (read < count && Position < Length)
+                {
+                    var index = _starts.BinarySearch(Position);
+                    if (index < 0) index = ~index - 1;
+                    if (_current != index)
+                    {
+                        _part?.Dispose();
+                        _part = File.OpenRead(PartName(index));
+                        _current = index;
+                    }
+                    _part.Position = Position - _starts[index];
+                    var n = _part.Read(buffer, offset + read, count - read);
+                    if (n == 0) throw new EndOfStreamException();
+                    Position += n;
+                    read += n;
+                }
+                return read;
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) _part?.Dispose();
+                base.Dispose(disposing);
+            }
+
+            public override void Flush() { }
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         }
 
         public ArchiveFile(Stream archiveStream, SevenZipFormat? format = null, string libraryFilePath = null)
@@ -83,7 +161,7 @@ namespace SevenZipExtractor
         {
             Extract(entry =>
             {
-                var fileName = Path.Combine(outputFolder, entry.FileName);
+                var fileName = Nikse.SubtitleEdit.Logic.SpeechToText.ClassicSpeechDownload.SafeArchivePath(outputFolder, entry.FileName);
 
                 if (entry.IsFolder)
                 {

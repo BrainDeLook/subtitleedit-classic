@@ -29,18 +29,41 @@ namespace Nikse.SubtitleEdit.Logic.ClassicCast
  }
  public static class ClassicSidon
  {
+  private const long ModelSize = 984276544L;
   public static string Root=>Path.Combine(Nikse.SubtitleEdit.Core.Common.Configuration.DataDirectory,"TextToSpeech","ClassicSidon");
+  private static string ModelPath => Path.Combine(Root,"models","sidon-v0.1-f32.gguf");
+  public static bool IsInstalled(string backend) =>
+      File.Exists(Path.Combine(ClassicAudioCpp.Root(backend), "audiocpp_cli.exe")) &&
+      File.Exists(ModelPath) && new FileInfo(ModelPath).Length == ModelSize;
+
+  public static async Task EnsureInstalledAsync(string backend,CancellationToken cancel,IProgress<SpeechProgress> progress)
+  {
+      await ClassicAudioCpp.EnsureAsync(backend,cancel,progress).ConfigureAwait(false);
+      await ClassicVoiceAssets.EnsureFileAsync(
+          "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6f45df32f8fb283e4cfce3d3e1cb7688986fcbe6/Sidon-GGUF/sidon-v0.1-f32.gguf",
+          ModelPath, ModelSize, "5af689683a8142764dd69c956a87455c34f8b685cce90ac4bcb722037bc8e360", true, cancel, progress).ConfigureAwait(false);
+  }
+
   public static async Task<string> CleanAsync(string input,string job,string backend,CancellationToken cancel,IProgress<SpeechProgress> progress)
   {
-   input=Path.GetFullPath(input);job=Path.GetFullPath(job);
    if(backend!="cuda" && backend!="vulkan")backend="cpu";
-   await Nikse.SubtitleEdit.Logic.ClassicAudioCpp.EnsureAsync(backend,cancel,progress).ConfigureAwait(false);
-   var runtime=Nikse.SubtitleEdit.Logic.ClassicAudioCpp.Root(backend);var executable=Path.Combine(runtime,"audiocpp_cli.exe");
-   var model=Path.Combine(Root,"models","sidon-v0.1-f32.gguf");
-   await ClassicVoiceAssets.EnsureFileAsync("https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6f45df32f8fb283e4cfce3d3e1cb7688986fcbe6/Sidon-GGUF/sidon-v0.1-f32.gguf",model,984276544L,"5af689683a8142764dd69c956a87455c34f8b685cce90ac4bcb722037bc8e360",true,cancel,progress).ConfigureAwait(false);
-   var cleaned=Path.Combine(job,"sidon.wav");
-   await ClassicSpeechRunner.RunProcessAsync(new ProcessStartInfo(executable,"--task s2s --family sidon --model "+ClassicSpeechRunner.Quote(model)+" --backend "+backend+" --audio "+ClassicSpeechRunner.Quote(input)+" --out "+ClassicSpeechRunner.Quote(cleaned)){WorkingDirectory=runtime},cancel,progress).ConfigureAwait(false);
-   if(!File.Exists(cleaned) || new FileInfo(cleaned).Length<44)throw new InvalidDataException("Sidon produced no reference audio");return cleaned;
+   await EnsureInstalledAsync(backend,cancel,progress).ConfigureAwait(false);
+   var cleaned=Path.GetFullPath(Path.Combine(job,"sidon.wav"));
+   await CleanInstalledAsync(Path.GetFullPath(input),cleaned,backend,cancel,progress).ConfigureAwait(false);
+   return cleaned;
+  }
+
+  internal static async Task CleanInstalledAsync(string input,string output,string backend,CancellationToken cancel,IProgress<SpeechProgress> progress)
+  {
+      var runtime = ClassicAudioCpp.Root(backend);
+      var executable = Path.Combine(runtime,"audiocpp_cli.exe");
+      var arguments = "--task s2s --family sidon --model " + ClassicSpeechRunner.Quote(ModelPath) +
+          " --backend " + backend + " --audio " + ClassicSpeechRunner.Quote(input) + " --out " + ClassicSpeechRunner.Quote(output);
+      await ClassicSpeechRunner.RunProcessAsync(new ProcessStartInfo(executable, arguments) { WorkingDirectory = runtime }, cancel, progress).ConfigureAwait(false);
+      if (!File.Exists(output) || new FileInfo(output).Length <= 44)
+      {
+          throw new InvalidDataException("Sidon produced no reference audio.");
+      }
   }
  }
 }

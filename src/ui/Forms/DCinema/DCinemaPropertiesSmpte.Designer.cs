@@ -38,7 +38,7 @@ namespace Nikse.SubtitleEdit.Forms.DCinema
             this.labelStartTime = new System.Windows.Forms.Label();
             this.comboBoxTimeCodeRate = new Nikse.SubtitleEdit.Controls.NikseComboBox();
             this.labelTimeCodeRate = new System.Windows.Forms.Label();
-            this.textBoxEditRate = new Nikse.SubtitleEdit.Controls.NikseTextBox();
+            this.textBoxEditRate = new System.Windows.Forms.ComboBox();
             this.labelEditRate = new System.Windows.Forms.Label();
             this.buttonToday = new System.Windows.Forms.Button();
             this.textBoxIssueDate = new Nikse.SubtitleEdit.Controls.NikseTextBox();
@@ -208,7 +208,6 @@ namespace Nikse.SubtitleEdit.Forms.DCinema
             // 
             // textBoxEditRate
             // 
-            this.textBoxEditRate.FocusedColor = System.Drawing.Color.FromArgb(((int)(((byte)(0)))), ((int)(((byte)(120)))), ((int)(((byte)(215)))));
             this.textBoxEditRate.Location = new System.Drawing.Point(181, 195);
             this.textBoxEditRate.Name = "textBoxEditRate";
             this.textBoxEditRate.Size = new System.Drawing.Size(112, 20);
@@ -865,7 +864,7 @@ namespace Nikse.SubtitleEdit.Forms.DCinema
         private System.Windows.Forms.Button buttonToday;
         private Nikse.SubtitleEdit.Controls.NikseTextBox textBoxIssueDate;
         private System.Windows.Forms.Label labelIssueDate;
-        private Nikse.SubtitleEdit.Controls.NikseTextBox textBoxEditRate;
+        private System.Windows.Forms.ComboBox textBoxEditRate;
         private System.Windows.Forms.Label labelEditRate;
         private Nikse.SubtitleEdit.Controls.NikseUpDown numericUpDownTopBottomMargin;
         private System.Windows.Forms.Label label2;

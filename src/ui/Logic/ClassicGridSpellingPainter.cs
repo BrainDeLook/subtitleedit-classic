@@ -45,7 +45,7 @@ namespace Nikse.SubtitleEdit.Logic
         }
 
         private void DrawSpelling(Graphics graphics,Rectangle bounds,string source,Font font,bool selected,bool rtl,
-            List<ClassicGridRun> runs,Func<string,List<SpellCheckWord>> check,Action<ClassicGridSpellHit> hit)
+            List<ClassicGridRun> runs,Func<string,List<SpellCheckWord>> check,Action<ClassicGridSpellHit> hit,bool ignoreFontSize)
         {
             var display=new StringBuilder();
             foreach(var run in runs)display.Append(run.Tag?new string(' ',run.Text.Length):run.Text);
@@ -53,7 +53,7 @@ namespace Nikse.SubtitleEdit.Logic
             var state=graphics.Save();graphics.SetClip(bounds,System.Drawing.Drawing2D.CombineMode.Intersect);
             var flags=TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.PreserveGraphicsClipping;
             if(rtl)flags|=TextFormatFlags.RightToLeft|TextFormatFlags.Right;
-            var bearing=Math.Max(1,(int)Math.Ceiling(font.GetHeight(graphics)/6f));
+            var bearing = GetHorizontalBearing(graphics, font, rtl, runs, ignoreFontSize);
             var x=rtl?bounds.Right-bearing:bounds.Left+bearing;var offset=0;
             try
             {
@@ -61,7 +61,7 @@ namespace Nikse.SubtitleEdit.Logic
                 foreach(var run in runs)
                 {
                     Font styled;
-                    var size=run.Size.HasValue?Math.Max(8,Math.Min(24,run.Size.Value*.8f)):font.Size;
+                    var size=GetDrawSize(run, font, ignoreFontSize);
                     try{styled=new Font(string.IsNullOrWhiteSpace(run.Face)?font.FontFamily.Name:run.Face,size,font.Style|run.Style,GraphicsUnit.Point);}
                     catch(ArgumentException){styled=new Font(font.FontFamily,font.Size,font.Style);}
                     using(styled)

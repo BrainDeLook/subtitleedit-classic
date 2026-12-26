@@ -1,4 +1,5 @@
-﻿using System;
+using Nikse.SubtitleEdit.Core.Http;
+using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
@@ -140,7 +141,7 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
             for (var attempt = 0; attempt <= retryDelays.Length; attempt++)
             {
                 var postContent = MakeContent(text, sourceLanguageCode, targetLanguageCode);
-                result = await _httpClient.PostAsync("/v2/translate", postContent, cancellationToken);
+                result = await ClassicHttpRetry.PostAsync(_httpClient, "/v2/translate", postContent, cancellationToken);
                 resultContent = await result.Content.ReadAsStringAsync();
 
                 if (!ShouldRetry(result, resultContent) || attempt == retryDelays.Length)

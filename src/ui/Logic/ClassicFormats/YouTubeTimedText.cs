@@ -31,6 +31,13 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         public override List<string> AlternateNames => new List<string> { "Unknown 82" };
 
+        public override bool IsMine(List<string> lines, string fileName)
+        {
+            var subtitle = new Subtitle();
+            LoadSubtitle(subtitle, lines, fileName);
+            return subtitle.Paragraphs.Count > 0;
+        }
+
         public override string ToText(Subtitle subtitle, string title)
         {
             var head = YttHead.Parse(subtitle.Header);
@@ -160,6 +167,11 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             {
                 var xml = new XmlDocument { XmlResolver = null, PreserveWhitespace = true };
                 xml.LoadXml(xmlAsText.Trim());
+                if (xml.DocumentElement?.Name != "timedtext")
+                {
+                    return;
+                }
+
                 var head = new YttHead();
                 if (xml.DocumentElement.SelectSingleNode("head") is XmlElement headElement)
                 {
@@ -183,8 +195,16 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                             duration++;
                         }
 
+                        var end = start + duration;
+                        if (double.IsNaN(start) || double.IsInfinity(start) ||
+                            double.IsNaN(end) || double.IsInfinity(end))
+                        {
+                            _errorCount++;
+                            continue;
+                        }
+
                         var linePen = YttHead.GetInt(element, "p");
-                        var p = new Paragraph(YttText.FromXml(element, linePen), start, start + duration)
+                        var p = new Paragraph(YttText.FromXml(element, linePen), start, end)
                         {
                             Extra = linePen?.ToString(CultureInfo.InvariantCulture),
                             Region = YttHead.GetInt(element, "wp")?.ToString(CultureInfo.InvariantCulture),

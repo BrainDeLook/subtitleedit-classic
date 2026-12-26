@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Logic;
 using System;
 using System.Collections.Generic;
@@ -34,7 +34,8 @@ namespace Nikse.SubtitleEdit.Controls
             ShotOut,
             Layer,
             PixelWidth,
-            Teletext
+            Teletext,
+            OcrImage
         }
 
         private List<SubtitleColumn> SubtitleColumns { get; }
@@ -90,6 +91,7 @@ namespace Nikse.SubtitleEdit.Controls
         public int ColumnIndexLayer { get; private set; }
         public int ColumnIndexPixelWidth { get; private set; }
         public int ColumnIndexTeletext { get; private set; }
+        public int ColumnIndexOcrImage { get; private set; } = -1;
 
         public bool IsOriginalTextColumnVisible => ColumnIndexTextOriginal >= 0;
         private string _lineSeparatorString = " || ";
@@ -101,6 +103,9 @@ namespace Nikse.SubtitleEdit.Controls
         public bool UseSyntaxColoring { get; set; }
         private readonly ClassicGridPainter _gridPainter = new ClassicGridPainter();
         private ClassicGridFormattingMode _gridFormattingMode;
+        public bool IgnoreGridFormattingFontSize { get; set; }
+        public bool FlagAsterisk { get; set; }
+        internal Func<int, Paragraph, Paragraph> OriginalCueResolver { get; set; }
         public ClassicGridFormattingMode GridFormattingMode
         {
             get => _gridFormattingMode;
@@ -114,6 +119,7 @@ namespace Nikse.SubtitleEdit.Controls
         }
         private Settings _settings;
         private bool _saveColumnWidthChanges;
+        private readonly Dictionary<SubtitleColumn, int> _resizedColumnWidths = new Dictionary<SubtitleColumn, int>();
         private readonly Timer _setLastColumnWidthTimer;
 
         public class SyntaxColorLineParameter
@@ -123,7 +129,7 @@ namespace Nikse.SubtitleEdit.Controls
             public Paragraph Paragraph { get; set; }
         }
 
-        public class SetStartAndDurationParameter
+        public struct SetStartAndDurationParameter
         {
             public int Index { get; set; }
             public Paragraph Paragraph { get; set; }
@@ -131,8 +137,20 @@ namespace Nikse.SubtitleEdit.Controls
             public Paragraph Prev { get; set; }
         }
 
-        private readonly List<SyntaxColorLineParameter> _syntaxColorList = new List<SyntaxColorLineParameter>();
-        private readonly List<SetStartAndDurationParameter> _setStartAndDurationList = new List<SetStartAndDurationParameter>();
+        private readonly Dictionary<int, SyntaxColorLineParameter> _syntaxColorList = new Dictionary<int, SyntaxColorLineParameter>();
+        private SetStartAndDurationParameter[] _pendingTimes = Array.Empty<SetStartAndDurationParameter>();
+        private readonly List<int> _editedTimes = new List<int>();
+        private int _timingGeneration;
+
+        private void ResetPendingTimes()
+        {
+            lock (SetStartTimeAndDurationLock)
+            {
+                _timingGeneration++;
+                _editedTimes.Clear();
+                Array.Clear(_pendingTimes, 0, _pendingTimes.Length);
+            }
+        }
         private static readonly object SyntaxColorListLock = new object();
         private static readonly object SetStartTimeAndDurationLock = new object();
         private readonly Timer _syntaxColorLineTimer;
@@ -449,6 +467,21 @@ namespace Nikse.SubtitleEdit.Controls
                 var fill = Columns.Count - 1;
                 if (_columnOrder != null && ColumnIndexText >= 0)
                     fill = ColumnIndexTextOriginal >= 0 && Columns[ColumnIndexTextOriginal].DisplayIndex > Columns[ColumnIndexText].DisplayIndex ? ColumnIndexTextOriginal : ColumnIndexText;
+                if (_resizedColumnWidths.ContainsKey(SubtitleColumns[fill]))
+                {
+                    if (fill == ColumnIndexTextOriginal && ColumnIndexText >= 0 && !_resizedColumnWidths.ContainsKey(SubtitleColumn.Text))
+                    {
+                        fill = ColumnIndexText;
+                    }
+                    else if (fill == ColumnIndexText && ColumnIndexTextOriginal >= 0 && !_resizedColumnWidths.ContainsKey(SubtitleColumn.TextOriginal))
+                    {
+                        fill = ColumnIndexTextOriginal;
+                    }
+                    else
+                    {
+                        return;
+                    }
+                }
                 var width = 0;
                 for (var i = 0; i < Columns.Count; i++)
                 {
@@ -479,6 +512,7 @@ namespace Nikse.SubtitleEdit.Controls
             ColumnIndexLayer = GetColumnIndex(SubtitleColumn.Layer);
             ColumnIndexPixelWidth = GetColumnIndex(SubtitleColumn.PixelWidth);
             ColumnIndexTeletext = GetColumnIndex(SubtitleColumn.Teletext);
+            ColumnIndexOcrImage = GetColumnIndex(SubtitleColumn.OcrImage);
             ApplyColumnOrder();
         }
 
@@ -489,6 +523,12 @@ namespace Nikse.SubtitleEdit.Controls
 
         private void SubtitleListView_DrawSubItem(object sender, DrawListViewSubItemEventArgs e)
         {
+            if (e.ColumnIndex == ColumnIndexOcrImage)
+            {
+                DrawOcrImageCell(e);
+                return;
+            }
+
             if ((GridFormattingMode != ClassicGridFormattingMode.ShowTags || GridSpelling?.Ready==true) &&
                 (e.ColumnIndex == ColumnIndexText || e.ColumnIndex == ColumnIndexTextOriginal))
             {
@@ -496,49 +536,22 @@ namespace Nikse.SubtitleEdit.Controls
                 return;
             }
             var rtl = Configuration.Settings?.General.RightToLeftMode == true;
-            if (rtl)
-            {
-                e.DrawDefault = true;
-                return;
-            }
-
-            var backgroundColor = Items[e.ItemIndex].SubItems[e.ColumnIndex].BackColor;
+            var backgroundColor = e.SubItem.BackColor;
+            if (backgroundColor.IsEmpty) backgroundColor = BackColor;
             var hasCustomColor = backgroundColor != BackColor;
             var foreColor = UiUtil.ForeColor;
-            if (e.Item.Selected && !(Focused && e.ColumnIndex > 0) || Focused && hasCustomColor)
+            if (e.Item.Selected || (!rtl && Focused && hasCustomColor))
             {
                 var rect = e.Bounds;
-                if (Configuration.Settings != null)
+                if (e.Item.Selected)
                 {
-                    if (hasCustomColor)
-                    {
-                        if (e.Item.Selected)
-                        {
-                            backgroundColor = GetCustomColor(backgroundColor);
-                        }
-                    }
-                    else if (Configuration.Settings.General.UseDarkTheme)
-                    {
-                        backgroundColor = Color.FromArgb(24, 52, 75);
-                    }
-                    else if (Focused)
-                    {
-                        backgroundColor = Color.FromArgb(0, 120, 215);
-                        foreColor = Color.White;
-                    }
-                    else
-                    {
-                        backgroundColor = Color.FromArgb(204, 232, 255);
-                    }
-
-                    using (var sb = new SolidBrush(backgroundColor))
-                    {
-                        e.Graphics.FillRectangle(sb, rect);
-                    }
+                    backgroundColor = SelectionBackground(e.ItemIndex, backgroundColor);
                 }
-                else
+
+                foreColor = EnsureReadableText(foreColor, backgroundColor);
+                using (var brush = new SolidBrush(backgroundColor))
                 {
-                    e.Graphics.FillRectangle(Brushes.LightBlue, rect);
+                    e.Graphics.FillRectangle(brush, rect);
                 }
 
                 var addX = 0;
@@ -550,39 +563,46 @@ namespace Nikse.SubtitleEdit.Controls
                 if (e.ColumnIndex == 0 && e.Item.StateImageIndex >= 0 && StateImageList?.Images.Count > e.Item.StateImageIndex)
                 {
                     var r = rtl
-                        ? new Rectangle(rect.Width - 21, rect.Y + 3, 16, 16)
+                        ? new Rectangle(rect.Right - 21, rect.Y + 3, 16, 16)
                         : new Rectangle(rect.X + 4, rect.Y + 3, 16, 16);
 
                     e.Graphics.DrawImage(StateImageList.Images[e.Item.StateImageIndex], r);
                 }
 
-                using (var f = new Font(e.Item.SubItems[e.ColumnIndex].Font.FontFamily, e.Item.SubItems[e.ColumnIndex].Font.Size - 0.4f, e.Item.SubItems[e.ColumnIndex].Font.Style))
+                var flags = TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine |
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
+                if (rtl || RightToLeftLayout)
                 {
-                    e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
-                    e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                    var flags = TextFormatFlags.EndEllipsis | TextFormatFlags.Left | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix;
-                    if (Columns[e.ColumnIndex].TextAlign == HorizontalAlignment.Right)
-                    {
-                        flags |= TextFormatFlags.Right;
-                    }
-                    else
-                    {
-                        flags |= TextFormatFlags.Left;
-                    }
-
-                    if (RightToLeftLayout)
-                    {
-                        flags |= TextFormatFlags.RightToLeft;
-                    }
-
-                    var r = new Rectangle(rect.Left + 2 + addX, rect.Top + 2, rect.Width - 7 - addX, rect.Height - 2);
-                    TextRenderer.DrawText(e.Graphics, e.Item.SubItems[e.ColumnIndex].Text, f, r, foreColor, flags);
+                    flags |= TextFormatFlags.RightToLeft;
                 }
+
+                if (Columns[e.ColumnIndex].TextAlign == HorizontalAlignment.Center)
+                {
+                    flags |= TextFormatFlags.HorizontalCenter;
+                }
+                else if (rtl || Columns[e.ColumnIndex].TextAlign == HorizontalAlignment.Right)
+                {
+                    flags |= TextFormatFlags.Right;
+                }
+
+                var textBounds = new Rectangle(rect.Left + 2 + (rtl ? 0 : addX), rect.Top,
+                    Math.Max(0, rect.Width - 4 - addX), rect.Height);
+                TextRenderer.DrawText(e.Graphics, e.SubItem.Text, e.SubItem.Font, textBounds, foreColor, flags);
             }
             else
             {
                 e.DrawDefault = true;
             }
+        }
+
+        private static Color EnsureReadableText(Color foreground, Color background)
+        {
+            if (ClassicGridPainter.ContrastRatio(foreground, background) >= 4.5)
+            {
+                return foreground;
+            }
+
+            return ClassicGridPainter.ContrastRatio(Color.White, background) >= 4.5 ? Color.White : Color.Black;
         }
 
         private void DrawFormattedSubtitleCell(DrawListViewSubItemEventArgs e)
@@ -594,11 +614,13 @@ namespace Nikse.SubtitleEdit.Controls
             var customColor = background != BackColor;
             if (e.Item.Selected)
             {
-                if (customColor) background = GetCustomColor(background);
-                else if (Configuration.Settings?.General.UseDarkTheme == true) background = Color.FromArgb(24, 52, 75);
-                else background = Focused ? Color.FromArgb(0, 120, 215) : Color.FromArgb(204, 232, 255);
-                if (Focused && !customColor) foreground = Color.White;
+                background = SelectionBackground(e.ItemIndex, background);
             }
+            if (customColor || e.Item.Selected)
+            {
+                foreground = EnsureReadableText(foreground, background);
+            }
+
             using (var brush = new SolidBrush(background)) e.Graphics.FillRectangle(brush, e.Bounds);
             var bounds = new Rectangle(e.Bounds.Left + 3, e.Bounds.Top + 2, Math.Max(0, e.Bounds.Width - 7), Math.Max(0, e.Bounds.Height - 3));
             var rtl = RightToLeftLayout || RightToLeft == RightToLeft.Yes || Configuration.Settings?.General.RightToLeftMode == true;
@@ -608,7 +630,7 @@ namespace Nikse.SubtitleEdit.Controls
             var hits=new List<ClassicGridSpellHit>();
             var text=e.ColumnIndex==ColumnIndexText && e.Item.Tag is Paragraph p?p.Text:e.SubItem.Text;
             _gridPainter.Draw(e.Graphics, bounds, text??string.Empty, e.SubItem.Font ?? Font, foreground, background, e.Item.Selected, rtl, GridFormattingMode, _lineSeparatorString,
-                e.ColumnIndex==ColumnIndexText && GridSpelling?.Ready==true?(Func<string,List<Nikse.SubtitleEdit.Core.SpellCheck.SpellCheckWord>>)GridSpelling.Check:null,h=>hits.Add(h));
+                e.ColumnIndex==ColumnIndexText && GridSpelling?.Ready==true?(Func<string,List<Nikse.SubtitleEdit.Core.SpellCheck.SpellCheckWord>>)GridSpelling.Check:null,h=>hits.Add(h), IgnoreGridFormattingFontSize);
             if(hits.Count>0)_gridSpellingHits[key]=hits;
         }
 
@@ -638,12 +660,38 @@ namespace Nikse.SubtitleEdit.Controls
             return stringFormat;
         }
 
-        private static Color GetCustomColor(Color color)
+        private Color SelectionBackground(int row, Color color)
         {
-            var r = Math.Max(color.R - 39, 0);
-            var g = Math.Max(color.G - 39, 0);
-            var b = Math.Max(color.B - 39, 0);
-            return Color.FromArgb(color.A, r, g, b);
+            var active = Focused || row == _hoverSelection;
+            if (color != BackColor)
+            {
+                // Keep syntax and actor colours visible in both selection states.
+                var offset = active ? 39 : 18;
+                return Color.FromArgb(color.A, Math.Max(color.R - offset, 0),
+                    Math.Max(color.G - offset, 0), Math.Max(color.B - offset, 0));
+            }
+
+            if (Configuration.Settings.General.UseDarkTheme)
+            {
+                return active ? Color.FromArgb(24, 52, 75) : Color.FromArgb(39, 45, 50);
+            }
+
+            return active ? Color.FromArgb(0, 120, 215) : Color.FromArgb(204, 232, 255);
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            base.OnLostFocus(e);
+            var row = HitTest(PointToClient(Cursor.Position)).Item;
+            SetHoverSelection(row?.Selected == true ? row.Index : -1);
+            Invalidate();
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            SetHoverSelection(-1);
+            Invalidate();
         }
 
         private void SubtitleListView_DrawItem(object sender, DrawListViewItemEventArgs e)
@@ -711,8 +759,18 @@ namespace Nikse.SubtitleEdit.Controls
             }
         }
 
+        protected override void OnColumnWidthChanging(ColumnWidthChangingEventArgs e)
+        {
+            base.OnColumnWidthChanging(e);
+            if (!e.Cancel && e.NewWidth > 0 && e.ColumnIndex >= 0 && e.ColumnIndex < SubtitleColumns.Count)
+            {
+                _resizedColumnWidths[SubtitleColumns[e.ColumnIndex]] = e.NewWidth;
+            }
+        }
+
         public void AutoSizeColumns()
         {
+            _resizedColumnWidths.Clear();
             var numberIdx = GetColumnIndex(SubtitleColumn.Number);
             if (numberIdx >= 0)
             {
@@ -908,6 +966,14 @@ namespace Nikse.SubtitleEdit.Controls
             }
 
             SetColumnWidthRetry(ColumnIndexText, lengthAvailable);
+            foreach (var width in _resizedColumnWidths)
+            {
+                var index = GetColumnIndex(width.Key);
+                if (index >= 0)
+                {
+                    SetColumnWidthRetry(index, width.Value);
+                }
+            }
             SubtitleListViewLastColumnFill(this, null);
         }
 
@@ -917,6 +983,12 @@ namespace Nikse.SubtitleEdit.Controls
             // text columns need to follow the available space; no font measuring.
             if (ColumnIndexText < 0 || ColumnIndexText >= Columns.Count)
             {
+                return;
+            }
+
+            if (_resizedColumnWidths.ContainsKey(SubtitleColumn.Text) || _resizedColumnWidths.ContainsKey(SubtitleColumn.TextOriginal))
+            {
+                SubtitleListViewLastColumnFill(this, null);
                 return;
             }
 
@@ -1430,6 +1502,9 @@ namespace Nikse.SubtitleEdit.Controls
 
         internal void Fill(List<Paragraph> paragraphs)
         {
+            lock (SyntaxColorListLock) _syntaxColorList.Clear();
+            ResetPendingTimes();
+            _hoverSelection = -1;
             if(_assFilterDocument!=null && !ReferenceEquals(_assFilterDocument.Paragraphs,paragraphs)){SetAssRowFilter(null);_assFilterDocument=null;}
             SaveFirstVisibleIndex();
             BeginUpdate();
@@ -1472,6 +1547,9 @@ namespace Nikse.SubtitleEdit.Controls
 
         internal void Fill(List<Paragraph> paragraphs, List<Paragraph> paragraphsOriginal)
         {
+            lock (SyntaxColorListLock) _syntaxColorList.Clear();
+            ResetPendingTimes();
+            _hoverSelection = -1;
             if(_assFilterDocument!=null && !ReferenceEquals(_assFilterDocument.Paragraphs,paragraphs)){SetAssRowFilter(null);_assFilterDocument=null;}
             SaveFirstVisibleIndex();
             BeginUpdate();
@@ -1483,7 +1561,9 @@ namespace Nikse.SubtitleEdit.Controls
             for (var index = 0; index < paragraphs.Count; index++)
             {
                 var paragraph = paragraphs[index];
-                Paragraph original = Utilities.GetOriginalParagraph(index, paragraph, paragraphsOriginal);
+                var original = OriginalCueResolver == null
+                    ? Utilities.GetOriginalParagraph(index, paragraph, paragraphsOriginal)
+                    : OriginalCueResolver(index, paragraph);
                 Paragraph next = null;
                 if (index + 1 < paragraphs.Count)
                 {
@@ -1527,46 +1607,62 @@ namespace Nikse.SubtitleEdit.Controls
 
         private void SyntaxColorLineTimerTick(object sender, EventArgs e)
         {
-            var hashSet = new HashSet<int>();
+            SyntaxColorLineParameter[] pending;
             lock (SyntaxColorListLock)
             {
                 _syntaxColorLineTimer.Stop();
-
-                for (int i = _syntaxColorList.Count - 1; i >= 0; i--)
-                {
-                    var item = _syntaxColorList[i];
-                    if (!hashSet.Contains(item.Index))
-                    {
-                        if (IsValidIndex(item.Index))
-                        {
-                            SyntaxColorListViewItem(item.Paragraphs, item.Index, item.Paragraph, Items[item.Index]);
-                        }
-                        hashSet.Add(item.Index);
-                    }
-                }
+                pending = _syntaxColorList.Values.ToArray();
                 _syntaxColorList.Clear();
+            }
+            // An edit triggered by a repaint belongs to the next tick.
+            if (pending.Length > 1) BeginUpdate();
+            try
+            {
+                foreach (var item in pending)
+                {
+                    if (IsValidIndex(item.Index)) SyntaxColorListViewItem(item.Paragraphs, item.Index, item.Paragraph, Items[item.Index]);
+                }
+            }
+            finally
+            {
+                if (pending.Length > 1) EndUpdate();
             }
         }
 
         private void SetStartAndDurationTimerTick(object sender, EventArgs e)
         {
-            var hashSet = new HashSet<int>();
+            SetStartAndDurationParameter[] pending;
             lock (SetStartTimeAndDurationLock)
             {
                 _setStartAndDurationTimer.Stop();
-                for (int i = _setStartAndDurationList.Count - 1; i >= 0; i--)
+                pending = new SetStartAndDurationParameter[_editedTimes.Count];
+                if (_editedTimes.Count > 1) _editedTimes.Sort();
+                for (int i = 0; i < pending.Length; i++)
                 {
-                    var item = _setStartAndDurationList[i];
-                    if (!hashSet.Contains(item.Index))
-                    {
-                        if (IsValidIndex(item.Index))
-                        {
-                            SetStartTimeAndDuration(item.Index, item.Paragraph, item.Next, item.Prev);
-                        }
-                        hashSet.Add(item.Index);
-                    }
+                    int row = _editedTimes[i];
+                    pending[i] = _pendingTimes[row];
+                    _pendingTimes[row] = default;
                 }
-                _setStartAndDurationList.Clear();
+                _editedTimes.Clear();
+            }
+            // An edit triggered by a repaint belongs to the next tick.
+            if (pending.Length > 1) BeginUpdate();
+            try
+            {
+                int generation = _timingGeneration;
+                int previous = -2;
+                var sweep = new CutSweep();
+                foreach (var item in pending)
+                {
+                    if (generation != _timingGeneration) break;
+                    if (!IsValidIndex(item.Index)) continue;
+                    SetStartTimeAndDuration(item.Index, item.Paragraph, item.Next, item.Prev, ref sweep, previous + 1 != item.Index);
+                    previous = item.Index;
+                }
+            }
+            finally
+            {
+                if (pending.Length > 1) EndUpdate();
             }
         }
 
@@ -1583,7 +1679,7 @@ namespace Nikse.SubtitleEdit.Controls
             lock (SyntaxColorListLock)
             {
                 _syntaxColorLineTimer.Stop();
-                _syntaxColorList.Add(new SyntaxColorLineParameter { Index = i, Paragraphs = paragraphs, Paragraph = paragraph });
+                _syntaxColorList[i] = new SyntaxColorLineParameter { Index = i, Paragraphs = paragraphs, Paragraph = paragraph };
                 _syntaxColorLineTimer.Start();
             }
         }
@@ -1600,9 +1696,12 @@ namespace Nikse.SubtitleEdit.Controls
 
             lock (SetStartTimeAndDurationLock)
             {
-                _setStartAndDurationTimer.Stop();
-                _setStartAndDurationList.Add(new SetStartAndDurationParameter { Index = index, Paragraph = paragraph, Next = next, Prev = prev });
-                _setStartAndDurationTimer.Start();
+                if (index < 0 || paragraph == null) return;
+                if (index >= _pendingTimes.Length)
+                    Array.Resize(ref _pendingTimes, Math.Max(index + 1, Math.Max(32, _pendingTimes.Length * 2)));
+                if (_pendingTimes[index].Paragraph == null) _editedTimes.Add(index);
+                _pendingTimes[index] = new SetStartAndDurationParameter { Index = index, Paragraph = paragraph, Next = next, Prev = prev };
+                if (!_setStartAndDurationTimer.Enabled) _setStartAndDurationTimer.Start();
             }
         }
 
@@ -1662,40 +1761,26 @@ namespace Nikse.SubtitleEdit.Controls
                     item.SubItems[ColumnIndexDuration].BackColor = Configuration.Settings.Tools.ListViewSyntaxErrorColor;
                 }
 
-                if (_settings.Tools.ListViewSyntaxColorOverlap && i > 0 && i < paragraphs.Count && ColumnIndexEnd >= 0)
+                if (ColumnIndexDuration >= 0 && ClassicErrorReport.HasZeroDuration(paragraph))
                 {
-                    var prev = paragraphs[i - 1];
-                    if (paragraph.StartTime.TotalMilliseconds < prev.EndTime.TotalMilliseconds && !prev.EndTime.IsMaxTime)
-                    {
-                        if (ColumnIndexEnd >= 0)
-                        {
-                            Items[i - 1].SubItems[ColumnIndexEnd].BackColor = Configuration.Settings.Tools.ListViewSyntaxErrorColor;
-                        }
-
-                        if (ColumnIndexStart >= 0)
-                        {
-                            item.SubItems[ColumnIndexStart].BackColor = Configuration.Settings.Tools.ListViewSyntaxErrorColor;
-                        }
-                    }
-                    else
-                    {
-                        if (ColumnIndexEnd >= 0)
-                        {
-                            Items[i - 1].SubItems[ColumnIndexEnd].BackColor = BackColor;
-                        }
-
-                        if (ColumnIndexStart >= 0)
-                        {
-                            item.SubItems[ColumnIndexStart].BackColor = BackColor;
-                        }
-                    }
+                    item.SubItems[ColumnIndexDuration].BackColor = Configuration.Settings.Tools.ListViewSyntaxErrorColor;
                 }
 
-                if ((_settings.Tools.ListViewSyntaxColorGap || ClassicSyntaxGap.Enabled) && i >= 0 && i < paragraphs.Count - 1 && ColumnIndexGap >= 0 && !paragraph.StartTime.IsMaxTime)
+                var previous = i > 0 ? paragraphs[i - 1] : null;
+                var next = i + 1 < paragraphs.Count ? paragraphs[i + 1] : null;
+                if (ColumnIndexStart >= 0)
                 {
-                    var next = paragraphs[i + 1];
-                    var gapMilliseconds = (int)Math.Round(next.StartTime.TotalMilliseconds - paragraph.EndTime.TotalMilliseconds);
-                    item.SubItems[ColumnIndexGap].BackColor = gapMilliseconds < Configuration.Settings.General.MinimumMillisecondsBetweenLines ? Configuration.Settings.Tools.ListViewSyntaxErrorColor : ClassicSyntaxGap.Contains(gapMilliseconds)?Color.Khaki:BackColor;
+                    item.SubItems[ColumnIndexStart].BackColor = GetGapSyntaxColor(previous, paragraph, false);
+                }
+
+                if (ColumnIndexEnd >= 0)
+                {
+                    item.SubItems[ColumnIndexEnd].BackColor = GetGapSyntaxColor(paragraph, next, false);
+                }
+
+                if (ColumnIndexGap >= 0)
+                {
+                    item.SubItems[ColumnIndexGap].BackColor = GetGapSyntaxColor(paragraph, next, true);
                 }
 
                 if (ColumnIndexTextOriginal >= 0 && item.SubItems.Count >= ColumnIndexTextOriginal)
@@ -1708,9 +1793,19 @@ namespace Nikse.SubtitleEdit.Controls
                     return;
                 }
 
+                item.SubItems[ColumnIndexText].BackColor = BackColor;
+                var plainText = HtmlUtil.RemoveHtmlTags(paragraph.Text ?? string.Empty, true);
+                if (TextQualityChecker.FindDoublePunctuation(plainText) >= 0 ||
+                    TextQualityChecker.FindDoubleSpace(plainText) >= 0 ||
+                    (FlagAsterisk && TextQualityChecker.FindAsterisk(plainText) >= 0))
+                {
+                    item.SubItems[ColumnIndexText].BackColor = Configuration.Settings.Tools.ListViewSyntaxErrorColor;
+                    return;
+                }
+
                 if (_settings.Tools.ListViewSyntaxColorLongLines)
                 {
-                    var s = HtmlUtil.RemoveHtmlTags(paragraph.Text, true);
+                    var s = plainText;
                     foreach (var line in s.SplitToLines())
                     {
                         if (line.CountCharacters(false) > Configuration.Settings.General.SubtitleLineMaximumLength)
@@ -1738,14 +1833,10 @@ namespace Nikse.SubtitleEdit.Controls
                 }
                 if (_settings.Tools.ListViewSyntaxColorWideLines)
                 {
-                    string s = HtmlUtil.RemoveHtmlTags(paragraph.Text, true);
-                    foreach (string line in s.SplitToLines())
+                    if (TextWidth.WidestLine(paragraph.Text, _assFilterDocument?.Header, paragraph.Extra) > Configuration.Settings.General.SubtitleLineMaximumPixelWidth)
                     {
-                        if (TextWidth.CalcPixelWidth(line) > Configuration.Settings.General.SubtitleLineMaximumPixelWidth)
-                        {
-                            item.SubItems[ColumnIndexText].BackColor = Configuration.Settings.Tools.ListViewSyntaxErrorColor;
-                            return;
-                        }
+                        item.SubItems[ColumnIndexText].BackColor = Configuration.Settings.Tools.ListViewSyntaxErrorColor;
+                        return;
                     }
                 }
                 if (_settings.Tools.ListViewSyntaxMoreThanXLines &&
@@ -1784,7 +1875,7 @@ namespace Nikse.SubtitleEdit.Controls
             {
                 Tag = paragraph,
                 UseItemStyleForSubItems = false,
-                StateImageIndex = paragraph.Bookmark != null ? 0 : -1,
+                StateImageIndex = paragraph.Bookmark != null ? paragraph.BookmarkColor : -1,
                 Font = font,
                 ForeColor = ForeColor,
             };
@@ -1830,6 +1921,7 @@ namespace Nikse.SubtitleEdit.Controls
                         item.SubItems.Add(string.Empty);
                         break;
                     case SubtitleColumn.Teletext:
+                    case SubtitleColumn.OcrImage:
                     case SubtitleColumn.Layer:
                     case SubtitleColumn.PixelWidth:
                     case SubtitleColumn.ShotIn:
@@ -1862,11 +1954,45 @@ namespace Nikse.SubtitleEdit.Controls
             SelectedIndices.Clear();
         }
 
+        public int? SelectedRowPositionPercent { get; set; }
+
+        private bool TryPlaceSelectedRow(ListViewItem item)
+        {
+            if (!SelectedRowPositionPercent.HasValue || !IsHandleCreated)
+            {
+                return false;
+            }
+
+            var topItem = TopItem;
+            var rowHeight = item.Bounds.Height;
+            if (topItem == null || rowHeight == 0)
+            {
+                return false;
+            }
+
+            var firstRowTop = topItem.Bounds.Top;
+            var visibleRows = Math.Max(1, (ClientSize.Height - firstRowTop) / rowHeight);
+            var rowsAbove = ((visibleRows - 1) * SelectedRowPositionPercent.Value + 50) / 100;
+            var desiredTopIndex = Math.Min(Math.Max(0, item.Index - rowsAbove), Math.Max(0, Items.Count - visibleRows));
+            if (desiredTopIndex != topItem.Index)
+            {
+                TopItem = Items[desiredTopIndex];
+            }
+
+            return true;
+        }
+
         public void SelectIndexAndEnsureVisibleFaster(int index)
         {
             if(HasAssRowFilter){SelectAssFilteredIndex(index,false);return;}
             var topItem = TopItem;
             if (!IsValidIndex(index) || topItem == null)
+            {
+                return;
+            }
+
+            var itemHeight = GetItemRect(topItem.Index).Height;
+            if (itemHeight == 0)
             {
                 return;
             }
@@ -1878,13 +2004,13 @@ namespace Nikse.SubtitleEdit.Controls
             selectedItem.Selected = true;
             selectedItem.Focused = true;
 
-            var topIndex = topItem.Index;
-            var itemHeight = GetItemRect(topItem.Index).Height;
-            if (itemHeight == 0)
+            if (TryPlaceSelectedRow(selectedItem))
             {
+                EndUpdate();
                 return;
             }
 
+            var topIndex = topItem.Index;
             var numberOfVisibleItems = (Height - 30) / itemHeight;
             var bottomIndex = topIndex + numberOfVisibleItems;
             if (index >= bottomIndex)
@@ -1904,6 +2030,24 @@ namespace Nikse.SubtitleEdit.Controls
             if(HasAssRowFilter){SelectAssFilteredIndex(index,focus);return;}
             if (!IsValidIndex(index))
             {
+                return;
+            }
+
+            if (SelectedRowPositionPercent.HasValue && TopItem != null)
+            {
+                SelectNone();
+                var selectedItem = Items[index];
+                selectedItem.Selected = true;
+                if (focus)
+                {
+                    selectedItem.Focused = true;
+                }
+
+                if (!TryPlaceSelectedRow(selectedItem))
+                {
+                    selectedItem.EnsureVisible();
+                }
+
                 return;
             }
 
@@ -2262,6 +2406,12 @@ namespace Nikse.SubtitleEdit.Controls
 
         public void SetStartTimeAndDuration(int index, Paragraph paragraph, Paragraph next, Paragraph prev)
         {
+            var sweep = new CutSweep();
+            SetStartTimeAndDuration(index, paragraph, next, prev, ref sweep, true);
+        }
+
+        private void SetStartTimeAndDuration(int index, Paragraph paragraph, Paragraph next, Paragraph prev, ref CutSweep sweep, bool updatePrevious)
+        {
             if (paragraph == null)
             {
                 return;
@@ -2285,40 +2435,74 @@ namespace Nikse.SubtitleEdit.Controls
                     item.SubItems[ColumnIndexDuration].Text = GetDisplayDuration(paragraph);
                 }
 
-                if (ColumnIndexGap >= 0)
-                {
-                    item.SubItems[ColumnIndexGap].Text = GetGap(paragraph, next);
-                }
-
                 UpdateCpsAndWpm(item, paragraph);
+                UpdateShotCells(item, paragraph, ref sweep);
             }
 
-            SetGap(index - 1, prev, paragraph);
+            if (updatePrevious) SetGap(index - 1, prev, paragraph);
+            SetGap(index, paragraph, next);
+        }
+
+        private int _hoverSelection = -1;
+
+        private void SetHoverSelection(int index)
+        {
+            if (_hoverSelection == index) return;
+            var old = _hoverSelection;
+            _hoverSelection = index;
+            if (IsValidIndex(old)) Invalidate(Items[old].Bounds);
+            if (IsValidIndex(index)) Invalidate(Items[index].Bounds);
         }
 
         private void SetGap(int index, Paragraph paragraph, Paragraph next)
         {
-            if (paragraph == null)
+            var item = IsValidIndex(index) ? Items[index] : null;
+            var gap = item != null && ColumnIndexGap >= 0 ? item.SubItems[ColumnIndexGap] : null;
+            if (gap != null)
             {
-                return;
+                var text = GetGap(paragraph, next);
+                if (gap.Text != text) gap.Text = text;
             }
 
-            if (IsValidIndex(index))
+            if (!UseSyntaxColoring || _settings == null) return;
+            if (gap != null)
             {
-                ListViewItem item = Items[index];
-                if (ColumnIndexGap >= 0)
-                {
-                    var gapText = GetGap(paragraph, next);
-                    item.SubItems[ColumnIndexGap].Text = gapText;
-                    if (!string.IsNullOrEmpty(gapText))
-                    {
-                        var gapMilliseconds = (int)Math.Round(next.StartTime.TotalMilliseconds - paragraph.EndTime.TotalMilliseconds);
-                        item.SubItems[ColumnIndexGap].BackColor = gapMilliseconds < Configuration.Settings.General.MinimumMillisecondsBetweenLines
-                            ? Configuration.Settings.Tools.ListViewSyntaxErrorColor
-                            : ClassicSyntaxGap.Contains(gapMilliseconds)?Color.Khaki:BackColor;
-                    }
-                }
+                var color = GetGapSyntaxColor(paragraph, next, true);
+                if (gap.BackColor != color) gap.BackColor = color;
             }
+
+            var end = item != null && ColumnIndexEnd >= 0 ? item.SubItems[ColumnIndexEnd] : null;
+            var start = ColumnIndexStart >= 0 && IsValidIndex(index + 1) ? Items[index + 1].SubItems[ColumnIndexStart] : null;
+            if (end == null && start == null) return;
+            var boundary = GetGapSyntaxColor(paragraph, next, false);
+            if (end != null && end.BackColor != boundary) end.BackColor = boundary;
+            if (start != null && start.BackColor != boundary) start.BackColor = boundary;
+        }
+
+        private Color GetGapSyntaxColor(Paragraph paragraph, Paragraph next, bool isGapColumn)
+        {
+            if (paragraph == null || next == null || paragraph.EndTime.IsMaxTime || next.StartTime.IsMaxTime)
+            {
+                return BackColor;
+            }
+
+            var gap = next.StartTime.TotalMilliseconds - paragraph.EndTime.TotalMilliseconds;
+            if (!isGapColumn && gap < 0)
+            {
+                return _settings.Tools.ListViewSyntaxColorOverlap ? _settings.Tools.ListViewSyntaxErrorColor : BackColor;
+            }
+
+            if (!isGapColumn && ColumnIndexGap >= 0)
+            {
+                return BackColor;
+            }
+
+            if (_settings.Tools.ListViewSyntaxColorGap && gap < _settings.General.MinimumMillisecondsBetweenLines)
+            {
+                return _settings.Tools.ListViewSyntaxErrorColor;
+            }
+
+            return ClassicSyntaxGap.Contains(gap) ? Color.Khaki : BackColor;
         }
 
         private static string GetGap(Paragraph paragraph, Paragraph next)
@@ -2506,7 +2690,7 @@ namespace Nikse.SubtitleEdit.Controls
 
             if (IsValidIndex(index))
             {
-                Items[index].StateImageIndex = paragraph.Bookmark != null ? 0 : -1;
+                Items[index].StateImageIndex = paragraph.Bookmark != null ? paragraph.BookmarkColor : -1;
             }
         }
 
@@ -2541,7 +2725,9 @@ namespace Nikse.SubtitleEdit.Controls
                     item.SubItems[ColumnIndexText].Text = p.Text.Replace(Environment.NewLine, _lineSeparatorString);
                 }
 
-                var original = Utilities.GetOriginalParagraph(i, p, subtitleOriginal.Paragraphs);
+                var original = OriginalCueResolver == null
+                    ? Utilities.GetOriginalParagraph(i, p, subtitleOriginal.Paragraphs)
+                    : OriginalCueResolver(i, p);
                 if (original != null && ColumnIndexTextOriginal < item.SubItems.Count)
                 {
                     item.SubItems[ColumnIndexTextOriginal].Text = original.Text.Replace(Environment.NewLine, _lineSeparatorString);
@@ -2562,6 +2748,7 @@ namespace Nikse.SubtitleEdit.Controls
                 _setLastColumnWidthTimer?.Dispose();
                 _syntaxColorLineTimer?.Dispose();
                 _setStartAndDurationTimer?.Dispose();
+                _syntaxCellToolTip?.Dispose();
             }
         }
 

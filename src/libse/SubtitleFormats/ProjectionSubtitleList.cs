@@ -20,9 +20,19 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 sb.Append($"{GetTimeCodes(p, index)}{{\\uc0\\pard\\qc ");
                 var text = Utilities.RemoveSsaTags(p.Text);
                 text = HtmlUtil.RemoveOpenCloseTags(text, HtmlUtil.TagBold, HtmlUtil.TagUnderline, HtmlUtil.TagFont);
+                // Italic is a group per line: \par ends it on load, so an italic run spanning
+                // lines is closed before each \par and reopened on the next line.
+                var italicOpen = false;
                 foreach (var line in text.SplitToLines())
                 {
-                    sb.Append(RftEncode(line));
+                    var l = italicOpen ? "<i>" + line : line;
+                    italicOpen = l.LastIndexOf("<i>", StringComparison.Ordinal) > l.LastIndexOf("</i>", StringComparison.Ordinal);
+                    if (italicOpen)
+                    {
+                        l += "</i>";
+                    }
+
+                    sb.Append(RftEncode(l));
                     sb.Append("\\par ");
                 }
 
@@ -85,9 +95,9 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         private static int GetUnicodeNumber(char character)
         {
-            var encoding = new UTF32Encoding();
-            var bytes = encoding.GetBytes(character.ToString().ToCharArray());
-            return BitConverter.ToInt32(bytes, 0);
+            // A lone surrogate is what UTF32Encoding's replacement fallback turned into U+FFFD;
+            // anything else is its own code point. The old code allocated four objects per character.
+            return char.IsSurrogate(character) ? 0xFFFD : character;
         }
 
         public override void LoadSubtitle(Subtitle subtitle, List<string> lines, string fileName)
@@ -161,7 +171,10 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 {
                     if (ch == 'u' && i + 6 < text.Length && char.IsNumber(text[i + 1]) && char.IsNumber(text[i + 2]) && char.IsNumber(text[i + 3]) && char.IsNumber(text[i + 4]) && char.IsNumber(text[i + 5]))
                     {
-                        var unicodeNumber = text.Substring(i + 1, 4);
+                        // Five digits, not four - RftEncode writes the decimal code point, which is
+                        // five digits from U+2710 up, so a copy of the four digit branch below
+                        // decoded every CJK/Cyrillic/emoji character as a different one.
+                        var unicodeNumber = text.Substring(i + 1, 5);
                         var unescaped = char.ConvertFromUtf32(int.Parse(unicodeNumber));
                         sb.Append(unescaped);
                         if (i + 7 < text.Length && text[i + 6] == ' ')
@@ -215,6 +228,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                     else
                     {
                         sb.Append(ch);
+                        ch = '\0'; // an escaped "\\" must not start a control word
                     }
                 }
                 else if (ch == '\\')
@@ -223,8 +237,13 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 }
                 else if (ch == '{' || ch == '}')
                 {
-                    // start/end of block
+                    // start/end of block - "}" also closes an italic group ("{\\i ... }")
                     codeOn = false;
+                    if (ch == '}' && italicOn)
+                    {
+                        sb.Append("</i>");
+                        italicOn = false;
+                    }
                 }
                 else if (!"\r\n".Contains(ch))
                 {
@@ -237,7 +256,9 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             {
                 sb.Append("</i>");
             }
-            return Utilities.RemoveUnneededSpaces(sb.ToString(), string.Empty);
+            // Italic is written per line, so a multi-line italic run reads back as one per line.
+            var result = Utilities.RemoveUnneededSpaces(sb.ToString(), string.Empty);
+            return result.Replace("</i>" + Environment.NewLine + "<i>", Environment.NewLine);
         }
     }
 }

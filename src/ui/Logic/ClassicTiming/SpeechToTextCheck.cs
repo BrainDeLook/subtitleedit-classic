@@ -1,12 +1,11 @@
 #nullable enable annotations
-// Algorithms adapted from stable Subtitle Edit v5.3.0; .NET Framework API substitutions only.
+// Adapted from Subtitle Edit v5.5.0-beta16 for the Classic net48 runtime.
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
-namespace Nikse.SubtitleEdit.Logic.ClassicTiming
-{
+namespace Nikse.SubtitleEdit.Logic.ClassicTiming;
 
 /// <summary>
 /// Checks the forced aligner's answers against an independent transcription of the audio.
@@ -20,8 +19,8 @@ namespace Nikse.SubtitleEdit.Logic.ClassicTiming
 /// aligner and the neighbourhood check could not: a large move is confirmed when the speech
 /// starts where the aligner put the line, and disputed when it starts where the line was.
 ///
-/// Word times from speech-to-text are coarser than the aligner's, so they are only used as
-/// a referee between two positions far enough apart to tell - never as the new time itself.
+/// Word times from speech-to-text are coarser than the aligner's. They can also recover a
+/// clipped start when a strong first-word match disagrees with the calibrated timing.
 /// </summary>
 public static class SpeechToTextCheck
 {
@@ -58,6 +57,29 @@ public static class SpeechToTextCheck
     /// <summary>A retimed line is only disputed when the aligner moved it at least this far from where it was heard.</summary>
     internal const double DisputeSeconds = 0.4;
 
+    /// <summary>A start is only pulled earlier to its heard first word when it is at least this late...</summary>
+    private const double MinLateStartSeconds = 0.24;
+
+    /// <summary>...and at most this late; further off, the match is more likely wrong than the start.</summary>
+    private const double MaxLateStartSeconds = 0.45;
+
+    /// <summary>Share of a line's words that must be heard before its heard first word may set its start.</summary>
+    private const double MinStartHeardRatio = 0.75;
+
+    /// <summary>A line is swept (see <see cref="SpeechStartRefiner"/>) when the aligner and the heard first word are at most this far apart.</summary>
+    internal const double MaxSweepSeconds = 0.5;
+
+    /// <summary>A swept start is only used when it moves the start at least this far - less is noise.</summary>
+    internal const double MinSweptShiftSeconds = 0.03;
+
+    /// <summary>The fewest re-timed lines whose heard first word gives the bias - few, so a short clip has one too.</summary>
+    private const int MinBiasLines = 3;
+
+    /// <summary>A line whose start the sweep of <see cref="SpeechStartRefiner"/> measures.</summary>
+    /// <param name="HeardSeconds">Where the full pass heard the first word, before the bias is taken off.</param>
+    /// <param name="Bias">How much earlier or later speech-to-text puts a word than the aligner.</param>
+    public sealed record StartCandidate(int Index, double HeardSeconds, double Bias);
+
     /// <summary>Only one of a line's first few words can anchor it; further in, its place in the line is too much of a guess.</summary>
     private const int MaxAnchorPosition = 2;
 
@@ -87,7 +109,7 @@ public static class SpeechToTextCheck
         for (var i = 0; i < lines.Count; i++)
         {
             var words = SubtitleRetimer.GetSpokenText(lines[i].Text)
-                .Split(new[]{' '}, StringSplitOptions.RemoveEmptyEntries)
+                .Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)
                 .Select(Normalize)
                 .Where(w => w.Length > 0)
                 .ToList();
@@ -104,7 +126,7 @@ public static class SpeechToTextCheck
             {
                 tokens.Add((words[k], i, k));
                 tokenFractions.Add(chars / (double)totalChars);
-                tokenTimes.Add(lines[i].StartSeconds + (duration * tokenFractions[tokenFractions.Count-1]));
+                tokenTimes.Add(lines[i].StartSeconds + (duration * tokenFractions[tokenFractions.Count - 1]));
                 chars += words[k].Length + 1;
             }
         }
@@ -128,7 +150,7 @@ public static class SpeechToTextCheck
         }
 
         var matchedHeard = new int[tokens.Count];
-        for(int fill=0;fill<matchedHeard.Length;fill++)matchedHeard[fill]=-1;
+        for (var i = 0; i < matchedHeard.Length; i++) { matchedHeard[i] = -1; }
         foreach (var (token, h) in HeaviestIncreasingChain(candidates, heard.Count))
         {
             matchedHeard[token] = h;
@@ -137,7 +159,7 @@ public static class SpeechToTextCheck
         var heardCounts = new int[lines.Count];
         var lastWordEnds = new double?[lines.Count];
         var anchorToken = new int[lines.Count];
-        for(int fill=0;fill<anchorToken.Length;fill++)anchorToken[fill]=-1;
+        for (var i = 0; i < anchorToken.Length; i++) { anchorToken[i] = -1; }
         for (var t = 0; t < tokens.Count; t++)
         {
             var line = tokens[t].Line;
@@ -216,12 +238,21 @@ public static class SpeechToTextCheck
     ///   is heard where the aligner put the line, and disputed when it is heard where the line was.
     /// - A move that was otherwise accepted is disputed when the speech is heard where the line
     ///   was and the aligner took it clearly away from there.
-    /// Anything the heard words do not clearly decide is left as it was.
+    /// - A strong first-word match can recover a late start when the timestamp bias is known -
+    ///   but not one the audio level placed: that is more precise than a heard word's time.
+    ///   With <paramref name="startCandidates"/>, lines whose start the aligner and the heard
+    ///   word disagree on - either way - are only collected there, for <see cref="SpeechStartRefiner"/>.
     /// </summary>
-    public static void Apply(IReadOnlyList<SubtitleRetimer.Line> lines, SubtitleRetimer.LineResult[] results, IReadOnlyList<LineEvidence?> evidence)
+    public static void Apply(
+        IReadOnlyList<SubtitleRetimer.Line> lines,
+        SubtitleRetimer.LineResult[] results,
+        IReadOnlyList<LineEvidence?> evidence,
+        SubtitleRetimer.Options? options = null,
+        List<StartCandidate>? startCandidates = null)
     {
+        options ??= new SubtitleRetimer.Options();
         var count = Math.Min(results.Length, evidence.Count);
-        var bias = MeasureBias(lines, results, evidence, count);
+        var bias = MeasureBias(results, evidence, count);
 
         for (var i = 0; i < count; i++)
         {
@@ -232,12 +263,23 @@ public static class SpeechToTextCheck
             }
 
             results[i] = results[i] with { HeardRatio = e.HeardRatio, HeardEndSeconds = e.LastWordEndSeconds };
-            if (e.AnchorSeconds is not { } anchor || e.HeardRatio < MinHeardRatio)
+            if (!options.AdjustStart || e.AnchorSeconds is not { } anchor || e.HeardRatio < MinHeardRatio)
             {
                 continue;
             }
 
             var status = results[i].Status;
+
+            // The aligner gave up on the line (its text not where it said), but its first word is
+            // heard near the line's own start: the sweep can still measure the start.
+            if (status == SubtitleRetimer.LineStatus.ShiftTooLarge && startCandidates != null &&
+                e.AnchorFraction == 0 && e.HeardRatio >= MinStartHeardRatio &&
+                Math.Abs(anchor - lines[i].StartSeconds) <= options.MaxShiftSeconds)
+            {
+                startCandidates.Add(new StartCandidate(i, anchor, 0));
+                continue;
+            }
+
             if (status is not (SubtitleRetimer.LineStatus.Retimed
                 or SubtitleRetimer.LineStatus.MovedWithNeighbours
                 or SubtitleRetimer.LineStatus.LargeMoveUnconfirmed))
@@ -245,7 +287,7 @@ public static class SpeechToTextCheck
                 continue;
             }
 
-            var heardAt = anchor - bias;
+            var heardAt = anchor - (bias ?? 0);
             var toNew = Math.Abs(ExpectedAt(results[i].StartSeconds, results[i].EndSeconds, e.AnchorFraction) - heardAt);
             var toOld = Math.Abs(ExpectedAt(lines[i].StartSeconds, lines[i].EndSeconds, e.AnchorFraction) - heardAt);
 
@@ -264,6 +306,22 @@ public static class SpeechToTextCheck
                     };
                     continue;
                 }
+
+                if (toNew <= AgreeSeconds && toNew + MarginSeconds <= Math.Min(toOwn, toOld))
+                {
+                    // Hearing the cue at the neighbour estimate makes that move safe to apply.
+                    results[i] = results[i] with { AlignerOwn = null };
+                    continue;
+                }
+            }
+
+            // Strong evidence can put the cue away from both the neighbourhood shift and its original start.
+            if (status == SubtitleRetimer.LineStatus.MovedWithNeighbours && bias is { } timingBias &&
+                TryPlaceWhereHeard(lines[i], results[i], e, heardAt, timingBias, toNew, toOld, options, out var placed))
+            {
+                results[i] = placed;
+                startCandidates?.Add(new StartCandidate(i, anchor, timingBias));
+                continue;
             }
 
             if (status == SubtitleRetimer.LineStatus.LargeMoveUnconfirmed)
@@ -281,7 +339,86 @@ public static class SpeechToTextCheck
             {
                 results[i] = results[i] with { Status = SubtitleRetimer.LineStatus.DisputedBySpeech };
             }
+            else if (status == SubtitleRetimer.LineStatus.Retimed && !results[i].StartFromAudioLevel &&
+                     e.AnchorFraction == 0 && e.HeardRatio >= MinStartHeardRatio)
+            {
+                if (startCandidates != null)
+                {
+                    // The sweep measures the start itself; the heard time only says where to look.
+                    // Every such line is swept: whether the aligner and the heard word "agree"
+                    // depends on the bias, and with few lines that is mostly their own errors -
+                    // on a short clip it made a 0.15 s late "Yeah" look right.
+                    if (Math.Abs(results[i].StartSeconds - heardAt) <= MaxSweepSeconds)
+                    {
+                        startCandidates.Add(new StartCandidate(i, anchor, bias ?? 0));
+                    }
+                }
+                else if (bias.HasValue && e.Words > 1 &&
+                         IsStartMoveAllowed(lines[i], results[i], heardAt, options, swept: false))
+                {
+                    // One coarse word time only ever recovers a clipped start, never cuts one.
+                    // Keep the reading time and any extension for the last word that was already measured.
+                    results[i] = results[i] with { StartSeconds = heardAt };
+                }
+            }
         }
+    }
+
+    /// <summary>
+    /// Whether a line's start may be set to <paramref name="newStart"/>: within the max shift of
+    /// the line's own start and well before its end. A swept start is measured in the audio, so
+    /// it may move either way; one coarse heard word time (<paramref name="swept"/> false) only
+    /// ever recovers a clearly clipped start.
+    /// </summary>
+    internal static bool IsStartMoveAllowed(SubtitleRetimer.Line line, SubtitleRetimer.LineResult result, double newStart, SubtitleRetimer.Options options, bool swept)
+    {
+        var late = result.StartSeconds - newStart;
+        var offEnough = swept
+            ? Math.Abs(late) >= MinSweptShiftSeconds && Math.Abs(late) <= MaxSweepSeconds
+            : late >= MinLateStartSeconds && late <= MaxLateStartSeconds;
+        return offEnough &&
+               newStart >= 0 &&
+               newStart < result.EndSeconds - 0.1 &&
+               Math.Abs(newStart - line.StartSeconds) <= options.MaxShiftSeconds;
+    }
+
+    private static bool TryPlaceWhereHeard(
+        SubtitleRetimer.Line line,
+        SubtitleRetimer.LineResult result,
+        LineEvidence evidence,
+        double heardAt,
+        double bias,
+        double toNew,
+        double toOld,
+        SubtitleRetimer.Options options,
+        out SubtitleRetimer.LineResult placed)
+    {
+        placed = result;
+        if (evidence.AnchorFraction != 0 ||
+            evidence.HeardRatio < MinStartHeardRatio ||
+            toNew < DisputeSeconds ||
+            toOld < DisputeSeconds ||
+            heardAt < 0 ||
+            Math.Abs(heardAt - line.StartSeconds) > options.MaxShiftSeconds)
+        {
+            return false;
+        }
+
+        var end = result.EndSeconds;
+        if (options.AdjustEnd)
+        {
+            end = evidence.LastWordEndSeconds is { } heardEnd && heardEnd - bias > heardAt + 0.1
+                ? heardEnd - bias + SubtitleRetimer.EndTailSeconds
+                : heardAt + (result.EndSeconds - result.StartSeconds);
+        }
+
+        if (heardAt >= end - 0.1)
+        {
+            return false;
+        }
+
+        placed = result with { StartSeconds = heardAt, EndSeconds = end, Status = SubtitleRetimer.LineStatus.PlacedBySpeech };
+        return true;
     }
 
     /// <summary>Where a line with these times would have its anchor word.</summary>
@@ -292,9 +429,9 @@ public static class SpeechToTextCheck
     /// How much earlier or later speech-to-text puts a word than the aligner does. The two mark
     /// a word's start differently - Parakeet's run about 0.2 s early against a CTC aligner's -
     /// and that would eat most of <see cref="AgreeSeconds"/>. The lines the aligner re-timed
-    /// without any doubt give the offset; with too few of them, none is assumed.
+    /// without any doubt give the offset; with too few of them, it cannot be measured.
     /// </summary>
-    internal static double MeasureBias(IReadOnlyList<SubtitleRetimer.Line> lines, SubtitleRetimer.LineResult[] results, IReadOnlyList<LineEvidence?> evidence, int count)
+    private static double? MeasureBias(SubtitleRetimer.LineResult[] results, IReadOnlyList<LineEvidence?> evidence, int count)
     {
         var offsets = new List<double>();
         for (var i = 0; i < count; i++)
@@ -307,9 +444,9 @@ public static class SpeechToTextCheck
             }
         }
 
-        if (offsets.Count < 5)
+        if (offsets.Count < MinBiasLines)
         {
-            return 0;
+            return null;
         }
 
         offsets.Sort();
@@ -318,7 +455,7 @@ public static class SpeechToTextCheck
 
         // Only a word-marking difference, never a sync error of the subtitle - that is what the
         // aligner is there to measure.
-        return Math.Max(-0.3,Math.Min(0.3,median));
+        return Math.Max(-0.3, Math.Min(0.3, median));
     }
 
     /// <summary>
@@ -336,7 +473,7 @@ public static class SpeechToTextCheck
 
         var treeValue = new double[heardCount + 1];
         var treeIndex = new int[heardCount + 1];
-        for(int fill=0;fill<treeIndex.Length;fill++)treeIndex[fill]=-1;
+        for (var i = 0; i < treeIndex.Length; i++) { treeIndex[i] = -1; }
         var best = new double[candidates.Count];
         var previous = new int[candidates.Count];
 
@@ -475,6 +612,4 @@ public static class SpeechToTextCheck
 
         return previous[b.Length];
     }
-}
-
 }

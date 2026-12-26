@@ -37,15 +37,15 @@ namespace Nikse.SubtitleEdit.Logic
         public string Backend { get; set; }
         public string Runtime { get; set; }
         public bool IsAudioCpp => Runtime == "audiocpp";
-        public bool SupportsCloning => Id != "voxtraltts" && Id != "kugel" && Id != "kokoro" && Id != "zonos";
-        public bool SupportsSpeed => !new[] { "chatter", "dots", "confucius", "kokoro", "omnicpp", "zonos" }.Contains(Id) && (!IsAudioCpp || Id == "index25");
+        public bool SupportsCloning => Id != "voxtraltts" && Id != "kokoro" && Id != "zonos";
+        public bool SupportsSpeed => !new[] { "chatter", "dots", "confucius", "kokoro", "omnicpp", "zonos", "irodori" }.Contains(Id) && (!IsAudioCpp || Id == "index25");
         public bool SupportsInstructions => Id == "breeze" || Id == "omnicpp";
         public string Notes { get; set; }
         public string NotesRu { get; set; }
         public int SampleRate { get; set; }
         public double DefaultSpeed { get; set; }
         public bool ReferenceText { get; set; }
-        public bool RequiresReferenceTranscript => IsAudioCpp ? Id == "firered" : Id != "chatter" && Id != "vox" && (!ClassicExtendedTts.Handles(Id) || Id == "f5" || Id == "omnicpp");
+        public bool RequiresReferenceTranscript => IsAudioCpp ? Id == "firered" : Id != "chatter" && Id != "vox" && Id != "irodori" && (!ClassicExtendedTts.Handles(Id) || Id == "f5" || Id == "omnicpp");
         public bool SupportsAudioOnlyPerLineClone => Id != "omni" && SupportsCloning && (!RequiresReferenceTranscript || Id == "cosy");
         public bool NeedsTranscript(string voice) => (RequiresReferenceTranscript || (Id == "omni" && ClassicExtendedTts.IsPerLineVoice(voice))) && !(Id == "cosy" && ClassicExtendedTts.IsPerLineVoice(voice));
         public string RuntimeVersion { get; set; }
@@ -53,6 +53,7 @@ namespace Nikse.SubtitleEdit.Logic
         public ClassicTtsRuntimeArchive[] RuntimeArchives { get; set; }
         public string[] ComputeVariants => RuntimeArchives != null ? RuntimeArchives.Select(a => a.Variant).ToArray() : IsAudioCpp ? new[] { "cpu", "vulkan", "cuda" } : new[] { "cpu", "cpu-legacy", "vulkan", "cuda", "cuda13" };
         public string[] Presets { get; set; }
+        public Dictionary<string, string> PresetIds { get; set; }
         public string[] Languages { get; set; }
         public ClassicLocalTtsModel[] Models { get; set; }
         public bool Codec { get; set; }
@@ -126,7 +127,6 @@ namespace Nikse.SubtitleEdit.Logic
             if (e.RuntimeArchives != null) await ClassicExtendedTts.EnsureRuntimeAsync(e, settings.Variant, cancel, progress).ConfigureAwait(false);
             else if (e.IsAudioCpp) await ClassicAudioCpp.EnsureAsync(settings.Variant, cancel, progress).ConfigureAwait(false);
             else await ClassicSpeechDownload.EnsureRuntimeAsync(new SpeechEngine {Family = "crisp"}, settings.Variant, cancel, progress).ConfigureAwait(false);
-            if (id == "zonos") await ClassicZonosPhonemizer.EnsureAsync(cancel, progress).ConfigureAwait(false);
             foreach (var file in model.Files)
             {
                 cancel.ThrowIfCancellationRequested();
@@ -150,7 +150,7 @@ namespace Nikse.SubtitleEdit.Logic
             if (ClassicExtendedTts.Handles(_definition.Id)) return ClassicExtendedTts.Payload(_definition, _settings, text, voice, imported);
             if (_definition.IsAudioCpp) return ClassicAudioCpp.Payload(_definition, _settings, text, voice, transcript, _job);
             var payload = new Dictionary<string, object> {{"input", text}, {"response_format", "wav"}};
-            if (_definition.Id != "chatter") payload["speed"] = _settings.Speed;
+            if (_definition.Id != "chatter" && _definition.Id != "irodori") payload["speed"] = _settings.Speed;
             if (_definition.LanguageChoices(_settings.Model).Length > 0)
             {
                 if (!_definition.LanguageChoices(_settings.Model).Any(x => x.Split('|')[0] == _settings.Language))
@@ -164,13 +164,13 @@ namespace Nikse.SubtitleEdit.Logic
                 payload["marking_attestation"] = "I will disclose that this audio is AI-generated.";
                 payload["spoken_disclaimer"] = false;
                 // Chatterbox consumes the basename relative to its working directory.
-                if (_definition.Id == "chatter") payload["voice"] = voice + ".wav";
+                if (_definition.Id == "chatter" || _definition.Id == "irodori") payload["voice"] = voice + ".wav";
                 if ((_definition.Id == "cosy" || _definition.Id == "vox") && ClassicExtendedTts.UsesRequestVoice(_definition.Id, voice))
                 {
                     payload["voice"] = voice + ".wav";
                     if (_definition.Id == "cosy" && !string.IsNullOrEmpty(transcript)) payload["ref_text"] = transcript;
                 }
-                if (_definition.Id != "vox")
+                if (_definition.Id != "vox" && _definition.Id != "irodori")
                 {
                     var source = ReferenceLanguage(transcript, _settings.SourceLanguage);
                     if (!string.IsNullOrEmpty(source)) payload["source_lang"] = source;
@@ -188,15 +188,49 @@ namespace Nikse.SubtitleEdit.Logic
             var payload = BuildPayload(text, voice, transcript);
             if (!_ready) { await EnsureInstalledAsync(_definition.Id, _settings, cancel, progress).ConfigureAwait(false); _ready = true; }
             Directory.CreateDirectory(_job);
-            if (imported && !File.Exists(Path.Combine(_job, voice + ".wav")))
+            var preparedReference = Path.Combine(_job, voice + ".wav");
+            if (imported && !File.Exists(preparedReference))
             {
-                var args = "-nostdin -y -i " + ClassicSpeechRunner.Quote(Path.Combine(ClassicQwenReference.Folder, voice + ".wav")) + " -vn -ar " + (_definition.SampleRate > 0 ? _definition.SampleRate.ToString() : _definition.Id == "cosy" ? "16000" : _definition.Id == "fish" ? "44100" : "24000") + " -ac 1 -c:a pcm_s16le " + ClassicSpeechRunner.Quote(Path.Combine(_job, voice + ".wav"));
-                if(_definition.Id=="higgs" || _definition.Id=="firered") {
-                    var peak=await ClassicTtsSilenceThreshold.MeasureAsync(Path.Combine(ClassicQwenReference.Folder,voice+".wav"),cancel).ConfigureAwait(false);
-                    var threshold=ClassicTtsSilenceThreshold.Amplitude(peak).ToString("0.########",System.Globalization.CultureInfo.InvariantCulture);
-                    args=args.Replace(" -vn -ar "," -af "+ClassicSpeechRunner.Quote("areverse,silenceremove=start_periods=1:start_silence=0:start_threshold="+threshold+",afade=t=in:d=0.05,areverse,apad=pad_dur=0.4")+" -vn -ar ");
+                var source = Path.Combine(ClassicQwenReference.Folder, voice + ".wav");
+                var sidonReference = Path.Combine(_job, voice + ".sidon.wav");
+                var stagedReference = Path.Combine(_job, voice + ".part.wav");
+                try
+                {
+                    if (_definition.Id == "higgs" && ClassicSidon.IsInstalled(_settings.Variant))
+                    {
+                        try
+                        {
+                            await ClassicSidon.CleanInstalledAsync(source, sidonReference, _settings.Variant, cancel, progress).ConfigureAwait(false);
+                            source = sidonReference;
+                        }
+                        catch (Exception error) when (error is IOException || error is InvalidDataException ||
+                                                      error is InvalidOperationException || error is System.ComponentModel.Win32Exception)
+                        {
+                            Debug.WriteLine(error);
+                        }
+                    }
+
+                    var filter = string.Empty;
+                    if (_definition.Id == "higgs" || _definition.Id == "firered")
+                    {
+                        var peak = await ClassicTtsSilenceThreshold.MeasureAsync(source, cancel).ConfigureAwait(false);
+                        var threshold = ClassicTtsSilenceThreshold.Amplitude(peak).ToString("0.########", System.Globalization.CultureInfo.InvariantCulture);
+                        filter = " -af " + ClassicSpeechRunner.Quote("areverse,silenceremove=start_periods=1:start_silence=0:start_threshold=" +
+                            threshold + ",afade=t=in:d=0.05,areverse,apad=pad_dur=0.4");
+                    }
+
+                    var rate = _definition.SampleRate > 0 ? _definition.SampleRate : _definition.Id == "cosy" ? 16000 : _definition.Id == "fish" ? 44100 : 24000;
+                    var args = "-nostdin -y -i " + ClassicSpeechRunner.Quote(source) + (_definition.Id == "kugel" ? " -t 30" : "") +
+                        filter + " -vn -ar " + rate + " -ac 1 -c:a pcm_s16le " + ClassicSpeechRunner.Quote(stagedReference);
+                    await ClassicSpeechRunner.RunProcessAsync(new ProcessStartInfo(Configuration.Settings.General.FFmpegLocation, args), cancel, progress).ConfigureAwait(false);
+                    cancel.ThrowIfCancellationRequested();
+                    File.Move(stagedReference, preparedReference);
                 }
-                await ClassicSpeechRunner.RunProcessAsync(new ProcessStartInfo(Configuration.Settings.General.FFmpegLocation, args), cancel, progress).ConfigureAwait(false);
+                finally
+                {
+                    File.Delete(stagedReference);
+                    File.Delete(sidonReference);
+                }
             }
             if (_definition.Runtime == "omnivoice")
             {
@@ -204,8 +238,8 @@ namespace Nikse.SubtitleEdit.Logic
                 if (!File.Exists(output) || ClassicVoiceAssets.WaveSeconds(output) <= 0) throw new InvalidDataException("OmniVoice returned no playable audio.");
                 return;
             }
-            var requestVoice = _definition.IsAudioCpp || _definition.Id == "chatter" || ClassicExtendedTts.UsesRequestVoice(_definition.Id, voice);
-            if (_server == null || ((_definition.Id == "zonos" || _definition.Id == "moss") && _activeLanguage != _settings.Language) || _activeRequestVoice != requestVoice || (!requestVoice && _activeVoice != voice))
+            var requestVoice = _definition.IsAudioCpp || _definition.Id == "chatter" || _definition.Id == "irodori" || ClassicExtendedTts.UsesRequestVoice(_definition.Id, voice);
+            if (_server == null || (_definition.Id == "moss" && _activeLanguage != _settings.Language) || _activeRequestVoice != requestVoice || (!requestVoice && _activeVoice != voice))
             {
                 StopServer(); await StartAsync(voice, transcript, cancel, progress).ConfigureAwait(false); _activeVoice = voice; _activeLanguage = _settings.Language; _activeRequestVoice = requestVoice;
             }
@@ -224,6 +258,14 @@ namespace Nikse.SubtitleEdit.Logic
                 cancel.ThrowIfCancellationRequested();
                 File.WriteAllBytes(output, bytes);
                 if (ClassicVoiceAssets.WaveSeconds(output) <= 0) throw new InvalidDataException("TTS returned empty audio");
+                if (_definition.Id == "higgs")
+                {
+                    var cutMilliseconds = ClassicCloneOutputTail.TrimFile(output);
+                    if (cutMilliseconds > 0)
+                    {
+                        Debug.WriteLine("Higgs: cut " + cutMilliseconds + " ms of trailing noise.");
+                    }
+                }
                 return;
             }
         }
@@ -237,7 +279,11 @@ namespace Nikse.SubtitleEdit.Logic
             var args = "--server --backend " + backend + " -m " + ClassicSpeechRunner.Quote(Path.Combine(ClassicLocalTtsSettings.Root(_definition.Id), "models", model.Files[0].File));
             if (_definition.Codec) args += " --codec-model " + ClassicSpeechRunner.Quote(Path.Combine(ClassicLocalTtsSettings.Root(_definition.Id), "models", model.Files[1].File));
             args += " --host 127.0.0.1 --port " + port + " --voice-dir " + ClassicSpeechRunner.Quote(_job);
-            if (_definition.Id != "chatter" && !ClassicExtendedTts.UsesRequestVoice(_definition.Id, voice))
+            if (_definition.Id == "irodori")
+            {
+                args += " --punc-model none -l ja";
+            }
+            else if (_definition.Id != "chatter" && !ClassicExtendedTts.UsesRequestVoice(_definition.Id, voice))
             {
                 args += " --voice " + ClassicSpeechRunner.Quote(_definition.Presets.Contains(voice) ? voice : Path.Combine(_job, voice + ".wav"));
                 if (!string.IsNullOrEmpty(transcript)) args += " --ref-text " + ClassicSpeechRunner.Quote(transcript);
@@ -252,7 +298,6 @@ namespace Nikse.SubtitleEdit.Logic
                 args = "--config " + ClassicSpeechRunner.Quote(configPath);
             }
             _server = new Process {StartInfo = new ProcessStartInfo(exe, args) {WorkingDirectory = _definition.Id == "kokoro" ? ClassicExtendedTts.RuntimeRoot(_definition, _settings.Variant) : _job, UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true, StandardErrorEncoding = Encoding.UTF8, StandardOutputEncoding = Encoding.UTF8}};
-            if (_definition.Id == "zonos") ClassicZonosPhonemizer.Configure(_server.StartInfo);
             // The CUDA reference encoder can corrupt otherwise valid VibeVoice references.
             // Keep the LM/decoder on the selected GPU and use the runtime's CPU encoder path.
             if (_definition.Id == "vibe" && _settings.Variant.StartsWith("cuda",StringComparison.Ordinal)) _server.StartInfo.EnvironmentVariables["CRISPASR_VIBEVOICE_ENC_BACKEND"] = "cpu";

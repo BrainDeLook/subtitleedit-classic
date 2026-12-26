@@ -47,7 +47,12 @@ namespace Nikse.SubtitleEdit.Forms
             var alignerPath=aligner==null?null:ClassicSpeechCatalog.ModelPath(engine,aligner);
             if(!engine.NativeTimings && (alignerPath==null || !File.Exists(alignerPath)))throw new FileNotFoundException(ClassicAssistedText.L("Сначала установите модель выравнивания в окне «Аудио в текст».","Install the aligner in Audio to text first."));
             options.IsolateSpeech=false;options.DetectSpeakers=false;options.UseVad=false;options.WhisperXAlignWords=false;
-            if(ClassicSpeechExtras.UseVad(engine,options) && !File.Exists(ClassicSpeechExtras.VadPath(engine,options)))throw new FileNotFoundException("Install the selected engine's VAD in Audio to text first.");
+            if (ClassicSpeechExtras.UseVad(engine, options))
+            {
+                var vadPath = ClassicSpeechExtras.VadPath(engine, options);
+                if (vadPath != "webrtc" && !File.Exists(vadPath))
+                    throw new FileNotFoundException("Install the selected engine's VAD in Audio to text first.");
+            }
             _classicMicEngine=engine;_classicMicModel=model;_classicMicOptions=options;_classicMicAligner=alignerPath;
             _classicMicDocument=_subtitle;_classicMicCue=_subtitle.Paragraphs[index];_classicMicInitial=_classicMicCue.Text;_classicMicCaret=textBoxListViewText.SelectionStart;
             var root=Path.GetFullPath(Path.Combine(ClassicSpeechCatalog.Root,"MicrophoneJobs"));

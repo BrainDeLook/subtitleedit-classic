@@ -14,11 +14,13 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         public override string Name => "DVD Studio Pro";
 
+        public static bool SupportsHeader(SubtitleFormat format) => format is DvdStudioPro or DvdStudioProSpace or DvdStudioProSpaceOne or DvdStudioProSpaceOneSemicolon or DvdStudioProSpaceGraphic;
+
         public override string ToText(Subtitle subtitle, string title)
         {
             const string paragraphWriteFormat = "{0}\t,\t{1}\t,\t{2}\r\n";
             const string timeFormat = "{0:00}:{1:00}:{2:00}:{3:00}";
-            var header = Configuration.Settings.SubtitleSettings.DvdStudioProHeader.TrimEnd() + Environment.NewLine;
+            var header = Configuration.Settings.SubtitleSettings.DvdStudioProHeader;
 
             var lastVerticalAlign = "$VertAlign = Bottom";
             var lastHorizontalcalAlign = "$HorzAlign = Center";

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
@@ -47,16 +47,16 @@ namespace Nikse.SubtitleEdit.Logic
                 property.SetValue(style, converted);
             }
         }
-        public void Apply(Subtitle subtitle, SubtitleFormat target, CancellationToken token)
+        public void Apply(Subtitle subtitle, SubtitleFormat target, CancellationToken token, bool preserveStyles = false)
         {
-            if (!string.IsNullOrWhiteSpace(StyleProperties) || EmbedAssFonts)
+            if ((!preserveStyles && !string.IsNullOrWhiteSpace(StyleProperties)) || EmbedAssFonts)
             {
                 if (!(target is AdvancedSubStationAlpha) && !(target is SubStationAlpha)) throw new ArgumentException("ASS style properties and embedded fonts require an ASS/SSA target format.");
                 if (string.IsNullOrWhiteSpace(subtitle.Header) || !subtitle.Header.Contains("[Script Info]")) subtitle.Header = AdvancedSubStationAlpha.DefaultHeader;
                 var styles = AdvancedSubStationAlpha.GetSsaStylesFromHeader(subtitle.Header);
                 if (styles.Count == 0) styles.Add(new SsaStyle());
-                if (!string.IsNullOrWhiteSpace(StyleName) && !styles.Any(style => style.Name.Equals(StyleName, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("ASS style was not found: " + StyleName);
-                foreach (var style in styles) { token.ThrowIfCancellationRequested(); if (string.IsNullOrWhiteSpace(StyleName) || style.Name.Equals(StyleName, StringComparison.OrdinalIgnoreCase)) ApplyStyle(style); }
+                if (!preserveStyles && !string.IsNullOrWhiteSpace(StyleName) && !styles.Any(style => style.Name.Equals(StyleName, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("ASS style was not found: " + StyleName);
+                foreach (var style in styles) { token.ThrowIfCancellationRequested(); if (!preserveStyles && (string.IsNullOrWhiteSpace(StyleName) || style.Name.Equals(StyleName, StringComparison.OrdinalIgnoreCase))) ApplyStyle(style); }
                 subtitle.Header = AdvancedSubStationAlpha.GetHeaderAndStylesFromAdvancedSubStationAlpha(subtitle.Header, styles);
                 if (EmbedAssFonts)
                 {
@@ -95,6 +95,7 @@ namespace Nikse.SubtitleEdit.Logic
     }
     public sealed class ClassicBatch53Preset
     {
+        public ClassicBatchBilingualOptions Bilingual { get; set; }
         public ClassicBatch53Options Options { get; set; } = new ClassicBatch53Options();
         public Dictionary<string, string> Controls { get; set; } = new Dictionary<string, string>();
         public List<string> Actions { get; set; } = new List<string>();

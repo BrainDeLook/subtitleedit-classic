@@ -34,7 +34,9 @@ class TestClassicExternalChanges
     [STAThread]static int Main(string[] args)
     {
         var root=Path.Combine(Path.GetFullPath(args[0]),Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
-        typeof(Configuration).GetField("DataDirectory").SetValue(null,root+Path.DirectorySeparatorChar);typeof(Configuration).GetField("SettingsFileName").SetValue(null,Path.Combine(root,"Settings.xml"));
+        foreach (var name in new[] { "DataDirectory", "DictionariesDirectory", "WaveformsDirectory", "AutoBackupDirectory", "SettingsFileName" })
+            typeof(Configuration).GetField(name).SetValue(null, name == "SettingsFileName" ? Path.Combine(root, "Settings.xml") : root + Path.DirectorySeparatorChar);
+        Configuration.Settings.WordLists.UseOnlineNames = false;
         Application.EnableVisualStyles();Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);var exit=0;
         using(var anchor=new Form{ShowInTaskbar=false,Location=new Point(-30000,-30000),StartPosition=FormStartPosition.Manual}){anchor.Shown+=async(s,e)=>{try{await Run(root,args.Length>1?Path.GetFullPath(args[1]):null,args.Length>2?Path.GetFullPath(args[2]):null);}catch(Exception ex){Console.Error.WriteLine(ex);exit=1;}finally{anchor.Close();}};Application.Run(anchor);}Console.WriteLine("FEATURE CHECKS: "+checks);return exit;
     }

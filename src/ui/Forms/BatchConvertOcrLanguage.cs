@@ -1,8 +1,10 @@
 ﻿using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Forms.Ocr;
 using Nikse.SubtitleEdit.Logic;
+using Nikse.SubtitleEdit.Logic.AssistedEditing;
 using Nikse.SubtitleEdit.Logic.Ocr;
 using System;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
@@ -24,6 +26,7 @@ namespace Nikse.SubtitleEdit.Forms
         }
 
         private readonly CheckBox _isolateVobSub = new CheckBox { AutoSize = true, Name = "isolateVobSubColors" };
+        private readonly ComboBox _forcedCues = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Name = "batchOcrForcedCues" };
         public string OcrEngine { get; set; }
         public string OcrLanguage { get; set; }
 
@@ -38,13 +41,34 @@ namespace Nikse.SubtitleEdit.Forms
             buttonOK.Text = LanguageSettings.Current.General.Ok;
             UiUtil.FixLargeFonts(this, buttonOK);
 
-            var extraHeight = 35;
-            ClientSize = new System.Drawing.Size(ClientSize.Width, ClientSize.Height + extraHeight);
-            _isolateVobSub.Text = Configuration.Settings.General.Language.StartsWith("ru") ? "Изолировать цвет текста VobSub для OCR" : "Isolate VobSub text colour for OCR";
-            _isolateVobSub.Checked = ClassicEditorPreferences.Load().VobSubIsolateColors;
-            _isolateVobSub.Location = new System.Drawing.Point(12, buttonOK.Top - extraHeight);
+            var preferences = ClassicEditorPreferences.Load();
+            var baseline = comboBoxLanguage.Bottom + 12;
+            var rowHeight = Math.Max(comboBoxLanguage.Height, Font.Height) + 8;
+            ClientSize = new Size(ClientSize.Width, ClientSize.Height + rowHeight);
+            _isolateVobSub.Text = ClassicAssistedText.L("Изолировать цвет текста VobSub для OCR", "Isolate VobSub text colour for OCR");
+            _isolateVobSub.Checked = preferences.VobSubIsolateColors;
+            _isolateVobSub.Location = new Point(label2.Left, baseline);
+            _isolateVobSub.TabIndex = 223;
             Controls.Add(_isolateVobSub);
-            _isolateVobSub.BringToFront();
+            var caption = new Label
+            {
+                AutoSize = true,
+                Location = new Point(label2.Left, baseline + rowHeight + 3),
+                Text = ClassicAssistedText.L("Форсированные реплики", "Forced cues"),
+            };
+            _forcedCues.AccessibleName = caption.Text;
+            _forcedCues.Items.AddRange(new object[]
+            {
+                ClassicAssistedText.L("Все реплики", "All cues"),
+                ClassicAssistedText.L("Только форсированные", "Forced cues only"),
+                ClassicAssistedText.L("Два файла: все и форсированные", "Two files: all and forced"),
+            });
+            Controls.Add(caption);
+            _forcedCues.Location = new Point(caption.Left + caption.GetPreferredSize(Size.Empty).Width + 12, baseline + rowHeight);
+            _forcedCues.Width = ClientSize.Width - _forcedCues.Left - 12;
+            _forcedCues.SelectedIndex = (int)preferences.BatchOcrForcedCues;
+            _forcedCues.TabIndex = 224;
+            Controls.Add(_forcedCues);
             OcrEngine = ocrEngine;
             OcrLanguage = ocrLanguage;
         }
@@ -61,7 +85,9 @@ namespace Nikse.SubtitleEdit.Forms
         {
             OcrLanguage = !(comboBoxLanguage.SelectedItem is OcrLanguageItem item) ? "en" : item.Id;
 
-            var preferences = ClassicEditorPreferences.Load(); preferences.VobSubIsolateColors = _isolateVobSub.Checked;
+            var preferences = ClassicEditorPreferences.Load();
+            preferences.VobSubIsolateColors = _isolateVobSub.Checked;
+            preferences.BatchOcrForcedCues = (ForcedCuesMode)_forcedCues.SelectedIndex;
             preferences.Save();
             DialogResult = DialogResult.OK;
         }

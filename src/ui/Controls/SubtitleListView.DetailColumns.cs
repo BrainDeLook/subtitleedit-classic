@@ -11,7 +11,7 @@ namespace Nikse.SubtitleEdit.Controls
     {
         private sealed class WidthCache
         {
-            public string Text, Font;
+            public string Text, Font, Header, Style;
             public int Size, Width;
             public bool Bold;
         }
@@ -27,7 +27,7 @@ namespace Nikse.SubtitleEdit.Controls
 
         public void ShowDetailColumn(SubtitleColumn column, string title)
         {
-            if (column != SubtitleColumn.Layer && column != SubtitleColumn.PixelWidth && column != SubtitleColumn.Teletext && column != SubtitleColumn.Actor && column != SubtitleColumn.Extra)
+            if (column != SubtitleColumn.Layer && column != SubtitleColumn.PixelWidth && column != SubtitleColumn.Teletext && column != SubtitleColumn.Actor && column != SubtitleColumn.Extra && column != SubtitleColumn.OcrImage)
                 throw new ArgumentOutOfRangeException(nameof(column));
             if (ColumnSuppressed(column)) return;
             var index = GetColumnIndex(column);
@@ -81,13 +81,13 @@ namespace Nikse.SubtitleEdit.Controls
             if (ColumnIndexPixelWidth < 0 || ColumnIndexPixelWidth >= item.SubItems.Count) return;
             var general = Configuration.Settings.General;
             var cache = _pixelWidths.GetOrCreateValue(paragraph);
-            if (cache.Text != text || cache.Font != general.MeasureFontName || cache.Size != general.MeasureFontSize || cache.Bold != general.MeasureFontBold)
+            var header = _assFilterDocument?.Header;
+            if (cache.Text != text || cache.Font != general.MeasureFontName || cache.Size != general.MeasureFontSize ||
+                cache.Bold != general.MeasureFontBold || cache.Header != header || cache.Style != paragraph.Extra)
             {
-                var max = 0;
-                foreach (var line in HtmlUtil.RemoveHtmlTags(text, true).SplitToLines())
-                    max = Math.Max(max, TextWidth.CalcPixelWidth(line));
                 cache.Text = text; cache.Font = general.MeasureFontName; cache.Size = general.MeasureFontSize;
-                cache.Bold = general.MeasureFontBold; cache.Width = max;
+                cache.Header = header; cache.Style = paragraph.Extra;
+                cache.Bold = general.MeasureFontBold; cache.Width = TextWidth.WidestLine(text, header, paragraph.Extra);
             }
             var cell = item.SubItems[ColumnIndexPixelWidth];
             var value = cache.Width.ToString(CultureInfo.InvariantCulture);

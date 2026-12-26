@@ -19,11 +19,12 @@
   </PropertyGroup>
   <PropertyGroup>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <FileVersion>4.0.29.0</FileVersion>
-    <AssemblyVersion>4.0.29.0</AssemblyVersion>
+    <FileVersion>4.0.30.0</FileVersion>
+    <AssemblyVersion>4.0.30.0</AssemblyVersion>
     <PlatformTarget>AnyCPU</PlatformTarget>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Logic\TranslationPostProcess\*.json" LogicalName="TranslationPostProcess/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\Ocr\Latin.nocr" LogicalName="ClassicNOcrBase.Latin.nocr" />
     <EmbeddedResource Include="..\..\Ocr\Cyrillic.nocr" LogicalName="ClassicNOcrBase.Cyrillic.nocr" />
     <EmbeddedResource Include="Logic\VideoOcr\Rules\dan_OCRFixReplaceList.xml" LogicalName="ClassicVideoOcrRules.dan.xml" />
@@ -48,6 +49,12 @@
 
     <Content Include="..\..\licenses\classic-rendering\*.txt" Link="licenses\classic-rendering\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="Logic\Classic54Localization.zip" LogicalName="Classic54Localization.zip" />
+    <EmbeddedResource Include="Resources\EmptyPanels\Classic\VideoBackground.jpg" LogicalName="EmptyPanels/Classic/VideoBackground.jpg" />
+    <EmbeddedResource Include="Resources\EmptyPanels\Classic\WaveformBackground.png" LogicalName="EmptyPanels/Classic/WaveformBackground.png" />
+    <EmbeddedResource Include="Resources\EmptyPanels\Pastel\VideoBackground.jpg" LogicalName="EmptyPanels/Pastel/VideoBackground.jpg" />
+    <EmbeddedResource Include="Resources\EmptyPanels\Pastel\WaveformBackground.png" LogicalName="EmptyPanels/Pastel/WaveformBackground.png" />
+    <EmbeddedResource Include="Resources\EmptyPanels\Dark\VideoBackground.jpg" LogicalName="EmptyPanels/Dark/VideoBackground.jpg" />
+    <EmbeddedResource Include="Resources\EmptyPanels\Dark\WaveformBackground.png" LogicalName="EmptyPanels/Dark/WaveformBackground.png" />
     <EmbeddedResource Include="Logic\ClassicOpenRouterTtsModels.json" LogicalName="ClassicOpenRouterTtsModels.json" />
     <EmbeddedResource Include="Logic\ClassicEspeakLicense.txt" LogicalName="ClassicEspeakLicense.txt" />
     <EmbeddedResource Include="Logic\ClassicFinalTtsVoices.json" LogicalName="ClassicFinalTtsVoices.json" />

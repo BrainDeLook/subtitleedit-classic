@@ -486,6 +486,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
             MainInsertBefore = "Control+Shift+Insert";
             MainTextBoxAutoBreak = "Control+R";
             MainTranslateAuto = "Control+Shift+G";
+            MainTranslateAutoSelectedLines = "Control+Alt+Shift+T";
             MainAdjustExtendToNextSubtitle = "Control+Shift+E";
             MainAdjustExtendToPreviousSubtitle = "Alt+Shift+E";
             MainAdjustExtendToNextSubtitleMinusChainingGap = "Control+Shift+W";

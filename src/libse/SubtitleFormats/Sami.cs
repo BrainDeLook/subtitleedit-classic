@@ -14,20 +14,16 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         public override string Name => "SAMI";
 
-        public override bool IsMine(List<string> lines, string fileName)
+        internal override bool TryLoadAndDetect(Subtitle subtitle, List<string> lines, string fileName, bool keep)
         {
-            var sb = new StringBuilder();
-            foreach (string l in lines)
+            if (!lines.Exists(line => line.IndexOf("<sync ", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (Name == "SAMI" && lines.Exists(line => line.Contains("</SYNC>"))))
             {
-                sb.AppendLine(l);
-            }
-
-            if (Name == "SAMI" && sb.ToString().Contains("</SYNC>"))
-            {
+                _errorCount = 0;
                 return false;
             }
 
-            return base.IsMine(lines, fileName);
+            return base.TryLoadAndDetect(subtitle, lines, fileName, keep);
         }
 
         public override string ToText(Subtitle subtitle, string title)

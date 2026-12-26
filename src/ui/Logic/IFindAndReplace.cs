@@ -6,7 +6,7 @@ namespace Nikse.SubtitleEdit.Logic
     public interface IFindAndReplace
     {
         void FindDialogFind(string findText, ReplaceType findReplaceType, Regex regex);
-        void FindDialogFindPrevious(string findText);
+        void FindDialogFindPrevious(string findText, ReplaceType findReplaceType, Regex regex);
         void FindDialogClose();
 
         void ReplaceDialogFind(FindReplaceDialogHelper findReplaceDialogHelper);

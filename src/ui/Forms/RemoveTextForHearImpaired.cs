@@ -30,6 +30,7 @@ namespace Nikse.SubtitleEdit.Forms
             }
         }
 
+        private readonly TextBox _uppercaseWords = new TextBox { Name = "uppercaseWhitelist" };
         public Subtitle Subtitle { get; set; }
         public int TotalFixes { get; private set; }
         private readonly LanguageStructure.RemoveTextFromHearImpaired _language;
@@ -88,6 +89,22 @@ namespace Nikse.SubtitleEdit.Forms
             checkBoxRemoveTextBetweenSquares.Text = _language.SquareBrackets;
             checkBoxRemoveWhereContains.Text = _language.RemoveTextIfContains;
             checkBoxRemoveIfAllUppercase.Text = _language.RemoveTextIfAllUppercase;
+            var exceptions = new Label
+            {
+                AutoSize = true,
+                Text = ClassicLocalization.Text("Оставить", "Keep"),
+                Left = checkBoxRemoveInterjections.Left,
+                Top = checkBoxRemoveIfAllUppercase.Top + 2
+            };
+            groupBoxRemoveTextConditions.Controls.Add(exceptions);
+            _uppercaseWords.AccessibleName = exceptions.Text;
+            _uppercaseWords.SetBounds(exceptions.Right + 6, checkBoxRemoveIfAllUppercase.Top - 2,
+                groupBoxRemoveTextConditions.ClientSize.Width - exceptions.Right - 18, _uppercaseWords.Height);
+            _uppercaseWords.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _uppercaseWords.Text = Configuration.Settings.RemoveTextForHearingImpaired.RemoveIfAllUppercaseWhitelist;
+            _uppercaseWords.Enabled = checkBoxRemoveIfAllUppercase.Checked;
+            groupBoxRemoveTextConditions.Controls.Add(_uppercaseWords);
+            _uppercaseWords.TextChanged += (sender, args) => GeneratePreview();
             checkBoxRemoveIfOnlyMusicSymbols.Text = _language.RemoveIfOnlyMusicSymbols;
             checkBoxRemoveInterjections.Text = _language.RemoveInterjections;
             checkBoxInterjectionOnlySeparateLine.Text = _language.OnlyIfInSeparateLine;
@@ -234,6 +251,7 @@ namespace Nikse.SubtitleEdit.Forms
             Configuration.Settings.RemoveTextForHearingImpaired.RemoveInterjections = checkBoxRemoveInterjections.Checked;
             Configuration.Settings.RemoveTextForHearingImpaired.RemoveInterjectionsOnlyOnSeparateLine = checkBoxInterjectionOnlySeparateLine.Checked;
             Configuration.Settings.RemoveTextForHearingImpaired.RemoveIfContains = checkBoxRemoveWhereContains.Checked;
+            Configuration.Settings.RemoveTextForHearingImpaired.RemoveIfAllUppercaseWhitelist = _uppercaseWords.Text;
             Configuration.Settings.RemoveTextForHearingImpaired.RemoveIfAllUppercase = checkBoxRemoveIfAllUppercase.Checked;
             Configuration.Settings.RemoveTextForHearingImpaired.RemoveIfContainsText = comboBoxRemoveIfTextContains.Text;
             Configuration.Settings.RemoveTextForHearingImpaired.RemoveIfOnlyMusicSymbols = checkBoxRemoveIfOnlyMusicSymbols.Checked;
@@ -361,6 +379,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void checkBoxRemoveIfAllUppercase_CheckedChanged(object sender, EventArgs e)
         {
+            _uppercaseWords.Enabled = checkBoxRemoveIfAllUppercase.Checked;
             GeneratePreview();
         }
 
@@ -392,6 +411,7 @@ namespace Nikse.SubtitleEdit.Forms
                 settings.RemoveIfTextContains.Add(item.Trim());
             }
 
+            settings.SetUppercaseWhitelist(_uppercaseWords.Text);
             return settings;
         }
 

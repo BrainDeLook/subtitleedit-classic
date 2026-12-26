@@ -11,7 +11,11 @@ namespace Nikse.SubtitleEdit.Forms
     public partial class MergeDoubleLines : PositionAndSizeForm
     {
         private Subtitle _subtitle;
+        private readonly CheckBox _rollUp = new CheckBox { AutoSize = true, Name = "checkBoxRollUp" };
         private bool _loading = true;
+        private readonly bool _frames = Configuration.Settings.General.UseTimeFormatHHMMSSFF;
+        private readonly int _storedGap = Configuration.Settings.Tools.MergeLinesWithSameTextMaxMs;
+        private int MaxGapMs => MsOrFrames.ToMaxGapMilliseconds((int)numericUpDownMaxMillisecondsBetweenLines.Value, _frames);
         private readonly Timer _previewTimer = new Timer();
         private List<FixListItem> _fixItems;
 
@@ -33,10 +37,15 @@ namespace Nikse.SubtitleEdit.Forms
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            Controls.Add(_rollUp);
+            _rollUp.Text = ClassicLocalization.Text("Бегущие строки (Roll-up)", "Include roll-up captions");
+            _rollUp.Checked = Configuration.Settings.Tools.MergeLinesWithSameTextRollUp;
+            _rollUp.CheckedChanged += checkBoxFixIncrementing_CheckedChanged;
             UiUtil.FixFonts(this);
             _fixItems = new List<FixListItem>();
             _previewTimer.Tick += previewTimer_Tick;
             _previewTimer.Interval = 250;
+            Disposed += (_, __) => _previewTimer.Dispose();
             UiUtil.FixLargeFonts(this, buttonOK);
         }
 
@@ -44,11 +53,12 @@ namespace Nikse.SubtitleEdit.Forms
         {
             if (subtitle.Paragraphs.Count > 0)
             {
-                subtitle.Renumber(subtitle.Paragraphs[0].Number);
+                subtitle = new Subtitle(subtitle);
+                subtitle.Renumber(1);
             }
 
             Text = LanguageSettings.Current.MergeDoubleLines.Title;
-            labelMaxMillisecondsBetweenLines.Text = LanguageSettings.Current.MergeDoubleLines.MaxMillisecondsBetweenLines;
+            labelMaxMillisecondsBetweenLines.Text = _frames ? ClassicLocalization.Text("Макс. интервал, кадров", "Max gap in frames") : LanguageSettings.Current.MergeDoubleLines.MaxMillisecondsBetweenLines;
             checkBoxIncludeIncrementing.Text = LanguageSettings.Current.MergeDoubleLines.IncludeIncrementing;
             numericUpDownMaxMillisecondsBetweenLines.Left = labelMaxMillisecondsBetweenLines.Left + labelMaxMillisecondsBetweenLines.Width + 3;
             checkBoxIncludeIncrementing.Left = numericUpDownMaxMillisecondsBetweenLines.Left + numericUpDownMaxMillisecondsBetweenLines.Width + 10;
@@ -67,10 +77,12 @@ namespace Nikse.SubtitleEdit.Forms
             NumberOfMerges = 0;
             _subtitle = subtitle;
 
-            var m = Configuration.Settings.Tools.MergeLinesWithSameTextMaxMs;
+            _rollUp.Location = new Point(checkBoxIncludeIncrementing.Right + 12, checkBoxIncludeIncrementing.Top);
+            MinimumSize = new Size(Math.Max(MinimumSize.Width, _rollUp.Right + Width - ClientSize.Width + 12), MinimumSize.Height);
+            var m = MsOrFrames.FromMilliseconds(_storedGap, _frames);
             if (m >= numericUpDownMaxMillisecondsBetweenLines.Minimum && m <= numericUpDownMaxMillisecondsBetweenLines.Maximum)
             {
-                numericUpDownMaxMillisecondsBetweenLines.Value = Configuration.Settings.Tools.MergeLinesWithSameTextMaxMs;
+                numericUpDownMaxMillisecondsBetweenLines.Value = m;
             }
 
             checkBoxIncludeIncrementing.Checked = Configuration.Settings.Tools.MergeLinesWithSameTextIncrement;
@@ -90,6 +102,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void GeneratePreview()
         {
+            _previewTimer.Stop();
             if (_subtitle == null)
             {
                 return;
@@ -98,7 +111,7 @@ namespace Nikse.SubtitleEdit.Forms
             NumberOfMerges = 0;
             SubtitleListview1.Items.Clear();
             SubtitleListview1.BeginUpdate();
-            MergedSubtitle = MergeLinesWithSameTextInSubtitle(_subtitle, out var count, true, checkBoxIncludeIncrementing.Checked, true, (int)numericUpDownMaxMillisecondsBetweenLines.Value);
+            MergedSubtitle = MergeLinesWithSameTextInSubtitle(_subtitle, out var count, true, checkBoxIncludeIncrementing.Checked, true, MaxGapMs);
             NumberOfMerges = count;
 
             SubtitleListview1.Fill(_subtitle);
@@ -109,120 +122,78 @@ namespace Nikse.SubtitleEdit.Forms
             groupBoxLinesFound.Text = string.Format(LanguageSettings.Current.MergedShortLines.NumberOfMergesX, NumberOfMerges);
         }
 
-        private bool IsFixAllowed(Paragraph p)
-        {
-            foreach (var fixItem in _fixItems)
-            {
-                foreach (var lineNumber in fixItem.LineNumbers)
-                {
-                    if (p.Number == lineNumber)
-                    {
-                        return fixItem.Checked;
-                    }
-                }
-            }
-
-            return true;
-        }
-
         public Subtitle MergeLinesWithSameTextInSubtitle(Subtitle subtitle, out int numberOfMerges, bool clearFixes, bool fixIncrementing, bool lineAfterNext, int maxMsBetween)
         {
-            var mergedIndexes = new List<int>();
-            var removed = new HashSet<int>();
-            if (!_loading)
+            var result = new Subtitle(subtitle);
+            result.Paragraphs.Clear();
+            if (clearFixes)
             {
                 listViewFixes.ItemChecked -= listViewFixes_ItemChecked;
+                listViewFixes.Items.Clear();
+                _fixItems.Clear();
+            }
+
+            var blocked = new HashSet<int>(_fixItems.Where(item => !item.Checked).SelectMany(item => item.LineNumbers));
+            var source = subtitle.Paragraphs;
+            var maxLines = Math.Max(1, Configuration.Settings.General.MaxNumberOfLines);
+            var items = new List<ListViewItem>();
+            numberOfMerges = 0;
+            for (var i = 0; i < source.Count; i++)
+            {
+                var current = new Paragraph(source[i]);
+                if (blocked.Contains(current.Number))
+                {
+                    result.Paragraphs.Add(current);
+                    continue;
+                }
+
+                if (_rollUp.Checked && MergeLinesSameTextUtils.TryGetRollUpChain(source, i, maxMsBetween, maxLines, out var end, out var chunks))
+                {
+                    if (clearFixes)
+                    {
+                        var numbers = source.GetRange(i, end - i + 1).Select(p => p.Number).ToList();
+                        var preview = string.Join(" | ", chunks.Select(p => p.Text.Replace(Environment.NewLine, " / ")));
+                        items.Add(MakeListViewItem(current, numbers, preview));
+                    }
+                    result.Paragraphs.AddRange(chunks);
+                    numberOfMerges += Math.Max(1, end - i + 1 - chunks.Count);
+                    i = end;
+                    continue;
+                }
+
+                var first = i;
+                while (i + 1 < source.Count)
+                {
+                    var next = source[i + 1];
+                    var increment = string.Empty;
+                    if (blocked.Contains(next.Number) ||
+                        !(MergeLinesSameTextUtils.QualifiesForMerge(current, next, maxMsBetween) ||
+                          fixIncrementing && MergeLinesSameTextUtils.QualifiesForMergeIncrement(current, next, maxMsBetween, out increment)))
+                    {
+                        break;
+                    }
+                    current.Text = string.IsNullOrEmpty(increment) ? next.Text : increment;
+                    current.EndTime.TotalMilliseconds = next.EndTime.TotalMilliseconds;
+                    i++;
+                    numberOfMerges++;
+                }
+                if (clearFixes && i > first)
+                {
+                    items.Add(MakeListViewItem(current, source.GetRange(first, i - first + 1).Select(p => p.Number).ToList(), current.Text));
+                }
+                result.Paragraphs.Add(current);
             }
 
             if (clearFixes)
             {
-                listViewFixes.Items.Clear();
-                _fixItems = new List<FixListItem>();
-            }
-
-            numberOfMerges = 0;
-            var mergedSubtitle = new Subtitle();
-            Paragraph p = null;
-            var lineNumbers = new List<int>();
-            var listViewItems = new List<ListViewItem>();
-            for (var i = 1; i < subtitle.Paragraphs.Count; i++)
-            {
-                if (removed.Contains(i - 1))
+                listViewFixes.Items.AddRange(items.ToArray());
+                if (!_loading)
                 {
-                    continue;
-                }
-
-                p = new Paragraph(subtitle.GetParagraphOrDefault(i - 1));
-                mergedSubtitle.Paragraphs.Add(p);
-
-                for (var j = i; j < subtitle.Paragraphs.Count; j++)
-                {
-                    if (removed.Contains(j))
-                    {
-                        continue;
-                    }
-
-                    var next = subtitle.GetParagraphOrDefault(j);
-                    var incrementText = string.Empty;
-                    if ((MergeLinesSameTextUtils.QualifiesForMerge(p, next, maxMsBetween) || fixIncrementing && MergeLinesSameTextUtils.QualifiesForMergeIncrement(p, next, maxMsBetween, out incrementText)) && IsFixAllowed(p))
-                    {
-                        p.Text = next.Text;
-                        if (!string.IsNullOrEmpty(incrementText))
-                        {
-                            p.Text = incrementText;
-                        }
-
-                        p.EndTime.TotalMilliseconds = next.EndTime.TotalMilliseconds;
-                        if (lineNumbers.Count > 0)
-                        {
-                            lineNumbers.Add(next.Number);
-                        }
-                        else
-                        {
-                            lineNumbers.Add(p.Number);
-                            lineNumbers.Add(next.Number);
-                        }
-
-                        removed.Add(j);
-                        numberOfMerges++;
-                        if (!mergedIndexes.Contains(j))
-                        {
-                            mergedIndexes.Add(j);
-                        }
-
-                        if (!mergedIndexes.Contains(i - 1))
-                        {
-                            mergedIndexes.Add(i - 1);
-                        }
-                    }
-                }
-
-                if (!removed.Contains(i - 1) && lineNumbers.Count > 0 && clearFixes)
-                {
-                    listViewItems.Add(MakeListViewItem(p, lineNumbers, p.Text));
-                    lineNumbers.Clear();
+                    listViewFixes.ItemChecked += listViewFixes_ItemChecked;
                 }
             }
-
-            if (lineNumbers.Count > 0 && clearFixes && p != null)
-            {
-                listViewItems.Add(MakeListViewItem(p, lineNumbers, p.Text));
-            }
-
-            listViewFixes.Items.AddRange(listViewItems.ToArray());
-
-            if (!mergedIndexes.Contains(subtitle.Paragraphs.Count - 1))
-            {
-                mergedSubtitle.Paragraphs.Add(new Paragraph(subtitle.GetParagraphOrDefault(subtitle.Paragraphs.Count - 1)));
-            }
-
-            if (!_loading)
-            {
-                listViewFixes.ItemChecked += listViewFixes_ItemChecked;
-            }
-
-            mergedSubtitle.Renumber();
-            return mergedSubtitle;
+            result.Renumber();
+            return result;
         }
 
         private void ButtonCancelClick(object sender, EventArgs e)
@@ -232,6 +203,11 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ButtonOkClick(object sender, EventArgs e)
         {
+            if (_previewTimer.Enabled)
+            {
+                GeneratePreview();
+            }
+            Configuration.Settings.Tools.MergeLinesWithSameTextRollUp = _rollUp.Checked;
             DialogResult = DialogResult.OK;
         }
 
@@ -267,7 +243,7 @@ namespace Nikse.SubtitleEdit.Forms
             NumberOfMerges = 0;
             SubtitleListview1.Items.Clear();
             SubtitleListview1.BeginUpdate();
-            MergedSubtitle = MergeLinesWithSameTextInSubtitle(_subtitle, out var count, false, checkBoxIncludeIncrementing.Checked, true, (int)numericUpDownMaxMillisecondsBetweenLines.Value);
+            MergedSubtitle = MergeLinesWithSameTextInSubtitle(_subtitle, out var count, false, checkBoxIncludeIncrementing.Checked, true, MaxGapMs);
             NumberOfMerges = count;
             SubtitleListview1.Fill(_subtitle);
             UpdateBackgroundColor();
@@ -369,7 +345,12 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void MergeDoubleLines_FormClosing(object sender, FormClosingEventArgs e)
         {
-            Configuration.Settings.Tools.MergeLinesWithSameTextMaxMs = (int)numericUpDownMaxMillisecondsBetweenLines.Value;
+            _previewTimer.Stop();
+            if (DialogResult != DialogResult.OK)
+            {
+                return;
+            }
+            Configuration.Settings.Tools.MergeLinesWithSameTextMaxMs = MsOrFrames.ToMillisecondsForSave((int)numericUpDownMaxMillisecondsBetweenLines.Value, _frames, _storedGap);
             Configuration.Settings.Tools.MergeLinesWithSameTextIncrement = checkBoxIncludeIncrementing.Checked;
         }
     }

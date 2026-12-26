@@ -1,4 +1,5 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Interfaces;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Logic;
 using System;
@@ -90,11 +91,46 @@ namespace Nikse.SubtitleEdit.Forms
                 }
                 if (part1.Paragraphs.Count > 0 && part2.Paragraphs.Count > 0)
                 {
-                    SavePart(part1, LanguageSettings.Current.SplitSubtitle.SavePartOneAs, LanguageSettings.Current.SplitSubtitle.Part1);
-
                     part2.AddTimeToAllParagraphs(TimeSpan.FromMilliseconds(-splitTimeTotalMilliseconds));
                     part2.Renumber();
-                    SavePart(part2, LanguageSettings.Current.SplitSubtitle.SavePartTwoAs, LanguageSettings.Current.SplitSubtitle.Part2);
+
+                    var language = LanguageSettings.Current.SplitSubtitle;
+                    var first = ChoosePartDestination(language.SavePartOneAs, language.Part1);
+                    if (first.FileName == null)
+                    {
+                        return;
+                    }
+
+                    var second = ChoosePartDestination(language.SavePartTwoAs, language.Part2);
+                    if (second.FileName == null)
+                    {
+                        return;
+                    }
+
+                    var pathComparison = Configuration.IsRunningOnWindows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                    if (string.Equals(first.FileName, second.FileName, pathComparison))
+                    {
+                        MessageBox.Show(this, ClassicLocalization.Text("Выберите разные имена файлов для двух частей.", "Choose different filenames for the two parts."));
+                        return;
+                    }
+
+                    var fileName = first.FileName;
+                    try
+                    {
+                        SavePart(first.FileName, part1, first.Format);
+                        fileName = second.FileName;
+                        SavePart(second.FileName, part2, second.Format);
+                    }
+                    catch (IOException error)
+                    {
+                        MessageBox.Show(this, string.Format(language.UnableToSaveFileX, fileName) + Environment.NewLine + error.Message);
+                        return;
+                    }
+                    catch (UnauthorizedAccessException error)
+                    {
+                        MessageBox.Show(this, string.Format(language.UnableToSaveFileX, fileName) + Environment.NewLine + error.Message);
+                        return;
+                    }
 
                     DialogResult = DialogResult.OK;
                     return;
@@ -104,7 +140,23 @@ namespace Nikse.SubtitleEdit.Forms
             DialogResult = DialogResult.Cancel;
         }
 
-        private void SavePart(Subtitle part, string title, string name)
+        private void SavePart(string fileName, Subtitle subtitle, SubtitleFormat format)
+        {
+            if (format.IsTextBased)
+            {
+                SubtitleFileWrite.Text(fileName, subtitle.ToText(format), _encoding);
+                return;
+            }
+
+            if (!(format is IBinaryPersistableSubtitle binary))
+                throw new IOException(format.FriendlyName + ": " + ClassicLocalization.Text("формат не поддерживает сохранение здесь.", "this format cannot be saved here."));
+            using var buffer = new MemoryStream();
+            if (!binary.Save(fileName, buffer, subtitle, batchMode: true))
+                throw new IOException(format.FriendlyName + ": " + ClassicLocalization.Text("ошибка экспорта.", "export failed."));
+            SubtitleFileWrite.Write(fileName, buffer.WriteTo);
+        }
+
+        private (string FileName, SubtitleFormat Format) ChoosePartDestination(string title, string name)
         {
             saveFileDialog1.Title = title;
             saveFileDialog1.FileName = name;
@@ -112,32 +164,21 @@ namespace Nikse.SubtitleEdit.Forms
             saveFileDialog1.DefaultExt = "*" + _format.Extension;
             saveFileDialog1.AddExtension = true;
 
-            if (saveFileDialog1.ShowDialog() == DialogResult.OK)
+            if (saveFileDialog1.ShowDialog(this) != DialogResult.OK)
             {
-                string fileName = saveFileDialog1.FileName;
+                return (null, null);
+            }
 
-                try
+            var index = 1;
+            foreach (var format in UiUtil.GetSaveDialogFormats())
+            {
+                if (saveFileDialog1.FilterIndex == index++)
                 {
-                    if (File.Exists(fileName))
-                    {
-                        File.Delete(fileName);
-                    }
-
-                    int index = 0;
-                    foreach (SubtitleFormat format in SubtitleFormat.AllSubtitleFormats)
-                    {
-                        if (saveFileDialog1.FilterIndex == index + 1)
-                        {
-                            File.WriteAllText(fileName, part.ToText(format), _encoding);
-                        }
-                        index++;
-                    }
-                }
-                catch
-                {
-                    MessageBox.Show(string.Format(LanguageSettings.Current.SplitSubtitle.UnableToSaveFileX, fileName));
+                    return (saveFileDialog1.FileName, format);
                 }
             }
+
+            return (saveFileDialog1.FileName, _format);
         }
 
         private void buttonGetFrameRate_Click(object sender, EventArgs e)

@@ -23,12 +23,21 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             var sb = new StringBuilder();
             int index = 0;
             int index2 = 0;
+            var text = new StringBuilder();
             foreach (Paragraph p in subtitle.Paragraphs)
             {
                 index++;
-                var text = new StringBuilder();
+                text.Clear();
                 text.Append(HtmlUtil.RemoveHtmlTags(p.Text.Replace(Environment.NewLine, " ")));
                 while (text.Length < 34)
+                {
+                    text.Append(' ');
+                }
+
+                // A line longer than the text column ran straight into the time code
+                // ("...break.00:00:06:00"), which the reader cannot split - that cue was lost on
+                // read and its time code swallowed by the previous one. Always keep a separator.
+                if (text.Length >= 34)
                 {
                     text.Append(' ');
                 }

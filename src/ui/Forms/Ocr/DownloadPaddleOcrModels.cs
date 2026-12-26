@@ -1,20 +1,15 @@
 ﻿using Nikse.SubtitleEdit.Core.Common;
-using Nikse.SubtitleEdit.Core.Http;
 using Nikse.SubtitleEdit.Logic;
 using SevenZipExtractor;
 using System;
 using System.IO;
-using System.Threading;
 using System.Windows.Forms;
-using MessageBox = Nikse.SubtitleEdit.Forms.SeMsgBox.MessageBox;
 
 namespace Nikse.SubtitleEdit.Forms.Ocr
 {
     public sealed partial class DownloadPaddleOcrModels : Form
     {
         public const string DownloadUrl = "https://github.com/timminator/PaddleOCR-Standalone/releases/download/v1.3.0/PaddleOCR.PP-OCRv5.support.files.VideOCR.7z";
-        private string _tempFileName;
-        private readonly CancellationTokenSource _cancellationTokenSource;
 
         public DownloadPaddleOcrModels()
         {
@@ -24,47 +19,11 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             Text = LanguageSettings.Current.GetTesseractDictionaries.Download + " Paddle OCR models";
             labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait;
             labelDescription1.Text = "Downloading Paddle OCR models";
-            _cancellationTokenSource = new CancellationTokenSource();
         }
 
-        private void DownloadTesseract5_Shown(object sender, EventArgs e)
+        private async void DownloadTesseract5_Shown(object sender, EventArgs e)
         {
-            try
-            {
-                Utilities.SetSecurityProtocol();
-
-                _tempFileName = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".7z");
-                using (var downloadStream = new FileStream(_tempFileName, FileMode.Create, FileAccess.Write))
-                using (var httpClient = DownloaderFactory.MakeHttpClient())
-                {
-                    var downloadTask = httpClient.DownloadAsync(DownloadUrl, downloadStream, new Progress<float>((progress) =>
-                    {
-                        var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
-                        labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + "  " + pct + "%";
-                    }), _cancellationTokenSource.Token);
-
-                    while (!downloadTask.IsCompleted && !downloadTask.IsCanceled)
-                    {
-                        Application.DoEvents();
-                    }
-
-                    if (downloadTask.IsCanceled)
-                    {
-                        DialogResult = DialogResult.Cancel;
-                        labelPleaseWait.Refresh();
-                        return;
-                    }
-                }
-                CompleteDownload(_tempFileName);
-            }
-            catch (Exception exception)
-            {
-                labelPleaseWait.Text = string.Empty;
-                Cursor = Cursors.Default;
-                MessageBox.Show($"Unable to download {DownloadUrl}!" + Environment.NewLine + Environment.NewLine +
-                                exception.Message + Environment.NewLine + Environment.NewLine + exception.StackTrace);
-                DialogResult = DialogResult.Cancel;
-            }
+            await ClassicPaddleDownload.InstallAsync(this, labelPleaseWait, DownloadUrl, CompleteDownload);
         }
 
         private void CompleteDownload(string downloadStream)
@@ -85,8 +44,6 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             Cursor = Cursors.Default;
             labelPleaseWait.Text = string.Empty;
             Cursor = Cursors.Default;
-            DialogResult = DialogResult.OK;
-            File.Delete(_tempFileName);
         }
 
         private void Extract7Zip(string tempFileName, string dir, string skipFolderLevel)
@@ -99,11 +56,6 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             {
                 archiveFile.Extract(entry =>
                 {
-                    if (_cancellationTokenSource.IsCancellationRequested)
-                    {
-                        return null;
-                    }
-
                     var entryFullName = entry.FileName;
                     if (!string.IsNullOrEmpty(skipFolderLevel) && entryFullName.StartsWith(skipFolderLevel))
                     {
@@ -112,8 +64,12 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
 
                     entryFullName = entryFullName.Replace('/', Path.DirectorySeparatorChar);
                     entryFullName = entryFullName.TrimStart(Path.DirectorySeparatorChar);
+                    if (string.IsNullOrEmpty(entryFullName))
+                    {
+                        return null;
+                    }
 
-                    var fullFileName = Path.Combine(dir, entryFullName);
+                    var fullFileName = Logic.SpeechToText.ClassicSpeechDownload.SafeArchivePath(dir, entryFullName);
 
                     var fullPath = Path.GetDirectoryName(fullFileName);
                     if (fullPath == null)

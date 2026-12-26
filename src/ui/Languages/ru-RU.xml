@@ -535,7 +535,7 @@ https://github.com/SubtitleEdit/subtitleedit
     <Enabled>Вкл.</Enabled>
     <Name>Имя</Name>
     <LinesFoundX>Найдено строк: {0}</LinesFoundX>
-    <ExtraNames>Добавить дополнительные имена (через запятую, только для одноразового использования)</ExtraNames>
+    <ExtraNames>Дополнительные имена через запятую (сохраняются по ОК)</ExtraNames>
   </ChangeCasingNames>
   <ChangeFrameRate>
     <Title>Изменение частоты кадров</Title>

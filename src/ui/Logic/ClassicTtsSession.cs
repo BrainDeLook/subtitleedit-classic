@@ -28,6 +28,8 @@ namespace Nikse.SubtitleEdit.Logic
     public sealed class ClassicTtsSessionItem
     {
         public string Text { get; set; } = "";
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public string SpokenText { get; set; }
         public long StartMs { get; set; }
         public long EndMs { get; set; }
         public string AudioFileName { get; set; } = "";

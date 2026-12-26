@@ -5,7 +5,7 @@ using System.Windows.Forms;
 
 namespace Nikse.SubtitleEdit.Logic
 {
-    public class UiGetPacEncoding : Pac.IGetPacEncoding
+    public class UiGetPacEncoding : Pac.IGetPacEncodingWithSuggestion
     {
         private readonly Form _parent;
 
@@ -15,8 +15,11 @@ namespace Nikse.SubtitleEdit.Logic
         }
 
         public int GetPacEncoding(byte[] previewBuffer, string fileName)
+            => GetPacEncoding(previewBuffer, fileName, -1);
+
+        public int GetPacEncoding(byte[] previewBuffer, string fileName, int suggestedCodePage)
         {
-            using (var pacEncoding = new PacEncoding(previewBuffer, fileName))
+            using (var pacEncoding = new PacEncoding(previewBuffer, fileName, suggestedCodePage))
             {
                 if (pacEncoding.ShowDialog(_parent) == DialogResult.OK)
                 {

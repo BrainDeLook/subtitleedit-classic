@@ -82,6 +82,10 @@ namespace Nikse.SubtitleEdit.Controls
         {
             base.WndProc(ref m);
             if(m.Msg==0x104d || m.Msg==0x1008 || m.Msg==0x1009 || m.Msg==0x1074 || m.Msg==0x104c)QueueAssFilter();
+            if (m.Msg is 0x0114 or 0x0115 or 0x020a or 0x020e or 0x1013 or 0x1014)
+            {
+                ViewportScrolled?.Invoke(this, EventArgs.Empty);
+            }
         }
         [StructLayout(LayoutKind.Sequential)]private struct AssGroup
         {

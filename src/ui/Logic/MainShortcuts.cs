@@ -256,6 +256,7 @@ namespace Nikse.SubtitleEdit.Logic
         public Keys MainListViewCopyText { get; set; }
         public Keys MainListViewCopyPlainText { get; set; }
         public Keys MainListViewCopyOriginalText { get; set; }
+        public Keys MainListViewCopyTextFromOriginalToCurrent { get; set; }
         public Keys MainListViewCopyOriginalPlainText { get; set; }
         public Keys MainEditFixRTLViaUnicodeChars { get; set; }
         public Keys MainEditRemoveRTLUnicodeChars { get; set; }
@@ -458,6 +459,7 @@ namespace Nikse.SubtitleEdit.Logic
             MainListViewCopyText = UiUtil.GetKeys(Configuration.Settings.Shortcuts.MainListViewCopyText);
             MainListViewCopyPlainText = UiUtil.GetKeys(Configuration.Settings.Shortcuts.MainListViewCopyPlainText);
             MainListViewCopyOriginalText = UiUtil.GetKeys(Configuration.Settings.Shortcuts.MainListViewCopyOriginalText);
+            MainListViewCopyTextFromOriginalToCurrent = UiUtil.GetKeys(Configuration.Settings.Shortcuts.MainListViewCopyTextFromOriginalToCurrent);
             MainListViewCopyOriginalPlainText = UiUtil.GetKeys(Configuration.Settings.Shortcuts.MainListViewCopyOriginalPlainText);
             MainTextBoxSplitAtCursor = UiUtil.GetKeys(Configuration.Settings.Shortcuts.MainTextBoxSplitAtCursor);
             MainTextBoxSplitAtCursorAndAutoBr = UiUtil.GetKeys(Configuration.Settings.Shortcuts.MainTextBoxSplitAtCursorAndAutoBr);

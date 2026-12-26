@@ -90,10 +90,10 @@
             // 
             this.buttonOK.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
             this.buttonOK.ImeMode = System.Windows.Forms.ImeMode.NoControl;
-            this.buttonOK.Location = new System.Drawing.Point(329, 373);
+            this.buttonOK.Location = new System.Drawing.Point(572, 373);
             this.buttonOK.Name = "buttonOK";
             this.buttonOK.Size = new System.Drawing.Size(75, 23);
-            this.buttonOK.TabIndex = 3;
+            this.buttonOK.TabIndex = 6;
             this.buttonOK.Text = "&OK";
             this.buttonOK.UseVisualStyleBackColor = true;
             this.buttonOK.Click += new System.EventHandler(this.ButtonOkClick);
@@ -103,10 +103,10 @@
             this.buttonSkip.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
             this.buttonSkip.DialogResult = System.Windows.Forms.DialogResult.Cancel;
             this.buttonSkip.ImeMode = System.Windows.Forms.ImeMode.NoControl;
-            this.buttonSkip.Location = new System.Drawing.Point(491, 373);
+            this.buttonSkip.Location = new System.Drawing.Point(410, 373);
             this.buttonSkip.Name = "buttonSkip";
             this.buttonSkip.Size = new System.Drawing.Size(75, 23);
-            this.buttonSkip.TabIndex = 5;
+            this.buttonSkip.TabIndex = 4;
             this.buttonSkip.Text = "&Skip";
             this.buttonSkip.UseVisualStyleBackColor = true;
             this.buttonSkip.Click += new System.EventHandler(this.buttonSkip_Click);
@@ -178,10 +178,10 @@
             this.buttonAbort.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
             this.buttonAbort.DialogResult = System.Windows.Forms.DialogResult.Abort;
             this.buttonAbort.ImeMode = System.Windows.Forms.ImeMode.NoControl;
-            this.buttonAbort.Location = new System.Drawing.Point(572, 373);
+            this.buttonAbort.Location = new System.Drawing.Point(491, 373);
             this.buttonAbort.Name = "buttonAbort";
             this.buttonAbort.Size = new System.Drawing.Size(75, 23);
-            this.buttonAbort.TabIndex = 6;
+            this.buttonAbort.TabIndex = 5;
             this.buttonAbort.Text = "&Abort";
             this.buttonAbort.UseVisualStyleBackColor = true;
             // 
@@ -497,10 +497,10 @@
             // 
             this.buttonOnce.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
             this.buttonOnce.ImeMode = System.Windows.Forms.ImeMode.NoControl;
-            this.buttonOnce.Location = new System.Drawing.Point(410, 373);
+            this.buttonOnce.Location = new System.Drawing.Point(329, 373);
             this.buttonOnce.Name = "buttonOnce";
             this.buttonOnce.Size = new System.Drawing.Size(75, 23);
-            this.buttonOnce.TabIndex = 4;
+            this.buttonOnce.TabIndex = 3;
             this.buttonOnce.Text = "&Use once";
             this.buttonOnce.UseVisualStyleBackColor = true;
             this.buttonOnce.Click += new System.EventHandler(this.buttonOnce_Click);

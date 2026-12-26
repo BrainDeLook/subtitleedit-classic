@@ -9,6 +9,7 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace Nikse.SubtitleEdit.Logic
 {
@@ -93,6 +94,20 @@ namespace Nikse.SubtitleEdit.Logic
             return processMakeVideo;
         }
 
+        public static Process DecodeToRawPcm(string inputFileName, string outputFileName, int sampleRate, int channels)
+        {
+            return new Process
+            {
+                StartInfo =
+                {
+                    FileName = GetFfmpegLocation(),
+                    Arguments = $"-nostdin -y -v error -i \"{inputFileName}\" -vn -ar {sampleRate} -ac {channels} -f s16le \"{outputFileName}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                }
+            };
+        }
+
         public static Process MergeAudioTracks(string inputFileName1, string inputFileName2, string outputFileName, float startSeconds, bool forceStereo, DataReceivedEventHandler dataReceivedHandler = null)
         {
             var filterSuffix = forceStereo ? ",aformat=channel_layouts=stereo" : string.Empty;
@@ -134,7 +149,33 @@ namespace Nikse.SubtitleEdit.Logic
             if (string.IsNullOrWhiteSpace(tune)) tune = ClassicVideoPresetOptions.MigrateTune(videoEncoding, preset);
             preset = ClassicVideoPresetOptions.Migrate(videoEncoding, preset);
             var extension = Path.GetExtension(outputVideoFileName).ToLowerInvariant();
-            audioEncoding = ClassicBurnIn.GetAudioEncoder(extension, audioEncoding);
+            var inputPath = Path.IsPathRooted(inputVideoFileName) ? inputVideoFileName : Path.Combine(Path.GetDirectoryName(assaSubtitleFileName) ?? Environment.CurrentDirectory, inputVideoFileName);
+            var timeline = MediaTimeline.ForFile(inputPath);
+            var outputStartSeconds = timeline.OffsetSeconds;
+            if (audioEncoding == "copy" && File.Exists(inputPath) && audioCutTrack != "-an")
+            {
+                var tracks = FfmpegMediaInfo.Parse(inputPath).Tracks.Where(t=>t.TrackType==FfmpegTrackType.Audio).ToArray();
+                var selected = System.Text.RegularExpressions.Regex.Matches(audioCutTrack ?? "", @"-map 0:a:(\d+)").Cast<System.Text.RegularExpressions.Match>().Select(m=>int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToArray();
+                var codecs = selected.Length == 0 ? tracks.Take(1) : selected.Where(i=>i<tracks.Length).Select(i=>tracks[i]);
+                audioEncoding = ClassicBurnIn.EffectiveAudioEncoder(extension, audioEncoding, codecs.Select(t=>t.TrackInfo));
+            }
+            else audioEncoding = ClassicBurnIn.GetAudioEncoder(extension, audioEncoding);
+            if (!string.IsNullOrWhiteSpace(cutStart))
+            {
+                var value = cutStart.Trim().Substring(4).Trim();
+                var playerStart = value.Contains(":") ? TimeSpan.Parse(value, CultureInfo.InvariantCulture).TotalSeconds : double.Parse(value, CultureInfo.InvariantCulture);
+                outputStartSeconds = Math.Max(playerStart, timeline.OffsetSeconds);
+                var relativeStart = timeline.ToFfmpeg(playerStart);
+                cutStart = "-ss " + relativeStart.ToString("0.######", CultureInfo.InvariantCulture);
+                if (!string.IsNullOrWhiteSpace(cutEnd))
+                {
+                    var length = cutEnd.Trim().Substring(3).Trim();
+                    var duration = length.Contains(":") ? TimeSpan.Parse(length, CultureInfo.InvariantCulture).TotalSeconds : double.Parse(length, CultureInfo.InvariantCulture);
+                    duration = timeline.ToFfmpegRange(playerStart, duration).DurationSeconds;
+                    if (duration <= 0) throw new ArgumentException("The selected range precedes the first media frame.");
+                    cutEnd = "-t " + duration.ToString("0.######", CultureInfo.InvariantCulture);
+                }
+            }
             if (width % 2 == 1)
             {
                 width++;
@@ -281,7 +322,11 @@ namespace Nikse.SubtitleEdit.Logic
                 cutEnd = " ";
             }
 
-            var filter = ClassicBurnIn.BuildFilter(assaSubtitleFileName, width, height, classicOptions, cutStart, out var extraInputs, out var mappings, out var endArguments);
+            // FFmpeg rebases each standalone SUP input to its first packet. Restore its player
+            // timestamp before shifting to the output's start, independently of the video seek.
+            var imageSubtitleOffset = classicOptions != null && !string.IsNullOrWhiteSpace(classicOptions.ImageSubtitleFileName)
+                ? MediaTimeline.ForFile(classicOptions.ImageSubtitleFileName).SourceStartSeconds - outputStartSeconds : 0;
+            var filter = ClassicBurnIn.BuildFilter(assaSubtitleFileName, width, height, classicOptions, imageSubtitleOffset, out var extraInputs, out var mappings, out var endArguments);
             if (!string.IsNullOrEmpty(mappings) && string.IsNullOrWhiteSpace(audioCutTrack)) mappings += " -map 0:a:0?";
             if (string.IsNullOrEmpty(mappings) && !string.IsNullOrWhiteSpace(audioCutTrack)) mappings = " -map 0:v:0";
             var containerArguments = ClassicBurnIn.GetContainerArguments(extension);
@@ -373,7 +418,7 @@ namespace Nikse.SubtitleEdit.Logic
                 StartInfo =
                 {
                     FileName = GetFfmpegLocation(),
-                    Arguments = $"-ss {timeCode} -i \"{inputFileName}\" {vfMatrix} -frames:v 1 -q:v 2 \"{outputFileName}\"",
+                    Arguments = $"-ss {MediaTimeline.ForFile(inputFileName).ToFfmpeg(TimeSpan.Parse(timeCode, CultureInfo.InvariantCulture).TotalSeconds).ToString(CultureInfo.InvariantCulture)} -i \"{inputFileName}\" {vfMatrix} -frames:v 1 -q:v 2 \"{outputFileName}\"",
                     UseShellExecute = false,
                     CreateNoWindow = true
                 }
@@ -420,208 +465,148 @@ namespace Nikse.SubtitleEdit.Logic
 
         public static Process GenerateSoftCodedVideoFile(string inputVideoFileName, List<VideoPreviewGeneratorSub> softSubs, List<VideoPreviewGeneratorSub> softSubsToDelete, string outputVideoFileName, DataReceivedEventHandler outputHandler)
         {
-            var isMp4 = outputVideoFileName.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
-            if (isMp4)
+            var mp4 = outputVideoFileName.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
+            var webm = outputVideoFileName.EndsWith(".webm", StringComparison.OrdinalIgnoreCase);
+            var tracks = softSubs.Where(s => !softSubsToDelete.Contains(s)).ToList();
+            var args = new List<string> { $"-fflags +genpts -i \"{inputVideoFileName}\"" };
+            foreach (var track in tracks.Where(s => s.IsNew))
             {
-                return GenerateSoftCodedVideoFileMp4(inputVideoFileName, softSubs, outputVideoFileName, outputHandler);
+                args.Add($"-i \"{track.FileName}\"");
             }
 
-            var subsInput = string.Empty;
-            var subsMeta = string.Empty;
-            var isSourceMp4 = inputVideoFileName.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
-            var map = isSourceMp4 ? "-map 0:a -map 0:v" : "-map 0";
-
-            foreach (var trackToDelete in softSubsToDelete)
+            args.Add("-map 0:V -map 0:a?");
+            if (!mp4 && !webm)
             {
-                if (!trackToDelete.IsNew && trackToDelete.Tag is MatroskaTrackInfo trackInfo)
-                {
-                    map += $" -map -0:{trackInfo.TrackNumber - 1}";
-                }
+                args.Add("-map 0:t?");
             }
 
-            var count = 1;
-            var number = 0;
-            foreach (var softSub in softSubs.Where(p => p.IsNew))
+            var input = 1;
+            foreach (var track in tracks)
             {
-                map += $" -map {count}";
+                args.Add(track.IsNew ? $"-map {input++}:s:0" : $"-map 0:s:{track.SourceSubtitleIndex}");
+            }
 
-                subsInput += $" -i \"{softSub.FileName}\"";
+            args.Add("-c copy");
+            if (mp4 || webm)
+            {
+                args.Add(mp4 ? "-c:s mov_text" : "-c:s webvtt");
+            }
 
-                if (!string.IsNullOrEmpty(softSub.Language))
+            for (var i = 0; i < tracks.Count; i++)
+            {
+                var track = tracks[i];
+                if (!mp4 && !webm && !track.IsNew && inputVideoFileName.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
                 {
-                    var lang = string.IsNullOrEmpty(softSub.Language) ? string.Empty : softSub.Language.ToLowerInvariant();
-                    var threeLetterCode = Iso639Dash2LanguageCode.GetThreeLetterCodeFromTwoLetterCode(lang);
-                    if (lang.Length == 3)
-                    {
-                        threeLetterCode = lang;
-                    }
-                    else if (lang.IndexOf('-') == 2)
-                    {
-                        threeLetterCode = Iso639Dash2LanguageCode.GetThreeLetterCodeFromTwoLetterCode(lang.Substring(0, 2));
-                    }
-
-                    var languageName = Iso639Dash2LanguageCode.List.FirstOrDefault(p => p.ThreeLetterCode == threeLetterCode)?.EnglishName;
-                    if (languageName == null)
-                    {
-                        languageName = Iso639Dash2LanguageCode.List.FirstOrDefault(p => p.TwoLetterCode == lang || p.EnglishName.ToLowerInvariant() == lang)?.EnglishName;
-                    }
-
-                    if (!string.IsNullOrEmpty(softSub.Title))
-                    {
-                        languageName = softSub.Title;
-                    }
-
-                    if (!string.IsNullOrEmpty(threeLetterCode) && !string.IsNullOrEmpty(languageName))
-                    {
-                        subsMeta += $" -metadata:s:s:{number} language=\"{threeLetterCode}\"";
-                        subsMeta += $" -metadata:s:s:{number} title=\"{languageName}\"";
-                    }
-                    else if (!string.IsNullOrEmpty(softSub.Language))
-                    {
-                        subsMeta += $" -metadata:s:s:{number} language=\"{softSub.Language}\"";
-                        subsMeta += $" -metadata:s:s:{number} title=\"{softSub.Language}\"";
-                    }
+                    args.Add($"-c:s:{i} srt");
                 }
 
-                if (softSub.IsDefault)
+                var language = (track.Language ?? "").Split('-', '_')[0].ToLowerInvariant();
+                if (language.Length == 2)
                 {
-                    subsMeta += $" -disposition:s:s:{number} default";
+                    language = Iso639Dash2LanguageCode.GetThreeLetterCodeFromTwoLetterCode(language);
                 }
 
-                if (softSub.IsForced)
+                if (string.IsNullOrEmpty(language) || language.Length != 3 || !language.All(char.IsLetter))
                 {
-                    subsMeta += $" -disposition:s:s:{number} forced";
-                    subsMeta += $" -metadata:s:s:{number} forced=1";
+                    language = "und";
                 }
 
-                count++;
-                number++;
+                args.Add($"-metadata:s:s:{i} language={language}");
+                var title = (track.Title ?? "").Replace("\\", "_").Replace("\"", "'").Replace('\r', ' ').Replace('\n', ' ');
+                args.Add($"-metadata:s:s:{i} title=\"{title}\"");
+                if (mp4)
+                {
+                    args.Add($"-metadata:s:s:{i} handler_name=\"{title}\"");
+                }
+
+                var flags = track.IsDefault ? (track.IsForced ? "default+forced" : "default") : (track.IsForced ? "forced" : "0");
+                args.Add($"-disposition:s:{i} {flags}");
             }
 
-            subsInput = " " + subsInput.Trim();
-            if (subsInput.Trim().Length == 0)
-            {
-                subsInput = string.Empty;
-            }
-
-            subsMeta = " " + subsMeta.Trim();
-            if (subsMeta.Trim().Length == 0)
-            {
-                subsMeta = string.Empty;
-            }
-
-            var arguments = $"-i \"{inputVideoFileName}\" {subsInput.Trim()} {map.Trim()} -c copy {subsMeta.Trim()} \"{outputVideoFileName}\"".TrimStart();
-            var processMakeVideo = new Process
+            args.Add($"\"{outputVideoFileName}\"");
+            var process = new Process
             {
                 StartInfo =
                 {
                     FileName = GetFfmpegLocation(),
-                    Arguments = arguments,
+                    Arguments = string.Join(" ", args),
                     UseShellExecute = false,
                     CreateNoWindow = true,
                 }
             };
-
-            processMakeVideo.StartInfo.Arguments = processMakeVideo.StartInfo.Arguments.Trim();
-            SetupDataReceiveHandler(outputHandler, processMakeVideo);
-            return processMakeVideo;
+            SetupDataReceiveHandler(outputHandler, process);
+            return process;
         }
 
-        private static Process GenerateSoftCodedVideoFileMp4(string inputVideoFileName, List<VideoPreviewGeneratorSub> softSubs, string outputVideoFileName, DataReceivedEventHandler outputHandler)
+        private static readonly object RubberbandLock = new();
+        private static (string Path, long LastWrite) _rubberbandKey;
+        private static Task<bool> _rubberbandAvailable;
+
+        public static Task<bool> IsRubberbandAvailableAsync()
         {
-            var subsInput = string.Empty;
-            var subsMeta = string.Empty;
-
-            var number = 0;
-            foreach (var softSub in softSubs)
+            var path = GetFfmpegLocation();
+            if (!File.Exists(path))
             {
-                subsInput += $" -i \"{softSub.FileName}\"";
-
-                if (!string.IsNullOrEmpty(softSub.Language))
-                {
-                    var lang = string.IsNullOrEmpty(softSub.Language) ? string.Empty : softSub.Language.ToLowerInvariant();
-                    var threeLetterCode = Iso639Dash2LanguageCode.GetThreeLetterCodeFromTwoLetterCode(lang);
-                    if (lang.Length == 3)
-                    {
-                        threeLetterCode = lang;
-                    }
-                    else if (lang.IndexOf('-') == 2)
-                    {
-                        threeLetterCode = Iso639Dash2LanguageCode.GetThreeLetterCodeFromTwoLetterCode(lang.Substring(0, 2));
-                    }
-
-                    var languageName = Iso639Dash2LanguageCode.List.FirstOrDefault(p => p.ThreeLetterCode == threeLetterCode)?.EnglishName;
-                    if (languageName == null)
-                    {
-                        languageName = Iso639Dash2LanguageCode.List.FirstOrDefault(p => p.TwoLetterCode == lang || p.EnglishName.ToLowerInvariant() == lang)?.EnglishName;
-                    }
-
-                    if (!string.IsNullOrEmpty(threeLetterCode) && !string.IsNullOrEmpty(languageName))
-                    {
-                        subsMeta += $" -metadata:s:s:{number} language=\"{threeLetterCode}\"";
-                        subsMeta += $" -metadata:s:s:{number} title=\"{languageName}\"";
-                    }
-                    else if (!string.IsNullOrEmpty(softSub.Language))
-                    {
-                        subsMeta += $" -metadata:s:s:{number} language=\"{softSub.Language}\"";
-                        subsMeta += $" -metadata:s:s:{number} title=\"{softSub.Language}\"";
-                    }
-                }
-
-                if (softSub.IsDefault)
-                {
-                    subsMeta += $" -disposition:s:s:{number} default";
-                }
-
-                if (softSub.IsForced)
-                {
-                    subsMeta += $" -disposition:s:s:{number} forced";
-                    subsMeta += $" -metadata:s:s:{number} forced=1";
-                }
-
-                number++;
+                return Task.FromResult(false);
             }
 
-            subsInput = " " + subsInput.Trim();
-            if (subsInput.Trim().Length == 0)
+            var key = (Path: Path.GetFullPath(path), LastWrite: File.GetLastWriteTimeUtc(path).Ticks);
+            lock (RubberbandLock)
             {
-                subsInput = string.Empty;
-            }
-
-            subsMeta = " " + subsMeta.Trim();
-            if (subsMeta.Trim().Length == 0)
-            {
-                subsMeta = string.Empty;
-            }
-
-            var processMakeVideo = new Process
-            {
-                StartInfo =
+                if (_rubberbandAvailable == null || _rubberbandKey != key)
                 {
-                    FileName = GetFfmpegLocation(),
-                    Arguments = $"-i \"{inputVideoFileName}\"{subsInput} {subsMeta} -c:a copy -c:v copy -c:s mov_text \"{outputVideoFileName}\"".TrimStart(),
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
+                    _rubberbandKey = key;
+                    _rubberbandAvailable = Task.Run(() => ProbeRubberband(key.Path));
                 }
-            };
 
-            processMakeVideo.StartInfo.Arguments = processMakeVideo.StartInfo.Arguments.Trim();
-            SetupDataReceiveHandler(outputHandler, processMakeVideo);
-            return processMakeVideo;
+                return _rubberbandAvailable;
+            }
         }
 
-        public static Process ChangeSpeed(string inputFileName, string outputFileName, float inputSpeed, DataReceivedEventHandler dataReceivedHandler = null)
+        private static bool ProbeRubberband(string path)
+        {
+            try
+            {
+                using var process = Process.Start(new ProcessStartInfo(path, "-hide_banner -filters")
+                {
+                    UseShellExecute = false, CreateNoWindow = true,
+                    RedirectStandardOutput = true, RedirectStandardError = true,
+                });
+                var output = process.StandardOutput.ReadToEndAsync();
+                var error = process.StandardError.ReadToEndAsync();
+                if (!process.WaitForExit(5000))
+                {
+                    process.Kill();
+                    return false;
+                }
+
+                error.GetAwaiter().GetResult();
+                return process.ExitCode == 0 && output.GetAwaiter().GetResult().SplitToLines().Any(line =>
+                {
+                    var columns = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                    return columns.Length > 2 && columns[1] == "rubberband";
+                });
+            }
+            catch (Exception exception) when (exception is IOException || exception is InvalidOperationException ||
+                exception is System.ComponentModel.Win32Exception)
+            {
+                return false;
+            }
+        }
+
+        public static Process ChangeSpeed(string inputFileName, string outputFileName, float inputSpeed, DataReceivedEventHandler dataReceivedHandler = null, bool rubberband = false)
         {
             var speed = Math.Max(0.5f, inputSpeed);
             speed = Math.Min(100, speed);
             speed = (float)Math.Round(speed, 3, MidpointRounding.AwayFromZero);
+            var filter = (rubberband ? "rubberband=tempo=" : "atempo=") + speed.ToString(CultureInfo.InvariantCulture);
 
             var processMakeVideo = new Process
             {
                 StartInfo =
                 {
                     FileName = GetFfmpegLocation(),
-                    Arguments = $"-i \"{inputFileName}\" -filter:a \"atempo={speed.ToString(CultureInfo.InvariantCulture)}\" \"{outputFileName}\"",
+                    Arguments = $"-nostdin -i \"{inputFileName}\" -filter:a \"{filter}\" \"{outputFileName}\"",
                     UseShellExecute = false,
                     CreateNoWindow = true
                 }

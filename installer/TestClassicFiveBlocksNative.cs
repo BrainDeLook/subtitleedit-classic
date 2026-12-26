@@ -69,7 +69,7 @@ class TestClassicFiveBlocksNative
             typeof(Configuration).GetField("DataDirectory").SetValue(null,fontData+Path.DirectorySeparatorChar);
             Check(ClassicFontCollection.CollectedFiles().Any(f=>f.Family=="Arial"),"Collected fonts are available without system installation");
             File.WriteAllText(Path.Combine(root,"test.ass"),Nikse.SubtitleEdit.Core.SubtitleFormats.AdvancedSubStationAlpha.DefaultHeader+"\nDialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,Test",new System.Text.UTF8Encoding(false));
-            var filter=ClassicBurnIn.BuildFilter("test.ass",320,180,null,null,out var extra,out var mapping,out var endArgs);
+            var filter=ClassicBurnIn.BuildFilter("test.ass",320,180,null,0,out var extra,out var mapping,out var endArgs);
             var start=new System.Diagnostics.ProcessStartInfo(args[0],"-hide_banner -loglevel debug -f lavfi -i color=s=320x180:d=1 "+filter+" -frames:v 1 -f null -"){WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
             using(var process=System.Diagnostics.Process.Start(start)){var log=process.StandardError.ReadToEnd();process.StandardOutput.ReadToEnd();process.WaitForExit();File.WriteAllText(Path.Combine(root,"font-filter.log"),log);Check(process.ExitCode==0 && log.Contains("Loading font file") && log.Contains("arial.ttf"),"Hard-subtitle font folder works with spaces and apostrophes");}
             typeof(Configuration).GetField("DataDirectory").SetValue(null,originalData);

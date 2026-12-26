@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -22,6 +22,8 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         public const string NameOfFormat = "Timed Text 1.0";
 
         public override string Name => NameOfFormat;
+
+        public override double MaxTimeCodeTotalMilliseconds => TimeCode.MaxSupportedTotalMilliseconds;
 
         // Carries the region of every paragraph, and the regions themselves in the header.
         public override bool HasPositionSupport => true;
@@ -140,7 +142,8 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                     {
                         // round on the total so 995-999 ms carries into the second instead of
                         // writing a three-digit ".100" that reloads 0.9 s early
-                        var hundredths = new TimeCode(Math.Round(time.TotalMilliseconds / 10.0) * 10.0);
+                        var maximumHundredths = Math.Floor(TimeCode.MaxSupportedTotalMilliseconds / 10.0) * 10.0;
+                        var hundredths = new TimeCode(Math.Max(-maximumHundredths, Math.Min(maximumHundredths, Math.Round(time.TotalMilliseconds / 10.0) * 10.0)));
                         return string.Format(CultureInfo.InvariantCulture, "{0:00}:{1:00}:{2:00}.{3:00}", hundredths.Hours, hundredths.Minutes, hundredths.Seconds, hundredths.Milliseconds / 10);
                     }
                 case "hh:mm:ss,ms":
@@ -812,14 +815,15 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         {
             _errorCount = 0;
 
+            var xmlText = JoinLines(lines).RemoveControlCharactersButWhiteSpace().Trim();
             var xml = new XmlDocument { XmlResolver = null, PreserveWhitespace = true };
             try
             {
-                xml.LoadXml(JoinLines(lines).RemoveControlCharactersButWhiteSpace().Trim());
+                xml.LoadXml(xmlText);
             }
-            catch
+            catch (XmlException)
             {
-                xml.LoadXml(FixBadXml(JoinLines(lines)));
+                xml.LoadXml(FixBadXml(xmlText));
             }
 
             const string ns = "http://www.w3.org/ns/ttml";
@@ -935,7 +939,6 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                         "tts:fontSize",
                         "tts:fontFamily",
                         "tts:backgroundColor",
-                        "tts:color",
                         "tts:origin",
                         "tts:extent",
                         "tts:textAlign"
@@ -1039,7 +1042,10 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             subtitle.Renumber();
         }
 
-        internal static void ExtractTimeCodes(XmlNode paragraph, Subtitle subtitle, out TimeCode begin, out TimeCode end)
+        internal static void ExtractTimeCodes(XmlNode paragraph, Subtitle subtitle, out TimeCode begin, out TimeCode end) =>
+            ExtractTimeCodes(paragraph, subtitle, Configuration.Settings.General.CurrentFrameRate, out begin, out end);
+
+        internal static void ExtractTimeCodes(XmlNode paragraph, Subtitle subtitle, double frameRate, out TimeCode begin, out TimeCode end)
         {
             var beginAttr = TryGetAttribute(paragraph, "begin", TtmlNamespace);
             var endAttr = TryGetAttribute(paragraph, "end", TtmlNamespace);
@@ -1055,7 +1061,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             begin = new TimeCode();
             if (beginAttr.Length > 0)
             {
-                begin = GetTimeCode(beginAttr, IsFrames(beginAttr));
+                begin = GetTimeCode(beginAttr, IsFrames(beginAttr), frameRate);
             }
             else if (subtitle.Paragraphs.Count > 0)
             {
@@ -1065,11 +1071,11 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             end = new TimeCode(begin.TotalMilliseconds + 3000);
             if (endAttr.Length > 0)
             {
-                end = GetTimeCode(endAttr, IsFrames(endAttr));
+                end = GetTimeCode(endAttr, IsFrames(endAttr), frameRate);
             }
             else if (durAttr.Length > 0)
             {
-                end = new TimeCode(GetTimeCode(durAttr, IsFrames(durAttr)).TotalMilliseconds + begin.TotalMilliseconds);
+                end = new TimeCode(GetTimeCode(durAttr, IsFrames(durAttr), frameRate).TotalMilliseconds + begin.TotalMilliseconds);
             }
         }
 
@@ -1131,7 +1137,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 }
                 if (!found)
                 {
-                    sb.Append("|" + tag + "=" + value);
+                    sb.Append(tag + "=" + value);
                 }
                 paragraph.Effect = sb.ToString().TrimEnd('|');
             }
@@ -1335,11 +1341,21 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             var paragraphStyle = inherited.Clone();
             ApplyTtmlTextStyle(paragraphStyle, node, styles, headIndex);
 
-            // italic/bold/underline in effect on the <p> (own or from body/div) become tags;
-            // its color/font are kept as paragraph effects
+            // italic/bold/underline in effect on the <p> (own or from body/div) become tags.
+            // A tts:color set on the <p> itself becomes a font tag too - Final Cut Pro writes a
+            // line that starts with a color as <p tts:color="x">colored<span tts:color="white">rest</span></p>,
+            // which otherwise loaded as plain "colored" + a white font tag (#16989).
+            string fontTag = null;
+            if (node.Attributes?["tts:color"] != null &&
+                !string.IsNullOrEmpty(paragraphStyle.Color) &&
+                !IsSameTtmlColor(paragraphStyle.Color, inherited.Color))
+            {
+                fontTag = $"<font color=\"{paragraphStyle.Color}\">";
+            }
+
             var openTags = new List<string>();
             var start = pText.Length;
-            SetTtmlTextTags(pText, openTags, paragraphStyle.Italic, paragraphStyle.Bold, paragraphStyle.Underline, null);
+            SetTtmlTextTags(pText, openTags, paragraphStyle.Italic, paragraphStyle.Bold, paragraphStyle.Underline, fontTag);
             ReadParagraphChildren(pText, node, styles, headIndex, paragraphStyle, openTags);
             CloseTtmlTags(pText, openTags, 0);
             RemoveEmptyTtmlTags(pText, start);
@@ -1500,7 +1516,10 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             }
         }
 
-        public static TimeCode GetTimeCode(string input, bool frames)
+        public static TimeCode GetTimeCode(string input, bool frames) =>
+            GetTimeCode(input, frames, Configuration.Settings.General.CurrentFrameRate);
+
+        private static TimeCode GetTimeCode(string input, bool frames, double frameRate)
         {
             var s = input;
             if (s.EndsWith("ms", StringComparison.Ordinal))
@@ -1531,7 +1550,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 Configuration.Settings.SubtitleSettings.TimedText10TimeCodeFormatSource = "frames";
                 s = s.TrimEnd('f');
                 var totalFrames = long.Parse(s, CultureInfo.InvariantCulture);
-                return new TimeCode(FramesToMilliseconds(totalFrames));
+                return new TimeCode(FrameNumberTime.ToMilliseconds(totalFrames));
             }
 
             var parts = s.Split(':', '.', ',', ';');
@@ -1560,11 +1579,11 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             if (frames)
             {
                 Configuration.Settings.SubtitleSettings.TimedText10TimeCodeFormatSource = "frames";
-                return new TimeCode(int.Parse(parts[0]), int.Parse(parts[1]), int.Parse(parts[2]), FramesToMillisecondsMax999(int.Parse(parts[3])));
+                return new TimeCode(int.Parse(parts[0]), int.Parse(parts[1]), int.Parse(parts[2]), FramesToMillisecondsMax999(int.Parse(parts[3]), frameRate));
             }
 
             var hours = int.Parse(parts[0]);
-            if (hours > 99)
+            if (hours > 9999)
             {
                 hours = 0;
             }

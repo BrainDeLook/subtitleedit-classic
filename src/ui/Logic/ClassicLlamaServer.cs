@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Forms.AudioToText;
 using Nikse.SubtitleEdit.Logic.ClassicCast;
 using Nikse.SubtitleEdit.Logic.SpeechToText;
 
@@ -58,7 +59,7 @@ namespace Nikse.SubtitleEdit.Logic
     }
     public static class ClassicLlamaServer
     {
-        public const string Release = "b12110";
+        public const string Release = "b13494";
         private static readonly SemaphoreSlim Gate = new SemaphoreSlim(1, 1);
         private static Process _server;
         private static string _identity, _url;
@@ -70,6 +71,15 @@ namespace Nikse.SubtitleEdit.Logic
         public static string Executable(ClassicLlamaSettings s) => Path.Combine(Runtime(s),"llama-server.exe");
         public static bool IsRunning => _server != null && !_server.HasExited;
         public static LlamaCppModel Definition(string file) => ClassicLlamaCatalog.TranslateModels.Concat(ClassicLlamaCatalog.ReviewModels).Concat(ClassicLlamaCatalog.OcrModels).FirstOrDefault(m=>m.FileName==file);
+        public static LlamaCppModel TranslationDefinition(string file)
+        {
+            if (ClassicLlamaCatalog.IsOcrOrProjector(file))
+            {
+                throw new ArgumentException(ClassicSpeechSettings.L("Для перевода выберите текстовую модель GGUF.", "Choose a text GGUF model for translation."));
+            }
+
+            return Definition(file) ?? ClassicLlamaCatalog.CustomTranslationModel(file);
+        }
         public static bool Installed(ClassicLlamaSettings s)
         {
             var projector = Definition(s.Model)?.MmprojFileName;
@@ -84,10 +94,16 @@ namespace Nikse.SubtitleEdit.Logic
             {
                 if (!File.Exists(Executable(s)) || !File.Exists(Path.Combine(Runtime(s),"verified.txt")))
                 {
-                    var suffix=s.Variant=="cuda13"?"cuda-13.4":s.Variant=="cuda"?"cuda-12.4":s.Variant;
-                    var hash=s.Variant=="cpu"?"98901e327c252875accaf2d1bf364e10e868843b0b63468baad1aa945cdc5da2":s.Variant=="vulkan"?"9732a5e48887ca54d0bfe4af4324dc85fd56cd8cda19b52df3542fa6ebe6874f":s.Variant=="cuda13"?"dc910a969190b5d42e189afd73117f6bbdd8dd8ed6586342c5e0b82cab62c673":"1ce755bc3a061889234048f88e33328e17971eaad73c4666cfeb26026b317fee";
+                    var suffix=s.Variant=="cuda13"?"cuda-13.5":s.Variant=="cuda"?"cuda-12.4":s.Variant;
+                    var hash = s.Variant switch
+                    {
+                        "cpu" => "60d3182c9ef369847771545e47a28904823e3309ca5c36044f1ab503c00acf9f",
+                        "vulkan" => "8f818781ad7e71cd4456761a57a8dde9b070dc4ec925d8aa76fc5ba84985452f",
+                        "cuda13" => "6021d84d70431d4be9ab5690adf2e79644d9a91ca5f5a4c01edc8565607cbc8b",
+                        _ => "cd37e242e9178fedc64b9f8adf44efa64ff1ff1d6956834aa794ef4afc8d99c8",
+                    };
                     await InstallArchive("llama-"+Release+"-bin-win-"+suffix+"-x64.zip",hash,s,cancel,progress).ConfigureAwait(false);
-                    if(s.Variant=="cuda" || s.Variant=="cuda13") await InstallArchive("cudart-llama-bin-win-"+suffix+"-x64.zip",s.Variant=="cuda13"?"738f8c251ac22b70c3ae6f83a10cf222725df0395246a2cf58f32bdb85fbe668":"8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",s,cancel,progress).ConfigureAwait(false);
+                    if(s.Variant=="cuda" || s.Variant=="cuda13") await InstallArchive("cudart-llama-bin-win-"+suffix+"-x64.zip",s.Variant=="cuda13"?"c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba":"8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",s,cancel,progress).ConfigureAwait(false);
                     File.WriteAllText(Path.Combine(Runtime(s),"verified.txt"),Release);
                 }
                 var definition=Definition(s.Model);
@@ -114,6 +130,7 @@ namespace Nikse.SubtitleEdit.Logic
             s.Validate();var d=Definition(s.Model);
             return "--model "+ClassicSpeechRunner.Quote(Path.Combine(Models(s),s.Model))+" --alias classic-local --host 127.0.0.1 --port "+port+" --ctx-size "+s.Context+" --parallel 1 --n-gpu-layers "+(s.Variant=="cpu"?0:s.GpuLayers)+
                 (d?.NoThinking==true?" --reasoning off":"")+(d?.NoJinja==true?" --no-jinja":"")+(d?.ChatTemplate!=null?" --chat-template "+ClassicSpeechRunner.Quote(d.ChatTemplate):"")+
+                (d?.ServerMinP is double minP ? " --min-p " + minP.ToString(CultureInfo.InvariantCulture) : "")+
                 (d?.MmprojFileName!=null?" --mmproj "+ClassicSpeechRunner.Quote(Path.Combine(Models(s),d.MmprojFileName)):"");
         }
         public static async Task<string> Start(ClassicLlamaSettings s,CancellationToken cancel,IProgress<SpeechProgress> progress=null)

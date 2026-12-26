@@ -4,6 +4,9 @@ using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
+using System.Xml.Linq;
+using System.Linq;
+using System.IO;
 using System.Globalization;
 
 namespace Nikse.SubtitleEdit.Core.SubtitleFormats
@@ -18,10 +21,35 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         // Carries the region of every paragraph, and the regions themselves in the header.
         public override bool HasPositionSupport => true;
 
-        public static string LineHeight = "125%";
-        public static string FontSize = "5.3rh";
-        public static string Language = string.Empty;
+        public static string LineHeight { get => Configuration.Settings.SubtitleSettings.RosettaLineHeight; set => Configuration.Settings.SubtitleSettings.RosettaLineHeight = value; }
+        public static string FontSize { get => Configuration.Settings.SubtitleSettings.RosettaFontSize; set => Configuration.Settings.SubtitleSettings.RosettaFontSize = value; }
+        public static string Language { get => Configuration.Settings.SubtitleSettings.RosettaLanguage; set => Configuration.Settings.SubtitleSettings.RosettaLanguage = value; }
 
+
+        internal static readonly XNamespace Tt = "http://www.w3.org/ns/ttml";
+        internal static readonly XNamespace Styling = "http://www.w3.org/ns/ttml#styling";
+
+        internal static XElement DefaultStyle(XElement root) =>
+            root.Descendants(Tt + "style").FirstOrDefault(e => (string)e.Attribute(XNamespace.Xml + "id") == "_r_default");
+
+        internal static XElement ReadHeader(string header, bool import = false)
+        {
+            if (string.IsNullOrEmpty(header) || (!import && !header.Contains("imsc-rosetta")))
+            {
+                return null;
+            }
+
+            try
+            {
+                using var reader = XmlReader.Create(new StringReader(header), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+                var root = XElement.Load(reader, LoadOptions.PreserveWhitespace);
+                return root.Name == Tt + "tt" ? root : null;
+            }
+            catch (XmlException)
+            {
+                return null;
+            }
+        }
 
         private static string GetXmlStructure()
         {
@@ -89,8 +117,10 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             var xml = new XmlDocument { XmlResolver = null };
             var xmlStructure = GetXmlStructure();
 
-            xmlStructure = xmlStructure.Replace("[LINE_HEIGHT]", LineHeight);
-            xmlStructure = xmlStructure.Replace("[FONT_SIZE]", FontSize);
+            var source = ReadHeader(subtitle.Header);
+            var style = source == null ? null : DefaultStyle(source);
+            var height = (string)style?.Attribute(Styling + "lineHeight") ?? LineHeight;
+            var size = (string)style?.Attribute(Styling + "fontSize") ?? FontSize;
 
             var currentFrameRate = Configuration.Settings.General.CurrentFrameRate;
             if (currentFrameRate < 0.1)
@@ -152,13 +182,12 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             xmlStructure = xmlStructure.Replace("[frameRate]", frameRate);
             xmlStructure = xmlStructure.Replace("[frameRateMultiplier]", frameRateMultiplier);
 
-            var language = Language;
+            var language = (string)source?.Attribute(XNamespace.Xml + "lang") ?? Language;
             if (string.IsNullOrEmpty(language))
             {
                 language = LanguageAutoDetect.AutoDetectGoogleLanguage(subtitle);
             }
 
-            xmlStructure = xmlStructure.Replace("[language]", language);
 
             // Determine which regions are needed
             var usedAlignments = new HashSet<string>();
@@ -175,6 +204,22 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             xml.LoadXml(xmlStructure);
             var namespaceManager = new XmlNamespaceManager(xml.NameTable);
             namespaceManager.AddNamespace("ttml", "http://www.w3.org/ns/ttml");
+            xml.DocumentElement.SetAttribute("lang", XNamespace.Xml.NamespaceName, language);
+            foreach (XmlElement element in xml.SelectNodes("//ttml:style", namespaceManager))
+            {
+                if (element.GetAttribute("lineHeight", Styling.NamespaceName) == "[LINE_HEIGHT]")
+                {
+                    if (string.IsNullOrEmpty(height))
+                        element.RemoveAttribute("lineHeight", Styling.NamespaceName);
+                    else
+                        element.SetAttribute("lineHeight", Styling.NamespaceName, height);
+                }
+                if (element.GetAttribute("fontSize", Styling.NamespaceName) == "[FONT_SIZE]")
+                {
+                    element.SetAttribute("fontSize", Styling.NamespaceName, size);
+                }
+            }
+
             var body = xml.DocumentElement.SelectSingleNode("ttml:body", namespaceManager);
 
             var divCounter = 1;
@@ -183,6 +228,46 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 var divNode = MakeDiv(xml, p, divCounter);
                 body.AppendChild(divNode);
                 divCounter++;
+            }
+
+            // Keep the source head (metadata and custom styles), but regenerate cue content
+            // and regions from the current edit, including newly selected alignments.
+            if (source?.Element(Tt + "head") != null)
+            {
+                var generated = XElement.Parse(xml.OuterXml, LoadOptions.PreserveWhitespace);
+                var head = source.Element(Tt + "head");
+                var generatedHead = generated.Element(Tt + "head");
+                var styling = head.Element(Tt + "styling");
+                if (styling == null)
+                {
+                    head.AddFirst(generatedHead.Element(Tt + "styling"));
+                }
+                else
+                {
+                    var ids = new HashSet<string>(styling.Elements().Select(e => (string)e.Attribute(XNamespace.Xml + "id")));
+                    foreach (var item in generatedHead.Element(Tt + "styling").Elements())
+                    {
+                        if (ids.Add((string)item.Attribute(XNamespace.Xml + "id")))
+                        {
+                            styling.Add(item);
+                        }
+                    }
+                }
+
+                // Paragraphs reference p_font1 directly, overriding the region line height.
+                var fontStyle = head.Descendants(Tt + "style").FirstOrDefault(e => (string)e.Attribute(XNamespace.Xml + "id") == "p_font1");
+                fontStyle?.SetAttributeValue(Styling + "lineHeight", string.IsNullOrEmpty(height) ? null : height);
+                var layout = generatedHead.Element(Tt + "layout");
+                head.Element(Tt + "layout")?.Remove();
+                head.Add(layout);
+                source.Element(Tt + "body")?.Remove();
+                source.Add(generated.Element(Tt + "body"));
+                foreach (var attribute in generated.Attributes().Where(a => !a.IsNamespaceDeclaration))
+                {
+                    source.SetAttributeValue(attribute.Name, attribute.Value);
+                }
+
+                xml.LoadXml(source.ToString(SaveOptions.DisableFormatting));
             }
 
             var xmlString = ToUtf8XmlString(xml)

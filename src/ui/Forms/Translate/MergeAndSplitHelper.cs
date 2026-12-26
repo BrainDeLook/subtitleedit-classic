@@ -27,9 +27,9 @@ namespace Nikse.SubtitleEdit.Forms.Translate
             }
             if(autoTranslator is ClassicNewTranslator advanced && advanced.IsAdvanced)
             {
-                var count=Math.Min(forceSingleLineMode?1:advanced.AdvancedBatchSize,sourceSubtitle.Paragraphs.Count-index);
-                var texts=sourceSubtitle.Paragraphs.Skip(index).Take(count).Select(p=>p.Text).ToList();
-                var translations=await advanced.TranslateBatchAsync(texts,source.Code,target.Code,cancellationToken).ConfigureAwait(false);
+                var count = TranslationBatchBoundary.ChooseCount(sourceSubtitle.Paragraphs, index, forceSingleLineMode ? 1 : advanced.AdvancedBatchSize);
+                var translations = await advanced.TranslateDocumentBatchAsync(sourceSubtitle, targetSubtitle,
+                    Enumerable.Range(index, count).ToArray(), source.Code, target.Code, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 for(var i=0;i<count;i++)targetSubtitle.Paragraphs[index+i].Text=translations[i];
                 return count;
@@ -39,12 +39,17 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                 return 0;
             }
 
+            if (autoTranslator is ChatGptTranslate chatGpt)
+            {
+                return await TranslateChatGptCues(sourceSubtitle, targetSubtitle, source, target, index, chatGpt, cancellationToken);
+            }
+
             var noSentenceEndingSource = IsNonMergeLanguage(source);
             var noSentenceEndingTarget = IsNonMergeLanguage(target);
 
             // Try to handle (remove and save info for later restore) italics, bold, alignment, and more where possible
             var tempSubtitle = new Subtitle(sourceSubtitle);
-            var formattingList = HandleFormatting(tempSubtitle, index, target.Code);
+            var formattingList = HandleFormatting(tempSubtitle, index, source.Code);
 
             if (Configuration.Settings.Tools.AutoTranslateMaxBytes <= 0)
             {
@@ -84,6 +89,30 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                 }
             }
 
+            if (mergeResult.ReachedSizeLimit)
+            {
+                var completedItems = new HashSet<int>();
+                var count = 0;
+                foreach (var item in mergeResult.MergeResultItems)
+                {
+                    count += item.EndIndex - item.StartIndex + 1;
+                    completedItems.Add(count);
+                }
+
+                var cut = TranslationBatchBoundary.FindPreferredCut(sourceSubtitle.Paragraphs, index, mergeCount, completedItems);
+                if (cut > 0)
+                {
+                    var shorter = MergeWindow(tempSubtitle, index, index + cut, maxChars, noSentenceEndingSource, noSentenceEndingTarget);
+                    if (!shorter.HasError && shorter.ParagraphCount == cut &&
+                        TranslationBatchBoundary.KeepsContext(Utilities.UrlEncodeLength(shorter.Text), Utilities.UrlEncodeLength(text)))
+                    {
+                        mergeResult = shorter;
+                        mergeCount = cut;
+                        text = shorter.Text;
+                    }
+                }
+            }
+
             var linesTranslate = 0;
             var mergedTranslation = await autoTranslator.Translate(text, source.Code, target.Code, cancellationToken);
 
@@ -97,7 +126,7 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                 foreach (var line in splitResult)
                 {
                     var reformattedText = formattingList[idx].ReAddFormatting(line);
-                    targetSubtitle.Paragraphs[index].Text = reformattedText;
+                    targetSubtitle.Paragraphs[index].Text = TranslationLineBreaks.PreserveDialogue(sourceSubtitle.Paragraphs[index].Text, reformattedText);
                     index++;
                     linesTranslate++;
                     idx++;
@@ -142,7 +171,8 @@ namespace Nikse.SubtitleEdit.Forms.Translate
 
                     var translatedText = sb.ToString().Trim();
 
-                    var arr = TextSplit.SplitMulti(translatedText, numberOfParagraphs, target.TwoLetterIsoLanguageName);
+                    var arr = TrySplitAtRetainedSemicolons(translatedText, mergeItem, target.TwoLetterIsoLanguageName) ??
+                        TextSplit.SplitMulti(translatedText, numberOfParagraphs, target.TwoLetterIsoLanguageName);
                     for (var i = 0; i < arr.Count && paragraphIdx < newSub.Paragraphs.Count; i++)
                     {
                         var res = arr[i];
@@ -164,7 +194,7 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                     foreach (var p in newSub.Paragraphs)
                     {
                         var reformattedText = formattingList[idx].ReAddFormatting(p.Text);
-                        targetSubtitle.Paragraphs[index].Text = reformattedText;
+                        targetSubtitle.Paragraphs[index].Text = TranslationLineBreaks.PreserveDialogue(sourceSubtitle.Paragraphs[index].Text, reformattedText);
                         index++;
                         linesTranslate++;
                         idx++;
@@ -184,7 +214,7 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                 foreach (var line in splitResult)
                 {
                     var reformattedText = formattingList[idx].ReAddFormatting(line.Replace('¤', '.'));
-                    targetSubtitle.Paragraphs[index].Text = reformattedText;
+                    targetSubtitle.Paragraphs[index].Text = TranslationLineBreaks.PreserveDialogue(sourceSubtitle.Paragraphs[index].Text, reformattedText);
                     index++;
                     linesTranslate++;
                     idx++;
@@ -202,7 +232,7 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                 foreach (var line in splitResult)
                 {
                     var reformattedText = formattingList[idx].ReAddFormatting(line);
-                    targetSubtitle.Paragraphs[index].Text = reformattedText;
+                    targetSubtitle.Paragraphs[index].Text = TranslationLineBreaks.PreserveDialogue(sourceSubtitle.Paragraphs[index].Text, reformattedText);
                     index++;
                     linesTranslate++;
                     idx++;
@@ -400,6 +430,11 @@ namespace Nikse.SubtitleEdit.Forms.Translate
 
         public static MergeResult MergeMultipleLines(Subtitle sourceSubtitle, int index, int maxTextSize, bool noSentenceEndingSource, bool noSentenceEndingTarget)
         {
+            return MergeWindow(sourceSubtitle, index, sourceSubtitle.Paragraphs.Count, maxTextSize, noSentenceEndingSource, noSentenceEndingTarget);
+        }
+
+        private static MergeResult MergeWindow(Subtitle sourceSubtitle, int index, int end, int maxTextSize, bool noSentenceEndingSource, bool noSentenceEndingTarget)
+        {
             var result = new MergeResult
             {
                 MergeResultItems = new List<MergeResultItem>(),
@@ -430,13 +465,14 @@ namespace Nikse.SubtitleEdit.Forms.Translate
             var textBuild = new StringBuilder(result.Text);
             var prev = sourceSubtitle.Paragraphs[index];
 
-            for (var i = index + 1; i < sourceSubtitle.Paragraphs.Count; i++)
+            for (var i = index + 1; i < end; i++)
             {
                 var p = sourceSubtitle.Paragraphs[i];
                 if (TranslationMusic.IsKeptUntranslated(p.Text)) break;
 
                 if (item != null && Utilities.UrlEncodeLength(result.Text + Environment.NewLine + p.Text) > maxTextSize)
                 {
+                    result.ReachedSizeLimit = true;
                     break;
                 }
 
@@ -523,7 +559,7 @@ namespace Nikse.SubtitleEdit.Forms.Translate
 
                     result.Text += Environment.NewLine + p.Text;
 
-                    item = new MergeResultItem { StartIndex = i, TextIndexStart = result.Text.Length, Text = p.Text, Paragraphs = new List<Paragraph>(), };
+                    item = new MergeResultItem { StartIndex = i, TextIndexStart = result.Text.Length, Text = p.Text, Paragraphs = new List<Paragraph> { p }, };
                 }
                 else if (item != null && (item.Continuous || item.StartIndex == item.EndIndex) && p.StartTime.TotalMilliseconds - prev.EndTime.TotalMilliseconds < 1000)
                 {
@@ -725,7 +761,11 @@ namespace Nikse.SubtitleEdit.Forms.Translate
         private static List<string> SplitContinuous(string text, MergeResultItem item, string language)
         {
             var count = item.EndIndex - item.StartIndex + 1;
+            return TrySplitAtRetainedSemicolons(text, item, language) ?? SplitContinuousByLength(text, item, count, language);
+        }
 
+        private static List<string> SplitContinuousByLength(string text, MergeResultItem item, int count, string language)
+        {
             if (count == 2)
             {
                 var arr = Utilities.AutoBreakLine(text, Configuration.Settings.General.SubtitleLineMaximumLength * 2, 0, language).SplitToLines();
@@ -807,6 +847,66 @@ namespace Nikse.SubtitleEdit.Forms.Translate
             }
 
             return TextSplit.SplitMulti(text, count, language);
+        }
+
+        private static readonly char[] Semicolons = { ';', '；', '؛' };
+
+        private static List<string> TrySplitAtRetainedSemicolons(string text, MergeResultItem item, string language)
+        {
+            var cues = item.Paragraphs;
+            if (cues.Count < 2 || cues.Count != item.EndIndex - item.StartIndex + 1) return null;
+
+            var anchors = new List<(int Cue, int Ordinal, int Position)>();
+            var sourceSemicolons = 0;
+            var sourceLength = 0;
+            for (var i = 0; i < cues.Count; i++)
+            {
+                var current = cues[i].Text.Trim();
+                sourceSemicolons += current.Count(c => Array.IndexOf(Semicolons, c) >= 0);
+                sourceLength += current.Length + (i == 0 ? 0 : 1);
+                if (i < cues.Count - 1 && current.Length > 0 && Array.IndexOf(Semicolons, current[current.Length - 1]) >= 0)
+                    anchors.Add((i, sourceSemicolons - 1, sourceLength));
+            }
+            if (anchors.Count == 0) return null;
+
+            var positions = new List<int>();
+            for (var at = text.IndexOfAny(Semicolons); at >= 0; at = text.IndexOfAny(Semicolons, at + 1))
+                positions.Add(at + 1);
+
+            if (positions.Count != sourceSemicolons) return null;
+
+            var result = new List<string>();
+            var segmentStart = 0;
+            var cueStart = 0;
+            foreach (var anchor in anchors)
+            {
+                var end = positions[anchor.Ordinal];
+                if (Math.Abs((double)anchor.Position / sourceLength - (double)end / text.Length) > 0.15 ||
+                    string.IsNullOrWhiteSpace(text.Substring(end))) return null;
+
+                AddSegment(end, anchor.Cue + 1);
+            }
+
+            AddSegment(text.Length, cues.Count);
+            return result.Count == cues.Count && result.All(line => !string.IsNullOrWhiteSpace(line)) ? result : null;
+
+            void AddSegment(int end, int cueEnd)
+            {
+                var segment = text.Substring(segmentStart, end - segmentStart).Trim();
+                var count = cueEnd - cueStart;
+                if (count == 1)
+                {
+                    result.Add(segment);
+                }
+                else
+                {
+                    var rows = cues.GetRange(cueStart, count);
+                    var child = new MergeResultItem { StartIndex = 0, EndIndex = count - 1, Paragraphs = rows, Text = segment };
+                    result.AddRange(SplitContinuousByLength(segment, child, count, language));
+                }
+                segmentStart = end;
+                cueStart = cueEnd;
+            }
         }
 
         private static string[] GetTwoPartsByPct(string text, double pctCharLength1, double pctCharLength2)

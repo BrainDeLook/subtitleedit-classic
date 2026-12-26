@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.VideoPlayers;
 using System;
@@ -23,6 +23,8 @@ namespace Nikse.SubtitleEdit.Forms.Tts
         private bool _playing;
         private LibMpvDynamic _libMpv;
         private Timer _mpvDoneTimer;
+        private bool _reviewClipLoaded;
+        private int _reviewPlayGeneration;
         private TextToSpeech.TextToSpeechEngine _engine;
         System.Media.SoundPlayer _soundPlayer;
 
@@ -30,6 +32,10 @@ namespace Nikse.SubtitleEdit.Forms.Tts
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            listViewAudioClips.MouseDoubleClick += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Left && listViewAudioClips.GetItemAt(e.X, e.Y) != null) Play();
+            };
             UiUtil.FixFonts(this);
             Text = LanguageSettings.Current.TextToSpeech.ReviewAudioClips;
             labelInfo.Text = LanguageSettings.Current.TextToSpeech.ReviewInfo;
@@ -82,6 +88,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             labelParagraphInfo.Text = string.Empty;
             InitializeSessionReview();
             InitializeSpeechWaveform();
+            ActiveControl = listViewAudioClips;
         }
 
         private void buttonOK_Click(object sender, EventArgs e)
@@ -100,6 +107,8 @@ namespace Nikse.SubtitleEdit.Forms.Tts
 
         private void Stop()
         {
+            _reviewClipLoaded = false;
+            _reviewPlayGeneration++;
             try
             {
                 _mpvDoneTimer?.Stop();
@@ -143,34 +152,40 @@ namespace Nikse.SubtitleEdit.Forms.Tts
 
             if (_libMpv != null)
             {
+                _reviewClipLoaded = false;
+                var generation = ++_reviewPlayGeneration;
+                _mpvDoneTimer?.Stop();
                 _libMpv.Initialize(
                     null,
                     waveFileName,
                     (sender, args) =>
                     {
+                        if (generation != _reviewPlayGeneration) return;
                         _libMpv.PlayRate = 1;
                         _libMpv.CurrentPosition = seekSeconds;
                         _libMpv.Play();
+                        _reviewClipLoaded = true;
+                        if (checkBoxContinuePlay.Checked && !noAutoContinue) _mpvDoneTimer.Start();
                     },
                     null);
-                if (checkBoxContinuePlay.Checked && !noAutoContinue)
-                {
-                    _mpvDoneTimer.Start();
-                }
-                else
+                if (!checkBoxContinuePlay.Checked || noAutoContinue)
                 {
                     TaskDelayHelper.RunDelayed(TimeSpan.FromMilliseconds(1000), () =>
                     {
+                        if (generation != _reviewPlayGeneration) return;
                         var i = 0;
-                        while (i < 100 && !_libMpv.IsPaused)
+                        while (i < 100 && generation == _reviewPlayGeneration && !_libMpv.IsPaused)
                         {
                             i++;
                             Thread.Sleep(100);
                             Application.DoEvents();
                         }
 
-                        _playing = false;
-                        buttonPlay.Enabled = true;
+                        if (generation == _reviewPlayGeneration)
+                        {
+                            _playing = false;
+                            buttonPlay.Enabled = true;
+                        }
                     });
                 }
             }
@@ -243,6 +258,14 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             buttonPlay.Enabled = true;
         }
 
+        private static bool ReviewClipHasFinished(bool loaded, bool paused, double position, double duration)
+        {
+            // mpv initially reports pause/zero duration while loading. Only a loaded clip
+            // paused at its actual end may advance, including clips shorter than a second.
+            return loaded && paused && duration > 0 && !double.IsInfinity(duration) &&
+                   !double.IsInfinity(position) && position >= duration - Math.Min(0.02, duration * 0.05);
+        }
+
         private void VoicePreviewList_Shown(object sender, EventArgs e)
         {
             if (LibMpvDynamic.IsInstalled)
@@ -260,7 +283,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                     }
 
                     var idx = listViewAudioClips.SelectedItems[0].Index;
-                    if (_libMpv.IsPaused && _libMpv.CurrentPosition > _libMpv.Duration - 1)
+                    if (ReviewClipHasFinished(_reviewClipLoaded, _libMpv.IsPaused, _libMpv.CurrentPosition, _libMpv.Duration))
                     {
                         _mpvDoneTimer.Stop();
                         PlayNext(idx);

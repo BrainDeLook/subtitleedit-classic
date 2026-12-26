@@ -33,6 +33,8 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void buttonOK_Click(object sender, System.EventArgs e)
         {
+            Suffix = textBoxSuffix.Text.Trim();
+            ReplaceList = textBoxReplaceList.Text;
             DialogResult = DialogResult.OK;
         }
 

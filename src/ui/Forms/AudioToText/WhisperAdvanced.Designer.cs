@@ -237,9 +237,9 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             // buttonStandardAsia
             // 
             this.buttonStandardAsia.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.buttonStandardAsia.Location = new System.Drawing.Point(160, 390);
+            this.buttonStandardAsia.Location = new System.Drawing.Point(146, 390);
             this.buttonStandardAsia.Name = "buttonStandardAsia";
-            this.buttonStandardAsia.Size = new System.Drawing.Size(148, 24);
+            this.buttonStandardAsia.Size = new System.Drawing.Size(134, 24);
             this.buttonStandardAsia.TabIndex = 12;
             this.buttonStandardAsia.Text = "Standard Asia";
             this.buttonStandardAsia.UseVisualStyleBackColor = true;
@@ -248,7 +248,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             // buttonHighlightCurrentWord
             // 
             this.buttonHighlightCurrentWord.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.buttonHighlightCurrentWord.Location = new System.Drawing.Point(622, 390);
+            this.buttonHighlightCurrentWord.Location = new System.Drawing.Point(566, 390);
             this.buttonHighlightCurrentWord.Name = "buttonHighlightCurrentWord";
             this.buttonHighlightCurrentWord.Size = new System.Drawing.Size(180, 24);
             this.buttonHighlightCurrentWord.TabIndex = 18;
@@ -261,7 +261,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             this.buttonStandard.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
             this.buttonStandard.Location = new System.Drawing.Point(6, 390);
             this.buttonStandard.Name = "buttonStandard";
-            this.buttonStandard.Size = new System.Drawing.Size(148, 24);
+            this.buttonStandard.Size = new System.Drawing.Size(134, 24);
             this.buttonStandard.TabIndex = 10;
             this.buttonStandard.Text = "Standard";
             this.buttonStandard.UseVisualStyleBackColor = true;
@@ -270,9 +270,9 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             // buttonSentence
             // 
             this.buttonSentence.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.buttonSentence.Location = new System.Drawing.Point(314, 390);
+            this.buttonSentence.Location = new System.Drawing.Point(286, 390);
             this.buttonSentence.Name = "buttonSentence";
-            this.buttonSentence.Size = new System.Drawing.Size(148, 24);
+            this.buttonSentence.Size = new System.Drawing.Size(134, 24);
             this.buttonSentence.TabIndex = 14;
             this.buttonSentence.Text = "Sentence";
             this.buttonSentence.UseVisualStyleBackColor = true;
@@ -281,9 +281,9 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             // buttonSingleWords
             // 
             this.buttonSingleWords.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.buttonSingleWords.Location = new System.Drawing.Point(468, 390);
+            this.buttonSingleWords.Location = new System.Drawing.Point(426, 390);
             this.buttonSingleWords.Name = "buttonSingleWords";
-            this.buttonSingleWords.Size = new System.Drawing.Size(148, 24);
+            this.buttonSingleWords.Size = new System.Drawing.Size(134, 24);
             this.buttonSingleWords.TabIndex = 16;
             this.buttonSingleWords.Text = "Single word";
             this.buttonSingleWords.UseVisualStyleBackColor = true;

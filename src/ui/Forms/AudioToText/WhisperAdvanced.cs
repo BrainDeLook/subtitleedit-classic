@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using Nikse.SubtitleEdit.Core.AudioToText;
 using System.IO;
+using System.Text.RegularExpressions;
 
 namespace Nikse.SubtitleEdit.Forms.AudioToText
 {
@@ -15,6 +16,17 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             UiUtil.PreInitialize(this);
             InitializeComponent();
             UiUtil.FixFonts(this);
+
+            var vad = new Button
+            {
+                Name = "buttonCTranslateVad",
+                Text = "VAD",
+                Anchor = buttonStandard.Anchor,
+                Bounds = new Rectangle(buttonHighlightCurrentWord.Right + 6, buttonStandard.Top, 56, buttonStandard.Height),
+                UseVisualStyleBackColor = true,
+            };
+            vad.Click += buttonCTranslateVad_Click;
+            tabPageFasterWhisper.Controls.Add(vad);
 
             comboBoxWhisperExtra.Items.Clear();
             if (!string.IsNullOrEmpty(Configuration.Settings.Tools.WhisperExtraSettingsHistory))
@@ -143,7 +155,26 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
 
         private void buttonHighlightWord_Click(object sender, EventArgs e)
         {
-            comboBoxWhisperExtra.Text = $"--highlight_words true --max_line_width {Configuration.Settings.General.SubtitleLineMaximumLength} --max_line_count {Configuration.Settings.General.MaxNumberOfLines}";
+            var text = comboBoxWhisperExtra.Text;
+            var enabled = Regex.IsMatch(text, @"(?<!\S)--highlight_words\s+(?i:true|1)(?!\S)");
+            text = Regex.Replace(text, @"(?<!\S)--(?:highlight_words|word_timestamps)\s+\S+\s*", "").Trim();
+            if (!enabled)
+            {
+                text = Regex.Replace(text, VadFilter, "").Trim();
+                text = (text + " --vad_filter True --highlight_words True --word_timestamps True").TrimStart();
+            }
+
+            comboBoxWhisperExtra.Text = text;
+        }
+
+        private const string VadFilter = @"(?<!\S)--vad_filter\s+\S+\s*";
+
+        private void buttonCTranslateVad_Click(object sender, EventArgs e)
+        {
+            var text = comboBoxWhisperExtra.Text;
+            var enabled = Regex.IsMatch(text, @"(?<!\S)--vad_filter\s+(?i:true|1)(?!\S)");
+            var other = Regex.Replace(text, VadFilter, "").Trim();
+            comboBoxWhisperExtra.Text = enabled ? other : (other + " --vad_filter True").TrimStart();
         }
 
         private void buttonStandardAsia_Click(object sender, EventArgs e)
@@ -178,11 +209,19 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
 
         private void buttonXxlHighlightWord_Click(object sender, EventArgs e)
         {
-            comboBoxWhisperExtra.Text = $"--highlight_words true --max_line_width {Configuration.Settings.General.SubtitleLineMaximumLength} --max_line_count {Configuration.Settings.General.MaxNumberOfLines}";
+            comboBoxWhisperExtra.Text = "--highlight_words true --max_line_width 43 --max_line_count 2";
         }
 
         private void buttonCppVad_Click(object sender, EventArgs e)
         {
+            var text = comboBoxWhisperExtra.Text;
+            var other = Regex.Replace(text, @"(?<!\S)(?:(?:--vad-model|-vm)\s+(?:""[^""]+""|\S+)|--vad)(?!\S)\s*", "").Trim();
+            if (Regex.IsMatch(text, @"(?<!\S)--vad(?!\S)"))
+            {
+                comboBoxWhisperExtra.Text = other;
+                return;
+            }
+
             var folder = new WhisperCppModel().ModelFolder;
 
             if (string.IsNullOrEmpty(Configuration.Settings.Tools.WhisperCppModelLocation))
@@ -193,7 +232,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             var modelName = Path.Combine(folder, "ggml-silero-v5.1.2.bin");
             if (File.Exists(modelName))
             {
-                comboBoxWhisperExtra.Text = $"--vad --vad-model \"{modelName}\"";
+                comboBoxWhisperExtra.Text = $"{other} --vad --vad-model \"{modelName}\"".TrimStart();
             }
             else
             {

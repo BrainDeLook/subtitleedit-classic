@@ -209,6 +209,11 @@ namespace Nikse.SubtitleEdit.Core.NetflixQualityCheck
             public string Comment { get; set; }
             public Paragraph OriginalParagraph { get; set; }
             public Paragraph FixedParagraph { get; set; }
+            internal INetflixQualityChecker Checker { get; set; }
+            public bool CanBeFixed => OriginalParagraph != null && FixedParagraph != null &&
+                (OriginalParagraph.Text != FixedParagraph.Text ||
+                 OriginalParagraph.StartTime.TotalMilliseconds != FixedParagraph.StartTime.TotalMilliseconds ||
+                 OriginalParagraph.EndTime.TotalMilliseconds != FixedParagraph.EndTime.TotalMilliseconds);
 
             public Record()
             {
@@ -259,7 +264,7 @@ namespace Nikse.SubtitleEdit.Core.NetflixQualityCheck
                 LineNumber = originalParagraph?.Number.ToString(CultureInfo.InvariantCulture),
                 Comment = comment,
                 OriginalParagraph = originalParagraph,
-                TimeCode = originalParagraph.StartTime.ToDisplayString()
+                TimeCode = originalParagraph?.StartTime.ToDisplayString()
             });
         }
         public void AddRecord(Paragraph originalParagraph, Paragraph fixedParagraph, string comment, string context = "")
@@ -337,13 +342,80 @@ namespace Nikse.SubtitleEdit.Core.NetflixQualityCheck
             Records = new List<Record>();
             foreach (var checker in checks)
             {
+                var first = Records.Count;
                 checker.Check(subtitle, this);
+                for (var i = first; i < Records.Count; i++)
+                {
+                    Records[i].Checker = checker;
+                }
             }
 
             Records = Records
                 .Where(p => p != null)
                 .OrderBy(p => p.OriginalParagraph?.Number ?? 0)
                 .ToList();
+        }
+
+        public Subtitle ApplyFixes(Subtitle subtitle, IEnumerable<Record> selected)
+        {
+            var result = new Subtitle(subtitle, false);
+            var indices = new Dictionary<Paragraph, int>(subtitle.Paragraphs.Count);
+            for (var i = 0; i < subtitle.Paragraphs.Count; i++)
+            {
+                indices[subtitle.Paragraphs[i]] = i;
+            }
+
+            var selection = new HashSet<Record>(selected);
+            var fixes = Records.Where(record => selection.Contains(record) && record.CanBeFixed &&
+                indices.ContainsKey(record.OriginalParagraph)).ToList();
+            var currentChecks = new NetflixQualityController
+            {
+                Language = Language, FrameRate = FrameRate, VideoFileName = VideoFileName,
+                IsChildrenProgram = IsChildrenProgram, IsSDH = IsSDH
+            };
+            foreach (var record in fixes)
+            {
+                var original = record.OriginalParagraph;
+                var proposal = record.FixedParagraph;
+                if (original.Text == proposal.Text)
+                {
+                    continue;
+                }
+
+                var target = result.Paragraphs[indices[original]];
+                if (target.Text == original.Text || record.Checker == null)
+                {
+                    target.Text = proposal.Text;
+                    continue;
+                }
+
+                currentChecks.Records.Clear();
+                record.Checker.Check(result, currentChecks);
+                var updated = currentChecks.Records.FirstOrDefault(r => r.CanBeFixed &&
+                    ReferenceEquals(r.OriginalParagraph, target) && r.FixedParagraph.Text != target.Text);
+                if (updated != null)
+                {
+                    target.Text = updated.FixedParagraph.Text;
+                }
+            }
+
+            foreach (var record in fixes)
+            {
+                var original = record.OriginalParagraph;
+                var proposal = record.FixedParagraph;
+                var target = result.Paragraphs[indices[original]];
+                var start = proposal.StartTime.TotalMilliseconds != original.StartTime.TotalMilliseconds
+                    ? proposal.StartTime.TotalMilliseconds : target.StartTime.TotalMilliseconds;
+                var end = proposal.EndTime.TotalMilliseconds != original.EndTime.TotalMilliseconds
+                    ? proposal.EndTime.TotalMilliseconds : target.EndTime.TotalMilliseconds;
+                if (end > start)
+                {
+                    target.StartTime.TotalMilliseconds = start;
+                    target.EndTime.TotalMilliseconds = end;
+                }
+            }
+
+            return result;
         }
     }
 }

@@ -1,4 +1,5 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Http;
+using Nikse.SubtitleEdit.Core.Common;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -65,11 +66,12 @@ namespace Nikse.SubtitleEdit.Logic.Ocr
 
                 var prompt = $"Get the text (use '\\n' for new line) from this image in {language}. Return only the text - no comments or notes. For new line, use '\\n'.";
                 var input = "{ " + modelJson + "  \"messages\": [ { \"role\": \"user\", \"content\": \"" + prompt + "\", \"images\": [ \"" + Utilities.PngToBase64String(bitmap) + "\"] } ] }";
-                var content = new StringContent(input, Encoding.UTF8);
-                content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json");
-                var result = await _httpClient.PostAsync("http://localhost:11434/api/chat", content, cancellationToken).ConfigureAwait(false);
+                using var result = await ClassicHttpRetry.SendAsync(async token =>
+                {
+                    using var content = new StringContent(input, Encoding.UTF8, "application/json");
+                    return await _httpClient.PostAsync("http://localhost:11434/api/chat", content, token).ConfigureAwait(false);
+                }, cancellationToken).ConfigureAwait(false);
                 var bytes = await result.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-                content.Dispose();
                 var json = Encoding.UTF8.GetString(bytes).Trim();
                 if (!result.IsSuccessStatusCode)
                 {

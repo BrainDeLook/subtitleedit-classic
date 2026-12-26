@@ -31,15 +31,32 @@ namespace Nikse.SubtitleEdit.Controls
 
         public bool UseVideoOffset { get; set; }
 
+        public static double MaxInputTotalMilliseconds { get; set; } = TimeCode.MaxTimeTotalMilliseconds;
+
+        private sealed class TimeCodeMaskedTextBox : MaskedTextBox
+        {
+            public Func<string, bool> PasteTime;
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == 0x0302 && PasteTime != null) // WM_PASTE, including the native context menu.
+                {
+                    PasteTime(Clipboard.GetText());
+                    return;
+                }
+                base.WndProc(ref m);
+            }
+        }
+
         private static readonly char[] SplitChars = GetSplitChars();
 
         private bool _dirty;
+        private bool _hourEditing;
         private double _initialTotalMilliseconds;
 
         internal void ForceHHMMSSFF()
         {
             _forceHHMMSSFF = true;
-            _maskedTextBox.Mask = "00:00:00:00";
+            _maskedTextBox.Mask = GetMaskFrames(_initialTotalMilliseconds);
         }
 
         public void SetAutoWidth()
@@ -210,7 +227,7 @@ namespace Nikse.SubtitleEdit.Controls
                      ControlStyles.Selectable |
                      ControlStyles.AllPaintingInWmPaint, true);
 
-            _maskedTextBox = new MaskedTextBox();
+            _maskedTextBox = new TimeCodeMaskedTextBox { PasteTime = TryPasteTime };
             Height = 23;
             _maskedTextBox.FontChanged += (o, args) =>
             {
@@ -273,6 +290,9 @@ namespace Nikse.SubtitleEdit.Controls
             };
             _maskedTextBox.GotFocus += (sender, args) =>
             {
+                var milliseconds = GetTotalMilliseconds();
+                _hourEditing = true;
+                if (milliseconds.HasValue && !new TimeCode(milliseconds.Value).IsMaxTime) SetTotalMilliseconds(milliseconds.Value);
                 Invalidate();
             };
             _maskedTextBox.MouseDown += (sender, e) =>
@@ -318,6 +338,7 @@ namespace Nikse.SubtitleEdit.Controls
             _maskedTextBox.InsertKeyMode = InsertKeyMode.Overwrite;
             _maskedTextBox.LostFocus += (sender, args) =>
             {
+                _hourEditing = false;
                 AddValue(0);
             };
 
@@ -358,7 +379,7 @@ namespace Nikse.SubtitleEdit.Controls
             if (Mode == TimeMode.AbsoluteFrames)
             {
                 _maskedTextBox.Mask = "";
-                _maskedTextBox.Text = Core.SubtitleFormats.SubtitleFormat.MillisecondsToFrames(milliseconds).ToString(CultureInfo.InvariantCulture);
+                _maskedTextBox.Text = FrameNumberTime.FromMillisecondsLong(milliseconds).ToString(CultureInfo.InvariantCulture);
             }
             else if (Mode == TimeMode.HHMMSSMS)
             {
@@ -368,7 +389,7 @@ namespace Nikse.SubtitleEdit.Controls
                     _maskedTextBox.Mask = mask;
                 }
 
-                _maskedTextBox.Text = new TimeCode(milliseconds).ToString();
+                _maskedTextBox.Text = FormatClock(new TimeCode(milliseconds), false);
             }
             else
             {
@@ -378,7 +399,7 @@ namespace Nikse.SubtitleEdit.Controls
                 {
                     _maskedTextBox.Mask = mask;
                 }
-                _maskedTextBox.Text = tc.ToHHMMSSFF();
+                _maskedTextBox.Text = FormatClock(tc, true);
             }
 
             _dirty = false;
@@ -411,8 +432,8 @@ namespace Nikse.SubtitleEdit.Controls
 
                 if (Mode == TimeMode.AbsoluteFrames)
                 {
-                    if (!int.TryParse(_maskedTextBox.Text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var frames) || Math.Abs((long)frames) > Core.SubtitleFormats.SubtitleFormat.MillisecondsToFrames(TimeCode.MaxTimeTotalMilliseconds)) return new TimeCode(_initialTotalMilliseconds);
-                    return new TimeCode(Core.SubtitleFormats.SubtitleFormat.FramesToMilliseconds(frames) - (UseVideoOffset ? Configuration.Settings.General.CurrentVideoOffsetInMs : 0));
+                    if (!long.TryParse(_maskedTextBox.Text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var frames) || frames > FrameNumberTime.FromMillisecondsLong(MaxInputTotalMilliseconds) || frames < -FrameNumberTime.FromMillisecondsLong(MaxInputTotalMilliseconds)) return new TimeCode(_initialTotalMilliseconds);
+                    return new TimeCode(FrameNumberTime.ToMilliseconds(frames) - (UseVideoOffset ? Configuration.Settings.General.CurrentVideoOffsetInMs : 0));
                 }
                 var startTime = _maskedTextBox.Text;
                 var isNegative = startTime.StartsWith('-');
@@ -445,17 +466,10 @@ namespace Nikse.SubtitleEdit.Controls
                         int.TryParse(times[3].PadRight(3, '0'), out var milliseconds);
                         var tc = new TimeCode(hours, minutes, seconds, milliseconds);
 
-                        if (UseVideoOffset)
-                        {
-                            tc.TotalMilliseconds -= Configuration.Settings.General.CurrentVideoOffsetInMs;
-                        }
+                        if (isNegative) tc.TotalMilliseconds *= -1;
+                        if (UseVideoOffset) tc.TotalMilliseconds -= Configuration.Settings.General.CurrentVideoOffsetInMs;
 
-                        if (isNegative)
-                        {
-                            tc.TotalMilliseconds *= -1;
-                        }
-
-                        return tc;
+                        return Math.Abs(tc.TotalMilliseconds) <= MaxInputTotalMilliseconds ? tc : new TimeCode(_initialTotalMilliseconds);
                     }
                 }
                 else
@@ -475,25 +489,17 @@ namespace Nikse.SubtitleEdit.Controls
 
                         int.TryParse(times[2], out var seconds);
 
-                        if (int.TryParse(times[3], out var milliseconds))
-                        {
-                            milliseconds = Core.SubtitleFormats.SubtitleFormat.FramesToMillisecondsMax999(milliseconds);
-                        }
+                        if (!int.TryParse(times[3], out var frame) || minutes > 59 || seconds > 59 ||
+                            frame >= Core.SubtitleFormats.SubtitleFormat.GetTimeCodeFrameRate(Configuration.Settings.General.CurrentFrameRate)) return new TimeCode(_initialTotalMilliseconds);
+                        var milliseconds = Core.SubtitleFormats.SubtitleFormat.FramesToMillisecondsMax999(frame);
 
                         var tc = new TimeCode(hours, minutes, seconds, milliseconds);
-                        if (Configuration.Settings.General.StoreTimesOnVideoFrames && int.TryParse(times[3], out var rawFrame)) tc.TotalMilliseconds = FrameNumberTime.ParseClock(hours, minutes, seconds, rawFrame);
+                        if (Configuration.Settings.General.StoreTimesOnVideoFrames) tc.TotalMilliseconds = FrameNumberTime.ParseClock(hours, minutes, seconds, frame);
 
-                        if (UseVideoOffset)
-                        {
-                            tc.TotalMilliseconds -= Configuration.Settings.General.CurrentVideoOffsetInMs;
-                        }
+                        if (isNegative) tc.TotalMilliseconds *= -1;
+                        if (UseVideoOffset) tc.TotalMilliseconds -= Configuration.Settings.General.CurrentVideoOffsetInMs;
 
-                        if (isNegative)
-                        {
-                            tc.TotalMilliseconds *= -1;
-                        }
-
-                        return tc;
+                        return Math.Abs(tc.TotalMilliseconds) <= MaxInputTotalMilliseconds ? tc : new TimeCode(_initialTotalMilliseconds);
                     }
                 }
 
@@ -512,7 +518,7 @@ namespace Nikse.SubtitleEdit.Controls
                     _initialTotalMilliseconds = value.TotalMilliseconds;
                 }
 
-                if (value == null || value.TotalMilliseconds >= TimeCode.MaxTimeTotalMilliseconds - 0.1)
+                if (value == null || value.IsMaxTime)
                 {
                     _maskedTextBox.Text = string.Empty;
                     return;
@@ -527,26 +533,84 @@ namespace Nikse.SubtitleEdit.Controls
                 if (Mode == TimeMode.AbsoluteFrames)
                 {
                     _maskedTextBox.Mask = "";
-                    _maskedTextBox.Text = Core.SubtitleFormats.SubtitleFormat.MillisecondsToFrames(v.TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
+                    _maskedTextBox.Text = FrameNumberTime.FromMillisecondsLong(v.TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
                 }
                 else if (Mode == TimeMode.HHMMSSMS)
                 {
                     _maskedTextBox.Mask = GetMask(v.TotalMilliseconds);
-                    _maskedTextBox.Text = v.ToString();
+                    _maskedTextBox.Text = FormatClock(v, false);
                 }
                 else
                 {
                     _maskedTextBox.Mask = GetMaskFrames(v.TotalMilliseconds);
-                    _maskedTextBox.Text = v.ToHHMMSSFF();
+                    _maskedTextBox.Text = FormatClock(v, true);
                 }
 
                 Invalidate();
             }
         }
 
-        private static string GetMask(double val) => val >= 0 ? "00:00:00.000" : "-00:00:00.000";
+        private int HourDigits(double val) => Math.Max(2, ((int)(Math.Max(Math.Abs(val), _hourEditing ? MaxInputTotalMilliseconds : 0) / 3600000)).ToString(CultureInfo.InvariantCulture).Length);
 
-        private static string GetMaskFrames(double val) => val >= 0 ? "00:00:00:00" : "-00:00:00:00";
+        private string GetMask(double val) => (val < 0 ? "-" : "") + new string('0', HourDigits(val)) + ":00:00.000";
+
+        private string GetMaskFrames(double val) => (val < 0 ? "-" : "") + new string('0', HourDigits(val)) + ":00:00:00";
+
+        private string FormatClock(TimeCode value, bool frames)
+        {
+            var text = frames ? value.ToHHMMSSFF() : value.ToString();
+            var negative = text.StartsWith("-", StringComparison.Ordinal);
+            if (negative) text = text.Substring(1);
+            var colon = text.IndexOf(':');
+            return (negative ? "-" : "") + text.Substring(0, colon).PadLeft(HourDigits(value.TotalMilliseconds), '0') + text.Substring(colon);
+        }
+
+        /// <summary>Validate clipboard input once, before it reaches the masked editor.</summary>
+        public bool TryPasteTime(string clipboardText)
+        {
+            if (string.IsNullOrWhiteSpace(clipboardText)) return false;
+            var text = clipboardText.Trim();
+            var newline = text.IndexOfAny(new[] { '\r', '\n' });
+            if (newline >= 0) text = text.Substring(0, newline).Trim();
+            var negative = text.StartsWith("-", StringComparison.Ordinal);
+            var unsigned = negative ? text.Substring(1).TrimStart() : text;
+            double milliseconds;
+            if (long.TryParse(unsigned, NumberStyles.None, CultureInfo.InvariantCulture, out var raw))
+            {
+                if (Mode == TimeMode.AbsoluteFrames)
+                {
+                    if (raw > FrameNumberTime.FromMillisecondsLong(MaxInputTotalMilliseconds)) return false;
+                    milliseconds = FrameNumberTime.ToMilliseconds(raw);
+                }
+                else milliseconds = raw;
+            }
+            else
+            {
+                var parts = unsigned.Split(SplitChars, StringSplitOptions.None);
+                if (Mode != TimeMode.HHMMSSFF && parts.Length == 3) parts = new[] { "0", parts[0], parts[1], parts[2] };
+                if (parts.Length != 4 || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var hours) || hours > 9999 ||
+                    !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var minutes) || minutes > 59 ||
+                    !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) || seconds > 59 ||
+                    !int.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out var fraction)) return false;
+                if (Mode == TimeMode.HHMMSSFF)
+                {
+                    if (fraction >= Core.SubtitleFormats.SubtitleFormat.GetTimeCodeFrameRate(Configuration.Settings.General.CurrentFrameRate)) return false;
+                    milliseconds = Configuration.Settings.General.StoreTimesOnVideoFrames ? FrameNumberTime.ParseClock(hours, minutes, seconds, fraction) :
+                        new TimeCode(hours, minutes, seconds, Core.SubtitleFormats.SubtitleFormat.FramesToMillisecondsMax999(fraction)).TotalMilliseconds;
+                }
+                else
+                {
+                    if (parts[3].Length > 3) return false;
+                    milliseconds = new TimeCode(hours, minutes, seconds, fraction * (parts[3].Length == 1 ? 100 : parts[3].Length == 2 ? 10 : 1)).TotalMilliseconds;
+                }
+            }
+            if (negative) milliseconds = -milliseconds;
+            if (UseVideoOffset) milliseconds -= Configuration.Settings.General.CurrentVideoOffsetInMs;
+            if (Math.Abs(milliseconds) > MaxInputTotalMilliseconds) return false;
+            SetTotalMilliseconds(milliseconds);
+            TimeCodeChanged?.Invoke(this, EventArgs.Empty);
+            return true;
+        }
 
         /// <summary>
         /// Allow only digits, Enter and Backspace key.
@@ -558,7 +622,7 @@ namespace Nikse.SubtitleEdit.Controls
                 AddValue(0);
                 e.Handled = false;
             }
-            else if (char.IsDigit(e.KeyChar) || e.KeyChar == (char)Keys.Back || Mode == TimeMode.AbsoluteFrames && e.KeyChar == '-')
+            else if (e.KeyChar >= '0' && e.KeyChar <= '9' || e.KeyChar == (char)Keys.Back || Mode == TimeMode.AbsoluteFrames && e.KeyChar == '-')
             {
                 e.Handled = false;
                 Invalidate();
@@ -579,14 +643,14 @@ namespace Nikse.SubtitleEdit.Controls
             var milliseconds = GetTotalMilliseconds();
             if (milliseconds.HasValue)
             {
-                if (milliseconds.Value >= TimeCode.MaxTimeTotalMilliseconds - 0.1)
+                if (new TimeCode(milliseconds.Value).IsMaxTime)
                 {
                     milliseconds = 0;
                 }
 
                 if (Mode == TimeMode.HHMMSSMS)
                 {
-                    SetTotalMilliseconds(milliseconds.Value + (double)value);
+                    SetTotalMilliseconds(Math.Max(-MaxInputTotalMilliseconds, Math.Min(MaxInputTotalMilliseconds, milliseconds.Value + (double)value)));
                 }
                 else
                 {
@@ -596,11 +660,11 @@ namespace Nikse.SubtitleEdit.Controls
                     }
                     else if (value > NumericUpDownValue)
                     {
-                        SetTotalMilliseconds(milliseconds.Value + Core.SubtitleFormats.SubtitleFormat.FramesToMilliseconds(1));
+                        SetTotalMilliseconds(Math.Min(MaxInputTotalMilliseconds, milliseconds.Value + Core.SubtitleFormats.SubtitleFormat.FramesToMilliseconds(1)));
                     }
                     else if (value < NumericUpDownValue)
                     {
-                        SetTotalMilliseconds(milliseconds.Value - Core.SubtitleFormats.SubtitleFormat.FramesToMilliseconds(1));
+                        SetTotalMilliseconds(Math.Max(-MaxInputTotalMilliseconds, milliseconds.Value - Core.SubtitleFormats.SubtitleFormat.FramesToMilliseconds(1)));
                     }
                 }
 

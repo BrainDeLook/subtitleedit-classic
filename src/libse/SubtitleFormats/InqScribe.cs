@@ -10,15 +10,34 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 {
     public class InqScribe : SubtitleFormat
     {
+        private static readonly Regex RegexEmbeddedTimeCodes = new Regex(@"\[\d\d:\d\d:\d\d\.\d\d\]", RegexOptions.Compiled);
+
         public override string Extension => ".inqscr";
 
         public override string Name => "InqScribe 1.1";
 
         public override string ToText(Subtitle subtitle, string title)
         {
+            // The template declares "timecode.fps=30" and readers (including LoadSubtitle
+            // below) decode the HH:MM:SS.FF frames at that declared rate - so the frames
+            // must also be written at 30 fps, not at whatever video happens to be open.
+            var savedFrameRate = Configuration.Settings.General.CurrentFrameRate;
+            Configuration.Settings.General.CurrentFrameRate = 30;
+            try
+            {
+                return ToTextAtDeclaredFrameRate(subtitle);
+            }
+            finally
+            {
+                Configuration.Settings.General.CurrentFrameRate = savedFrameRate;
+            }
+        }
+
+        private static string ToTextAtDeclaredFrameRate(Subtitle subtitle)
+        {
             var template = @"app=InqScribe
-cache.mediaend=[START]
-cache.mediastart=[END]
+cache.mediastart=[START]
+cache.mediaend=[END]
 file.data=
 font.name=Arial
 font.size=12
@@ -63,6 +82,13 @@ version=1.1
                             sb.Append($"[{EncodeTimeCode(paragraph.EndTime)}]\\r\\r");
                         }
                     }
+                    else
+                    {
+                        // The last paragraph has no following start time to imply its end,
+                        // so it needs an explicit end stamp - without one, readers (including
+                        // LoadSubtitle below) can only guess a duration.
+                        sb.Append($"[{EncodeTimeCode(paragraph.EndTime)}]\\r");
+                    }
                 }
 
                 template = template.Replace("[TEXT]", sb.ToString());
@@ -78,6 +104,7 @@ version=1.1
 
         public override void LoadSubtitle(Subtitle subtitle, List<string> lines, string fileName)
         {
+            ResetLoadFrameRate();
             var idFound = false;
             var textLine = string.Empty;
             for (var index = 0; index < lines.Count; index++)
@@ -105,16 +132,16 @@ version=1.1
                     if (double.TryParse(fpsString, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var fr) &&
                         fr > 20 && fr < 200)
                     {
-                        Configuration.Settings.General.CurrentFrameRate = fr;
+                        SetLoadFrameRate(fr);
                     }
                 }
             }
 
-            var matches = new Regex(@"\[\d\d:\d\d:\d\d\.\d\d\]").Matches(textLine);
+            var matches = RegexEmbeddedTimeCodes.Matches(textLine);
             for (var i = 0; i < matches.Count; i++)
             {
                 var match = matches[i];
-                var start = DecodeTimeCode(match.Value);
+                var start = DecodeTimeCode(match.Value, LoadFrameRate);
                 string text;
                 if (i >= matches.Count - 1)
                 {
@@ -155,9 +182,9 @@ version=1.1
             subtitle.Renumber();
         }
 
-        private static TimeCode DecodeTimeCode(string s)
+        private static TimeCode DecodeTimeCode(string s, double frameRate)
         {
-            return DecodeTimeCodeFrames(s.TrimStart('[').TrimEnd(']'), new[] { ':', '.' });
+            return DecodeTimeCodeFrames(s.TrimStart('[').TrimEnd(']'), new[] { ':', '.' }, frameRate);
         }
     }
 }

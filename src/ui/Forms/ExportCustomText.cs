@@ -24,6 +24,12 @@ namespace Nikse.SubtitleEdit.Forms
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            listViewTemplates.KeyDown += (s, e) =>
+            {
+                if (e.KeyData != Keys.Enter || listViewTemplates.SelectedIndices.Count != 1) return;
+                e.SuppressKeyPress = true;
+                Edit();
+            };
             UiUtil.FixFonts(this);
 
             _subtitle = subtitle;
@@ -401,6 +407,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void listViewTemplates_MouseDoubleClick(object sender, MouseEventArgs e)
         {
+            if (e.Button != MouseButtons.Left || listViewTemplates.GetItemAt(e.X, e.Y) == null) return;
             Edit();
         }
 

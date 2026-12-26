@@ -28,7 +28,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             for (int i = 0; i < subtitle.Paragraphs.Count; i++)
             {
                 Paragraph p = subtitle.Paragraphs[i];
-                string text = HtmlUtil.RemoveHtmlTags(p.Text);
+                string text = HtmlUtil.RemoveHtmlTags(p.Text).Replace(Environment.NewLine, Environment.NewLine + "\t\t"); // continuation lines start with two tabs (see the reader)
                 sb.AppendLine($"{count.ToString().PadLeft(5, ' ')}\t{MakeTimeCode(p.StartTime)}\t{text}\t");
                 sb.AppendLine("\t\t\t\t");
                 Paragraph next = subtitle.GetParagraphOrDefault(i + 1);
@@ -46,13 +46,12 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         public override void LoadSubtitle(Subtitle subtitle, List<string> lines, string fileName)
         {
             _errorCount = 0;
-            var sb = new StringBuilder();
-            foreach (string line in lines)
+            if (!StartsWithRtfHeader(lines))
             {
-                sb.AppendLine(line);
+                return;
             }
 
-            string rtf = sb.ToString().Trim();
+            string rtf = JoinLinesTrimmed(lines);
             if (!rtf.StartsWith("{\\rtf", StringComparison.Ordinal))
             {
                 return;

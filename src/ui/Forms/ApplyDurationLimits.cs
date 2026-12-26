@@ -1,5 +1,6 @@
 ﻿using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Logic;
+using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -13,7 +14,28 @@ namespace Nikse.SubtitleEdit.Forms
         private int _totalErrors;
         private Subtitle _subtitle;
         private Subtitle _working;
+        internal HashSet<int> SelectedRows { get; set; }
+        private bool InvalidRange => checkBoxMinDuration.Checked && checkBoxMaxDuration.Checked &&
+                                     numericUpDownDurationMin.Value >= numericUpDownDurationMax.Value;
+        private string RangeWarning => ClassicLocalization.Text("Минимум должен быть меньше максимума.", "Minimum must be less than maximum.");
         private bool _onlyListFixes = true;
+        private readonly bool _frames = Configuration.Settings.General.UseTimeFormatHHMMSSFF;
+        private readonly int _minMs, _maxMs;
+        private readonly HashSet<int> _excluded = new HashSet<int>();
+
+        private int DisplayUnits(int ms) => _frames ? Math.Max(1, SubtitleFormat.MillisecondsToFrames(ms)) : ms;
+        private int LimitMs(decimal value, int original) => !_frames ? (int)value :
+            value == DisplayUnits(original) ? original : SubtitleFormat.FramesToMilliseconds((double)value);
+
+        private void CaptureExclusions()
+        {
+            foreach (ListViewItem row in listViewFixes.Items)
+            {
+                var index = (int)row.Tag;
+                if (row.Checked) _excluded.Remove(index);
+                else _excluded.Add(index);
+            }
+        }
         private readonly Timer _refreshTimer = new Timer();
         private readonly Color _warningColor = Color.FromArgb(255, 253, 145);
         private Subtitle _unfixables = new Subtitle();
@@ -32,8 +54,21 @@ namespace Nikse.SubtitleEdit.Forms
             checkBoxMaxDuration.Checked = Configuration.Settings.Tools.ApplyMaximumDurationLimit;
             checkBoxCheckShotChanges.Checked = Configuration.Settings.Tools.ApplyMinimumDurationLimitCheckShotChanges;
             labelNote.Text = LanguageSettings.Current.AdjustDisplayDuration.Note;
-            numericUpDownDurationMin.Value = Configuration.Settings.General.SubtitleMinimumDisplayMilliseconds;
-            numericUpDownDurationMax.Value = Configuration.Settings.General.SubtitleMaximumDisplayMilliseconds;
+            var settings = Configuration.Settings.Tools;
+            _minMs = settings.DurationLimitMinimumMs > 0 ? settings.DurationLimitMinimumMs : Configuration.Settings.General.SubtitleMinimumDisplayMilliseconds;
+            _maxMs = settings.DurationLimitMaximumMs > 0 ? settings.DurationLimitMaximumMs : Configuration.Settings.General.SubtitleMaximumDisplayMilliseconds;
+            numericUpDownDurationMax.Minimum = 1;
+            numericUpDownDurationMin.Minimum = 1;
+            numericUpDownDurationMin.Maximum = numericUpDownDurationMax.Maximum;
+            if (_frames)
+            {
+                numericUpDownDurationMin.Increment = numericUpDownDurationMax.Increment = 1;
+                checkBoxMinDuration.Text = ClassicLocalization.Text("Минимум (кадры)", "Minimum (frames)");
+                checkBoxMaxDuration.Text = ClassicLocalization.Text("Максимум (кадры)", "Maximum (frames)");
+            }
+            numericUpDownDurationMin.Value = DisplayUnits(_minMs);
+            numericUpDownDurationMax.Value = DisplayUnits(_maxMs);
+            Disposed += (_, _) => _refreshTimer.Dispose();
             toolStripMenuItemInverseSelection.Text = LanguageSettings.Current.Main.Menu.Edit.InverseSelection;
             toolStripMenuItemSelectAll.Text = LanguageSettings.Current.Main.Menu.ContextMenu.SelectAll;
             buttonOK.Text = LanguageSettings.Current.General.Ok;
@@ -79,10 +114,13 @@ namespace Nikse.SubtitleEdit.Forms
         public void Initialize(Subtitle subtitle, List<double> shotChanges = null)
         {
             _subtitle = subtitle;
+            _excluded.Clear();
+            listViewFixes.Items.Clear();
 
             if (shotChanges != null)
             {
-                _shotChanges = shotChanges;
+                _shotChanges = new List<double>(shotChanges);
+                _shotChanges.Sort();
                 checkBoxCheckShotChanges.Enabled = true;
             }
             else
@@ -104,6 +142,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void GeneratePreviewReal()
         {
+            CaptureExclusions();
             _totalFixes = 0;
             _totalErrors = 0;
             _onlyListFixes = true;
@@ -111,6 +150,14 @@ namespace Nikse.SubtitleEdit.Forms
             _working = new Subtitle(_subtitle);
             listViewFixes.BeginUpdate();
             listViewFixes.Items.Clear();
+            if (InvalidRange)
+            {
+                listViewFixes.EndUpdate();
+                groupBoxFixesAvailable.Text = RangeWarning;
+                groupBoxUnfixable.Text = string.Empty;
+                subtitleListView1.Items.Clear();
+                return;
+            }
             if (checkBoxMinDuration.Checked)
             {
                 FixShortDisplayTimes();
@@ -125,11 +172,11 @@ namespace Nikse.SubtitleEdit.Forms
             groupBoxUnfixable.Text = string.Format(LanguageSettings.Current.ApplyDurationLimits.UnableToFix, _totalErrors);
         }
 
-        private void AddFixToListView(Paragraph p, string before, string after, Color backgroundColor)
+        private void AddFixToListView(int index, Paragraph p, string before, string after, Color backgroundColor)
         {
             if (_onlyListFixes)
             {
-                var item = new ListViewItem(string.Empty) { Checked = true, Tag = p, BackColor = backgroundColor };
+                var item = new ListViewItem(string.Empty) { Checked = !_excluded.Contains(index), Tag = index, BackColor = backgroundColor };
                 item.SubItems.Add(p.Number.ToString());
                 item.SubItems.Add(UiUtil.GetListViewTextFromString(before));
                 item.SubItems.Add(UiUtil.GetListViewTextFromString(after));
@@ -137,33 +184,16 @@ namespace Nikse.SubtitleEdit.Forms
             }
         }
 
-        public bool AllowFix(Paragraph p)
-        {
-            if (_onlyListFixes)
-            {
-                return true;
-            }
-
-            string ln = p.Number.ToString();
-            foreach (ListViewItem item in listViewFixes.Items)
-            {
-                if (item.SubItems[1].Text == ln)
-                {
-                    return item.Checked;
-                }
-            }
-            return false;
-        }
-
         private void FixShortDisplayTimes()
         {
             _unfixables = new Subtitle();
-            double minDisplayTime = (double)numericUpDownDurationMin.Value;
+            var minDisplayTime = LimitMs(numericUpDownDurationMin.Value, _minMs);
             for (int i = 0; i < _working.Paragraphs.Count; i++)
             {
+                if (SelectedRows != null && !SelectedRows.Contains(i)) continue;
                 var p = _working.Paragraphs[i];
                 var displayTime = p.DurationTotalMilliseconds;
-                if (displayTime < minDisplayTime)
+                if (_frames ? SubtitleFormat.MillisecondsToFrames(displayTime) < numericUpDownDurationMin.Value : displayTime < minDisplayTime)
                 {
                     var next = _working.GetParagraphOrDefault(i + 1);
                     var wantedEndMs = p.StartTime.TotalMilliseconds + minDisplayTime;
@@ -178,18 +208,27 @@ namespace Nikse.SubtitleEdit.Forms
                     // Then check for next shot change (if option is checked, and if any are supplied) -- keeping earliest time
                     if (checkBoxCheckShotChanges.Checked && _shotChanges.Count > 0)
                     {
-                        bestEndMs = Math.Min(bestEndMs, ShotChangeHelper.GetNextShotChangeMinusGapInMs(_shotChanges, p.EndTime) ?? double.MaxValue);
+                        // Cap at the first cut strictly after the current end. Beautify's out-cue gap is unrelated.
+                        int low = 0, high = _shotChanges.Count;
+                        while (low < high)
+                        {
+                            var mid = low + (high - low) / 2;
+                            if (_shotChanges[mid] * 1000 <= p.EndTime.TotalMilliseconds) low = mid + 1;
+                            else high = mid;
+                        }
+                        if (low < _shotChanges.Count)
+                            bestEndMs = Math.Min(bestEndMs, _shotChanges[low] * 1000);
                     }
                     
                     if (wantedEndMs <= bestEndMs)
                     {
-                        AddFix(p, wantedEndMs, DefaultBackColor);
+                        AddFix(i, p, wantedEndMs, DefaultBackColor);
                     }
                     else
                     {
                         if (bestEndMs > p.EndTime.TotalMilliseconds)
                         {
-                            AddFix(p, bestEndMs, _warningColor);
+                            AddFix(i, p, bestEndMs, _warningColor);
                             _unfixables.Paragraphs.Add(new Paragraph(p) { Extra = "Warning" });
                         }
                         else
@@ -208,9 +247,9 @@ namespace Nikse.SubtitleEdit.Forms
             }
         }
 
-        private void AddFix(Paragraph p, double endMs, Color backgroundColor)
+        private void AddFix(int index, Paragraph p, double endMs, Color backgroundColor)
         {
-            if (!AllowFix(p))
+            if (!_onlyListFixes && _excluded.Contains(index))
             {
                 return;
             }
@@ -219,19 +258,20 @@ namespace Nikse.SubtitleEdit.Forms
             p.EndTime.TotalMilliseconds = endMs;
             var after = p.StartTime.ToShortString() + " --> " + p.EndTime.ToShortString() + " - " + p.Duration.ToShortString();
             _totalFixes++;
-            AddFixToListView(p, before, after, backgroundColor);
+            AddFixToListView(index, p, before, after, backgroundColor);
         }
 
         public void FixLongDisplayTimes()
         {
-            var maxDisplayTime = (double)numericUpDownDurationMax.Value;
+            var maxDisplayTime = LimitMs(numericUpDownDurationMax.Value, _maxMs);
             for (int i = 0; i < _working.Paragraphs.Count; i++)
             {
+                if (SelectedRows != null && !SelectedRows.Contains(i)) continue;
                 var p = _working.Paragraphs[i];
                 var displayTime = p.DurationTotalMilliseconds;
-                if (displayTime > maxDisplayTime)
+                if (_frames ? SubtitleFormat.MillisecondsToFrames(displayTime) > numericUpDownDurationMax.Value : displayTime > maxDisplayTime)
                 {
-                    AddFix(p, p.StartTime.TotalMilliseconds + maxDisplayTime, DefaultBackColor);
+                    AddFix(i, p, p.StartTime.TotalMilliseconds + maxDisplayTime, DefaultBackColor);
                 }
             }
         }
@@ -256,10 +296,21 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void buttonOK_Click(object sender, EventArgs e)
         {
+            if (InvalidRange)
+            {
+                DialogResult = DialogResult.None;
+                groupBoxFixesAvailable.Text = RangeWarning;
+                numericUpDownDurationMin.Focus();
+                return;
+            }
             Configuration.Settings.Tools.ApplyMinimumDurationLimit = checkBoxMinDuration.Checked;
             Configuration.Settings.Tools.ApplyMaximumDurationLimit = checkBoxMaxDuration.Checked;
             Configuration.Settings.Tools.ApplyMinimumDurationLimitCheckShotChanges = checkBoxCheckShotChanges.Checked;
 
+            _refreshTimer.Stop();
+            CaptureExclusions();
+            Configuration.Settings.Tools.DurationLimitMinimumMs = LimitMs(numericUpDownDurationMin.Value, _minMs);
+            Configuration.Settings.Tools.DurationLimitMaximumMs = LimitMs(numericUpDownDurationMax.Value, _maxMs);
             _onlyListFixes = false;
             _working = new Subtitle(_subtitle);
             if (checkBoxMinDuration.Checked)

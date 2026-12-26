@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.AutoTranslate;
+using Nikse.SubtitleEdit.Core.AutoTranslate;
 using Nikse.SubtitleEdit.Core.Common;
 using System;
 using System.Collections.Generic;
@@ -49,6 +49,8 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public string GoogleTranslateLastSourceLanguage { get; set; }
         public string GoogleTranslateLastTargetLanguage { get; set; }
         public bool AutoTranslateKeepMusicLines { get; set; }
+        public int AutoTranslateRetryCount { get; set; } = 5;
+        public int AutoTranslateRetryDelaySeconds { get; set; } = 60;
         public string AutoTranslateLastName { get; set; }
         public string AutoTranslateLastUrl { get; set; }
         public string AutoTranslateNllbApiUrl { get; set; }
@@ -95,13 +97,16 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public string OpenRouterApiKey { get; set; }
         public string OpenRouterModel { get; set; }
         public string LmStudioApiUrl { get; set; }
+        public string LmStudioApiKey { get; set; } = "";
         public string LmStudioModel { get; set; }
         public string LmStudioPrompt { get; set; }
         public string OllamaApiUrl { get; set; }
+        public string OllamaApiKey { get; set; } = "";
         public string OllamaModels { get; set; }
         public string OllamaModel { get; set; }
         public string OllamaPrompt { get; set; }
         public string KoboldCppUrl { get; set; }
+        public string KoboldCppApiKey { get; set; } = "";
         public string KoboldCppPrompt { get; set; }
         public decimal KoboldCppTemperature { get; set; }
         public string AnthropicApiUrl { get; set; }
@@ -113,6 +118,8 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public int AutoTranslateDelaySeconds { get; set; }
         public int AutoTranslateMaxBytes { get; set; }
         public string AutoTranslateStrategy { get; set; }
+        public bool AutoTranslateShowDictionary { get; set; } = true;
+        public bool AutoTranslateUseDictionary { get; set; }
         public string GeminiProApiKey { get; set; }
         public string GeminiModel { get; set; }
         public string GeminiPrompt { get; set; }
@@ -131,6 +138,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public double TextToSpeechElevenLabsSimilarity { get; set; }
         public double TextToSpeechElevenLabsSpeed { get; set; }
         public bool TextToSpeechPreview { get; set; }
+        public bool TextToSpeechHighQualityStretch { get; set; }
         public bool TextToSpeechCustomAudio { get; set; }
         public bool TextToSpeechCustomAudioStereo { get; set; }
         public string TextToSpeechCustomAudioEncoding { get; set; }
@@ -184,6 +192,8 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public bool BatchConvertRemoveStyle { get; set; }
         public bool BatchConvertBridgeGaps { get; set; }
         public bool BatchConvertFixCasing { get; set; }
+        public string BatchConvertDeleteActorsOrStyles { get; set; } = string.Empty;
+        public string BatchConvertCasingActorsOrStyles { get; set; } = string.Empty;
         public bool BatchConvertRemoveTextForHI { get; set; }
         public bool BatchConvertConvertColorsToDialog { get; set; }
         public bool BatchConvertBeautifyTimeCodes { get; set; }
@@ -288,6 +298,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public string BinEditStartPosition { get; set; }
         public string BinEditStartSize { get; set; }
         public bool BinEditShowColumnGap { get; set; }
+        public bool BinEditMoveCaptionsKeepRelativePositions { get; set; }
         public bool FixCommonErrorsFixOverlapAllowEqualEndStart { get; set; }
         public bool FixCommonErrorsSkipStepOne { get; set; }
         public string ImportTextSplitting { get; set; }
@@ -308,6 +319,9 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public decimal ImportTextFixedDuration { get; set; }
         public string GenerateTimeCodePatterns { get; set; }
         public string MusicSymbolStyle { get; set; }
+        public int? BridgeLimitFrames { get; set; }
+        public int? BridgeMinimumFrames { get; set; }
+        public int BridgePercentForPrevious { get; set; } = 100;
         public int BridgeGapMilliseconds { get; set; }
         public int BridgeGapMillisecondsMinGap { get; set; }
         public string ExportCustomTemplates { get; set; }
@@ -329,13 +343,21 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public string ExportTextTimeCodeFormat { get; set; }
         public string ExportTextTimeCodeSeparator { get; set; }
         public bool VideoOffsetKeepTimeCodes { get; set; }
+        public bool VideoOffsetRelativeToCurrentVideoPosition { get; set; }
         public int MoveStartEndMs { get; set; }
+        public int AdjustDurationFixedMilliseconds { get; set; } = 3000;
+        public decimal? AdjustDurationMaximumCps { get; set; }
+        public decimal? AdjustDurationOptimalCps { get; set; }
         public decimal AdjustDurationSeconds { get; set; }
         public int AdjustDurationPercent { get; set; }
         public string AdjustDurationLast { get; set; }
         public bool AdjustDurationExtendOnly { get; set; }
         public bool AdjustDurationExtendEnforceDurationLimits { get; set; }
         public bool AdjustDurationExtendCheckShotChanges { get; set; }
+        public double ChangeFrameRateFrom { get; set; } = 23.976;
+        public double ChangeFrameRateTo { get; set; } = 25;
+        public decimal ChangeSpeedPercent { get; set; } = 100m;
+        public string ChangeSpeedScope { get; set; } = "Selected";
         public bool ChangeSpeedAllowOverlap { get; set; }
         public bool AutoBreakCommaBreakEarly { get; set; }
         public bool AutoBreakDashEarly { get; set; }
@@ -343,6 +365,8 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public bool AutoBreakUsePixelWidth { get; set; }
         public bool AutoBreakPreferBottomHeavy { get; set; }
         public double AutoBreakPreferBottomPercent { get; set; }
+        public int DurationLimitMinimumMs { get; set; }
+        public int DurationLimitMaximumMs { get; set; }
         public bool ApplyMinimumDurationLimit { get; set; }
         public bool ApplyMinimumDurationLimitCheckShotChanges { get; set; }
         public bool ApplyMaximumDurationLimit { get; set; }
@@ -354,6 +378,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public bool MergeTextWithSameTimeCodesReBreakLines { get; set; }
         public int MergeLinesWithSameTextMaxMs { get; set; }
         public bool MergeLinesWithSameTextIncrement { get; set; }
+        public bool MergeLinesWithSameTextRollUp { get; set; } = true;
         public bool ConvertColorsToDialogRemoveColorTags { get; set; }
         public bool ConvertColorsToDialogAddNewLines { get; set; }
         public bool ConvertColorsToDialogReBreakLines { get; set; }
@@ -433,10 +458,21 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public bool GenVideoUseOutputFolder { get; set; }
         public string GenVideoOutputFolder { get; set; }
         public string GenVideoOutputFileSuffix { get; set; }
+        public bool GenVideoShareOutputSuffix { get; set; }
 
         public bool VoskPostProcessing { get; set; }
         public string VoskModel { get; set; }
-        public string WhisperChoice { get; set; }
+        private string _whisperChoice;
+
+        public bool HasSavedWhisperChoice => _whisperChoice != null;
+
+        public string WhisperChoice
+        {
+            get => _whisperChoice ?? (Configuration.IsRunningOnWindows
+                ? AudioToText.WhisperChoice.PurfviewFasterWhisperXxl
+                : AudioToText.WhisperChoice.OpenAi);
+            set => _whisperChoice = string.IsNullOrWhiteSpace(value) ? null : value;
+        }
         public bool WhisperIgnoreVersion { get; set; }
 
         public bool WhisperDeleteTempFiles { get; set; }
@@ -458,6 +494,12 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public bool WhisperPostProcessingSplitLines { get; set; }
         public bool WhisperPostProcessingFixCasing { get; set; }
         public bool WhisperPostProcessingFixShortDuration { get; set; }
+        public bool WhisperPostProcessingMultipleReplace { get; set; }
+        public bool WhisperPostProcessingFixCommonErrors { get; set; }
+        public bool WhisperPostProcessingUseBuiltInFixes { get; set; }
+        public string WhisperPostProcessingFixProfile { get; set; }
+        public Dictionary<string, string> WhisperPostProcessingFixProfiles { get; set; } =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public bool WhisperTranslateToEnglish { get; set; }
         public int AudioToTextLineMaxChars { get; set; }
         public int AudioToTextLineMaxCharsJp { get; set; }
@@ -508,7 +550,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
             AutoTranslateMistralPrompt = "Translate from {0} to {1}, keep punctuation as input, do not censor the translation, give only the output without comments:";
             ChatGptUrl = "https://api.openai.com/v1/chat/completions";
             ChatGptPrompt = "Translate from {0} to {1}, keep punctuation as input, do not censor the translation, give only the output without comments:";
-            ChatGptModel = ChatGptTranslate.Models[0];
+            ChatGptModel = ChatGptTranslate.DefaultModel;
             GroqUrl = "https://api.groq.com/openai/v1/chat/completions";
             GroqPrompt = "Translate from {0} to {1}, keep punctuation as input, do not censor the translation, give only the output without comments:";
             GroqModel = GroqTranslate.Models[0];
@@ -728,7 +770,6 @@ namespace Nikse.SubtitleEdit.Core.Settings
             GenVideoOutputFileSuffix = "_new";
             GenTransparentVideoExtension = ".mov";
             VoskPostProcessing = true;
-            WhisperChoice = Configuration.IsRunningOnWindows ? AudioToText.WhisperChoice.PurfviewFasterWhisperXxl : AudioToText.WhisperChoice.OpenAi;
             WhisperDeleteTempFiles = true;
             WhisperPurfviewFasterWhisperDefaultCmd = "--standard --beep_off";
             WhisperExtraSettings = "";

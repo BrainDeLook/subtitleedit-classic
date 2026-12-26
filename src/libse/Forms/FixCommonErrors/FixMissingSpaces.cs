@@ -2,6 +2,9 @@
 using Nikse.SubtitleEdit.Core.Interfaces;
 using System;
 using System.Text.RegularExpressions;
+#if NET8_0_OR_GREATER
+using System.Buffers;
+#endif
 
 namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
 {
@@ -13,6 +16,14 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
             public static string FixMissingSpaces { get; set; } = "Fix missing spaces";
         }
 
+        // FixSpaceAfter asks "is this character in that little set?" for every occurrence of the
+        // fix character in the file. Both sets used to be probed with
+        // `"...".Contains(text[i].ToString())`, which allocates a one-character string per probe.
+        private const string SpaceAfterSkipChars = " \r\n\":;()[]<>.؟!\u060C";
+#if NET8_0_OR_GREATER
+        private static readonly SearchValues<char> SpaceAfterSkipSearch = SearchValues.Create(SpaceAfterSkipChars);
+#endif
+
         private static readonly Regex FixMissingSpacesReComma = new Regex(@"[^\s\d],[^\s]", RegexOptions.Compiled);
         private static readonly Regex FixMissingSpacesRePeriod = new Regex(@"\p{Ll}\p{Ll}[.][\p{Ll}\p{Lu}]", RegexOptions.Compiled);
         private static readonly Regex FixMissingSpacesReQuestionMark = new Regex(@"[^\s\d]\?[\p{Ll}\p{Lu}\-\d]", RegexOptions.Compiled);
@@ -20,6 +31,7 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
         private static readonly Regex FixMissingSpacesReColon = new Regex(@"[^\s\d]\:[\p{Ll}\p{Lu}]", RegexOptions.Compiled);
         private static readonly Regex FixMissingSpacesReColonWithAfter = new Regex(@"[^\s\d]\:[\p{Ll}\p{Lu}]+", RegexOptions.Compiled);
         private static readonly Regex Url = new Regex(@"\w\.(?:com|net|org)\b", RegexOptions.Compiled);
+        private static readonly Regex FixMissingSpacesReFontStart = new Regex("[!\\.,?]<font[ colrsizeabcdef#0123456789\"=]+>\\p{L}", RegexOptions.Compiled);
 
         public void Fix(Subtitle subtitle, IFixCallbacks callbacks)
         {
@@ -84,7 +96,13 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
                         p.Text = p.Text.Replace(match.Value, match.Value[0] + ", " + match.Value[match.Value.Length - 1]);
                         callbacks.AddFixToListView(p, fixAction, oldText, p.Text);
                     }
-                    match = match.NextMatch();
+
+                    // Re-match against the UPDATED text as the "?", "!" and ":" loops do.
+                    // NextMatch() walks the pre-replacement string, so after the first fix every
+                    // later match.Index was one short and "p.Text[match.Index + 2]" read the
+                    // comma itself - defeating the expectedChars exclusion for every comma after
+                    // the first ("Well,I know,<i>maybe</i>." gained a space before the tag).
+                    match = FixMissingSpacesReComma.Match(p.Text, match.Index + 1);
                 }
 
                 var allowFix = callbacks.AllowFix(p, fixAction);
@@ -174,7 +192,12 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
                             isMatchAbbreviation = true;
                         }
 
-                        if (match.Value.Equals("h.d", StringComparison.OrdinalIgnoreCase) && match.Index > 0 && p.Text.Substring(match.Index - 1, 4).Equals("ph.d", StringComparison.OrdinalIgnoreCase))
+                        // FixMissingSpacesRePeriod matches exactly four characters, so
+                        // match.Value can never equal the three-character "h.d" - the guard was
+                        // left over from an earlier three-character pattern and never fired, so
+                        // "his ph.d yesterday" was split into "ph. d". The leading letter is
+                        // inside the match now, so test it directly.
+                        if (match.Value.Equals("ph.d", StringComparison.OrdinalIgnoreCase))
                         {
                             isMatchAbbreviation = true;
                         }
@@ -187,7 +210,9 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
                             callbacks.AddFixToListView(p, fixAction, oldText, p.Text);
                         }
                     }
-                    match = match.NextMatch();
+
+                    // Same as the comma loop above: continue over the updated text.
+                    match = FixMissingSpacesRePeriod.Match(p.Text, match.Index + 1);
                 }
 
                 if (!p.Text.StartsWith("--", StringComparison.Ordinal))
@@ -223,7 +248,7 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
                                 end++;
                             }
                         }
-                        if (end < newText.Length - 2 && !(Environment.NewLine + @" <,.!?:;])♪♫¿").Contains(p.Text[end + 1]))
+                        if (end < newText.Length - 2 && !(Environment.NewLine + @" <,.!?:;])♪♫¿").Contains(newText[end + 1]))
                         {
                             if (indexOfFontTag < 0 || end > newText.IndexOf('>', indexOfFontTag)) // font tags can contain "
                             {
@@ -349,16 +374,15 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
                     }
                 }
 
-                if (p.Text.IndexOf('<') >= 0) // fix: You!<font color="#ffff00">Well, bye!</font>
+                if (p.Text.Contains('<')) // fix: You!<font color="#ffff00">Well, bye!</font>
                 {
-                    var regexFontStart = new Regex("[!\\.,?]<font[ colrsizeabcdef#0123456789\"=]+>\\p{L}");
-                    var matchFontStart = regexFontStart.Match(p.Text);
+                    var matchFontStart = FixMissingSpacesReFontStart.Match(p.Text);
                     var jumpOut = 0;
                     var oldText = p.Text;
                     while (matchFontStart.Success && jumpOut < 10)
                     {
                         p.Text = p.Text.Insert(matchFontStart.Index + 1, " ");
-                        matchFontStart = regexFontStart.Match(p.Text, matchFontStart.Index + 1);
+                        matchFontStart = FixMissingSpacesReFontStart.Match(p.Text, matchFontStart.Index + 1);
                         jumpOut++;
                     }
 
@@ -371,16 +395,7 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
 
                 if (callbacks.Language == "fr") // special rules for French
                 {
-                    var newText = p.Text;
-                    var j = 1;
-                    while (j < newText.Length)
-                    {
-                        if (@"!?:;".Contains(newText[j]) && char.IsLetter(newText[j - 1]))
-                        {
-                            newText = newText.Insert(j++, " ");
-                        }
-                        j++;
-                    }
+                    var newText = Utilities.AddSpaceBeforeFrenchPunctuation(p.Text);
                     if (newText != p.Text && callbacks.AllowFix(p, fixAction))
                     {
                         missingSpaces++;
@@ -412,7 +427,8 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
                     {
                         skip = true;
                     }
-                    if (!skip && "0123456789".Contains(text[idx + 1].ToString()))
+
+                    if (!skip && (text[idx + 1] >= '0' && text[idx + 1] <= '9'))
                     {
                         skip = true;
                     }
@@ -423,7 +439,7 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
                     }
                 }
 
-                if (!skip && !" \r\n\":;()[]<>.؟!\u060C".Contains(text[idx + 1].ToString()))
+                if (!skip && !IsSpaceAfterSkipChar(text[idx + 1]))
                 {
                     text = text.Insert(idx + 1, " ");
                 }
@@ -432,6 +448,15 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
             }
 
             return text;
+        }
+
+        private static bool IsSpaceAfterSkipChar(char c)
+        {
+#if NET8_0_OR_GREATER
+            return SpaceAfterSkipSearch.Contains(c);
+#else
+            return SpaceAfterSkipChars.IndexOf(c) >= 0;
+#endif
         }
 
         private static string FixMissingSpaceBeforeAfterMusicQuotes(string input, char musicSymbol)

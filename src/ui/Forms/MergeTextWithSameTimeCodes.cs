@@ -27,6 +27,9 @@ namespace Nikse.SubtitleEdit.Forms
 
         private Subtitle _subtitle;
         private bool _loading = true;
+        private readonly bool _frames = Configuration.Settings.General.UseTimeFormatHHMMSSFF;
+        private readonly int _storedGap = Configuration.Settings.Tools.MergeTextWithSameTimeCodesMaxGap;
+        private int MaxGapMs => MsOrFrames.ToMaxGapMilliseconds((int)numericUpDownMaxMillisecondsBetweenLines.Value, _frames);
         private readonly Timer _previewTimer = new Timer();
         private string _language;
         private Dictionary<int, bool> _isFixAllowedList = new Dictionary<int, bool>();
@@ -40,6 +43,7 @@ namespace Nikse.SubtitleEdit.Forms
 
             _previewTimer.Tick += previewTimer_Tick;
             _previewTimer.Interval = 250;
+            Disposed += (_, __) => _previewTimer.Dispose();
 
             UiUtil.FixLargeFonts(this, buttonOK);
         }
@@ -52,7 +56,7 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             Text = LanguageSettings.Current.MergeTextWithSameTimeCodes.Title;
-            labelMaxDifferenceMS.Text = LanguageSettings.Current.MergeTextWithSameTimeCodes.MaxDifferenceMilliseconds;
+            labelMaxDifferenceMS.Text = _frames ? ClassicLocalization.Text("Разница, кадров", "Difference in frames") : LanguageSettings.Current.MergeTextWithSameTimeCodes.MaxDifferenceMilliseconds;
             checkBoxMakeDialog.Text = LanguageSettings.Current.MergeTextWithSameTimeCodes.MakeDialog;
             checkBoxAutoBreakOn.Text = LanguageSettings.Current.MergeTextWithSameTimeCodes.ReBreakLines;
             checkBoxAutoBreakOn.Left = checkBoxMakeDialog.Left + checkBoxMakeDialog.Width + 30;
@@ -61,7 +65,7 @@ namespace Nikse.SubtitleEdit.Forms
             listViewFixes.Columns[1].Text = LanguageSettings.Current.General.LineNumber;
             listViewFixes.Columns[2].Text = LanguageSettings.Current.MergeTextWithSameTimeCodes.MergedText;
 
-            numericUpDownMaxMillisecondsBetweenLines.Value = Configuration.Settings.Tools.MergeTextWithSameTimeCodesMaxGap;
+            numericUpDownMaxMillisecondsBetweenLines.Value = MsOrFrames.FromMilliseconds(_storedGap, _frames);
             checkBoxMakeDialog.Checked = Configuration.Settings.Tools.MergeTextWithSameTimeCodesMakeDialog;
             checkBoxAutoBreakOn.Checked = Configuration.Settings.Tools.MergeTextWithSameTimeCodesReBreakLines;
 
@@ -122,7 +126,7 @@ namespace Nikse.SubtitleEdit.Forms
             NumberOfMerges = 0;
             SubtitleListview1.Items.Clear();
             SubtitleListview1.BeginUpdate();
-            MergedSubtitle = MergeLinesWithSameTimeCodes(_subtitle, mergedIndexes, out var count, true, checkBoxMakeDialog.Checked, checkBoxAutoBreakOn.Checked, (int)numericUpDownMaxMillisecondsBetweenLines.Value, _language);
+            MergedSubtitle = MergeLinesWithSameTimeCodes(_subtitle, mergedIndexes, out var count, true, checkBoxMakeDialog.Checked, checkBoxAutoBreakOn.Checked, MaxGapMs, _language);
             NumberOfMerges = count;
 
             SubtitleListview1.Fill(_subtitle);
@@ -178,7 +182,7 @@ namespace Nikse.SubtitleEdit.Forms
             Cursor = Cursors.WaitCursor;
             SubtitleListview1.Items.Clear();
             SubtitleListview1.BeginUpdate();
-            MergedSubtitle = MergeLinesWithSameTimeCodes(_subtitle, mergedIndexes, out var count, false, checkBoxMakeDialog.Checked, checkBoxAutoBreakOn.Checked, (int)numericUpDownMaxMillisecondsBetweenLines.Value, _language);
+            MergedSubtitle = MergeLinesWithSameTimeCodes(_subtitle, mergedIndexes, out var count, false, checkBoxMakeDialog.Checked, checkBoxAutoBreakOn.Checked, MaxGapMs, _language);
             NumberOfMerges = count;
             SubtitleListview1.Fill(_subtitle);
             SetBackgroundColors();
@@ -228,7 +232,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void buttonOK_Click(object sender, EventArgs e)
         {
-            Configuration.Settings.Tools.MergeTextWithSameTimeCodesMaxGap = (int)numericUpDownMaxMillisecondsBetweenLines.Value;
+            Configuration.Settings.Tools.MergeTextWithSameTimeCodesMaxGap = MsOrFrames.ToMillisecondsForSave((int)numericUpDownMaxMillisecondsBetweenLines.Value, _frames, _storedGap);
             Configuration.Settings.Tools.MergeTextWithSameTimeCodesMakeDialog = checkBoxMakeDialog.Checked;
             Configuration.Settings.Tools.MergeTextWithSameTimeCodesReBreakLines = checkBoxAutoBreakOn.Checked;
 

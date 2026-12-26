@@ -53,7 +53,7 @@ namespace Nikse.SubtitleEdit.Forms.SeJobs
             numericUpDownMaxCharsSec.Value = (decimal)Configuration.Settings.General.SubtitleMaximumCharactersPerSeconds;
             numericUpDownDurationMin.Value = Configuration.Settings.General.SubtitleMinimumDisplayMilliseconds;
             numericUpDownDurationMax.Value = Configuration.Settings.General.SubtitleMaximumDisplayMilliseconds;
-            numericUpDownMinGapMs.Value = Configuration.Settings.General.MinimumMillisecondsBetweenLines;
+            numericUpDownMinGapMs.Value = Configuration.Settings.General.ConfiguredMinimumGapMilliseconds;
             numericUpDownMaxWordsMin.Value = (decimal)Configuration.Settings.General.SubtitleMaximumWordsPerMinute;
             numericUpDownOptimalCharsSec.Value = (decimal)Configuration.Settings.General.SubtitleOptimalCharactersPerSeconds;
 
@@ -128,6 +128,9 @@ namespace Nikse.SubtitleEdit.Forms.SeJobs
                     SubtitleMinimumDisplayMilliseconds = (int)numericUpDownDurationMin.Value,
                     SubtitleMaximumDisplayMilliseconds = (int)numericUpDownDurationMax.Value,
                     MinimumMillisecondsBetweenLines = (int)numericUpDownMinGapMs.Value,
+                    MinimumFramesBetweenLines = numericUpDownMinGapMs.Value == Configuration.Settings.General.ConfiguredMinimumGapMilliseconds
+                        ? Configuration.Settings.General.MinimumFramesBetweenLines
+                        : null,
                     SubtitleMaximumWordsPerMinute = numericUpDownMaxWordsMin.Value,
                     SubtitleOptimalCharactersPerSeconds = numericUpDownOptimalCharsSec.Value,
                 };

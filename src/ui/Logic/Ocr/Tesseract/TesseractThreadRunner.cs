@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Nikse.SubtitleEdit.Core.Common;
 using System.Threading;
 
 namespace Nikse.SubtitleEdit.Logic.Ocr.Tesseract
@@ -53,7 +54,7 @@ namespace Nikse.SubtitleEdit.Logic.Ocr.Tesseract
             }
         }
 
-        public void AddImageJob(Bitmap bmp, int index, string language, string psmMode, string engineMode, bool run302, bool music302)
+        public void AddImageJob(Bitmap bmp, int index, string language, string psmMode, string engineMode, bool run302, bool music302, bool dvdPalette = false)
         {
             var job = new ImageJob
             {
@@ -76,7 +77,17 @@ namespace Nikse.SubtitleEdit.Logic.Ocr.Tesseract
             {
                 _jobQueue.Enqueue(job);
             }
-            bmp.Save(job.FileName, System.Drawing.Imaging.ImageFormat.Png);
+            if (dvdPalette)
+            {
+                var image = new NikseBitmap(bmp);
+                image.MakeBlackAndWhiteForVobSubOcr();
+                using var prepared = image.GetBitmap();
+                prepared.Save(job.FileName, System.Drawing.Imaging.ImageFormat.Png);
+            }
+            else
+            {
+                bmp.Save(job.FileName, System.Drawing.Imaging.ImageFormat.Png);
+            }
             ThreadPool.QueueUserWorkItem(DoOcr, job);
         }
 

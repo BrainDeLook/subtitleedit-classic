@@ -6,6 +6,7 @@ using System.Windows.Forms;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.AssistedEditing;
+using MessageBox = Nikse.SubtitleEdit.Forms.SeMsgBox.MessageBox;
 
 namespace Nikse.SubtitleEdit.Forms
 {
@@ -15,14 +16,21 @@ namespace Nikse.SubtitleEdit.Forms
         private readonly TabControl _tabs = new TabControl { Dock = DockStyle.Fill };
         private readonly ListBox[] _lists = new ListBox[3];
         private readonly PropertyGrid[] _properties = new PropertyGrid[3];
-        public string Header => _head.ToHeader();
+        public string Header
+        {
+            get
+            {
+                foreach (var pen in _head.Pens) pen.Name = string.IsNullOrWhiteSpace(pen.Name) ? null : pen.Name.Trim();
+                return _head.ToHeader();
+            }
+        }
         public int? PenId { get; private set; }
         public int? PositionId { get; private set; }
         public int? WindowStyleId { get; private set; }
         private readonly CheckBox _assign = new CheckBox { AutoSize = true };
         public bool AssignToSelection => _assign.Checked;
 
-        public ClassicYttStyles(string header)
+        public ClassicYttStyles(string header, Subtitle document = null)
         {
             UiUtil.PreInitialize(this); _head = YttHead.Parse(header);
             Text = "YouTube timed text — " + L("стили и позиции", "styles and positions");
@@ -34,22 +42,82 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 int pageIndex = i;
                 var page = new TabPage(names[i]); var split = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 230 };
-                var list = new ListBox { Dock = DockStyle.Fill, DisplayMember = "Id" }; var grid = new PropertyGrid { Dock = DockStyle.Fill, ToolbarVisible = false };
+                Shown += (sender, e) => split.SplitterDistance = Math.Min(260, split.Width / 2);
+                var list = new ListBox { Dock = DockStyle.Fill, DisplayMember = "Id", FormattingEnabled = true }; var grid = new PropertyGrid { Dock = DockStyle.Fill, ToolbarVisible = false };
+                if (pageIndex == 0) list.Format += (s, e) => e.Value = ClassicYttPenDisplay.ListLabel((YttPen)e.ListItem);
                 _lists[i] = list; _properties[i] = grid;
                 list.SelectedIndexChanged += (s, e) => grid.SelectedObject = list.SelectedItem;
-                grid.PropertyValueChanged += (s, e) => list.Refresh();
+                grid.PropertyValueChanged += (s, e) => { if (list.SelectedIndex >= 0) list.Items[list.SelectedIndex] = grid.SelectedObject; };
                 var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
-                var add = new Button { Text = L("Добавить", "Add"), AutoSize = true };
-                add.Click += (s, e) =>
+                var add = new Button { Text = L("Добавить", "Add"), AutoSize = true, Name = "AddYtt" + pageIndex };
+                var remove = new Button { Text = L("Удалить", "Delete"), AutoSize = true };
+                var duplicate = new Button
+                {
+                    Text = L("Копировать", "Duplicate"), AutoSize = true,
+                    Name = new[] { "DuplicatePen", "DuplicatePosition", "DuplicateWindowStyle" }[pageIndex]
+                };
+                var maxId = 0;
+                void AddItem(object source)
                 {
                     object item;
-                    if (pageIndex == 0) { var pen = new YttPen { Id = _head.GetNextPenId() }; _head.Pens.Add(pen); item = pen; }
-                    else if (pageIndex == 1) { var position = new YttWindowPosition { Id = _head.GetNextWindowPositionId() }; _head.WindowPositions.Add(position); item = position; }
-                    else { var style = new YttWindowStyle { Id = _head.GetNextWindowStyleId() }; _head.WindowStyles.Add(style); item = style; }
-                    list.Items.Add(item); list.SelectedItem = item;
+                    switch (pageIndex)
+                    {
+                        case 0:
+                            maxId = Math.Max(maxId + 1, _head.GetNextPenId());
+                            var pen = source is YttPen selected
+                                ? ClassicYttPenDisplay.Duplicate(selected, maxId, _head.Pens.Select(p => p.Name))
+                                : new YttPen { Id = maxId };
+                            _head.Pens.Add(pen);
+                            item = pen;
+                            break;
+                        case 1:
+                            maxId = Math.Max(maxId + 1, _head.GetNextWindowPositionId());
+                            var position = ((YttWindowPosition)source)?.Clone()
+                                ?? new YttWindowPosition { AnchorPoint = 7, Horizontal = 50, Vertical = 100 };
+                            position.Id = maxId;
+                            _head.WindowPositions.Add(position);
+                            item = position;
+                            break;
+                        default:
+                            maxId = Math.Max(maxId + 1, _head.GetNextWindowStyleId());
+                            var style = ((YttWindowStyle)source)?.Clone() ?? new YttWindowStyle { Justify = 2 };
+                            style.Id = maxId;
+                            _head.WindowStyles.Add(style);
+                            item = style;
+                            break;
+                    }
+
+                    list.Items.Add(item);
+                    list.SelectedItem = item;
+                }
+
+                add.Click += (s, e) => AddItem(null);
+                duplicate.Click += (s, e) =>
+                {
+                    if (list.SelectedItem != null) AddItem(list.SelectedItem);
                 };
-                // Existing IDs stay available: removing a referenced pen would silently change other lines.
-                buttons.Controls.Add(add); split.Panel1.Controls.Add(list); split.Panel1.Controls.Add(buttons); split.Panel2.Controls.Add(grid); page.Controls.Add(split); _tabs.TabPages.Add(page);
+                buttons.Controls.Add(duplicate);
+                void DeleteSelected()
+                {
+                    var item = list.SelectedItem;
+                    if (item == null) return;
+                    var id = pageIndex == 0 ? ((YttPen)item).Id : pageIndex == 1 ? ((YttWindowPosition)item).Id : ((YttWindowStyle)item).Id;
+                    var used = document == null || document.Paragraphs.Any(cue => pageIndex == 0
+                        ? cue.Extra == id.ToString(System.Globalization.CultureInfo.InvariantCulture) || YttText.Parse(cue.Text, out _).Any(run => run.PenId == id)
+                        : (pageIndex == 1 ? cue.Region : cue.Effect) == id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    if (used)
+                    { MessageBox.Show(this, L("Этот ID используется репликами. Сначала назначьте им другой стиль или позицию.", "This ID is used by subtitle lines. Assign another style or position to those lines first."), Text); return; }
+                    if (Configuration.Settings.General.PromptDeleteLines && MessageBox.Show(this, L("Удалить выбранный элемент?", "Delete the selected item?"), Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                    maxId = Math.Max(maxId, id);
+                    var index = list.SelectedIndex;
+                    if (pageIndex == 0) _head.Pens.Remove((YttPen)item);
+                    else if (pageIndex == 1) _head.WindowPositions.Remove((YttWindowPosition)item);
+                    else _head.WindowStyles.Remove((YttWindowStyle)item);
+                    list.Items.Remove(item); if (list.Items.Count > 0) list.SelectedIndex = Math.Min(index, list.Items.Count - 1); else grid.SelectedObject = null;
+                }
+                remove.Click += (s,e) => DeleteSelected();
+                list.KeyDown += (s,e) => { if (e.KeyData == Keys.Delete) { DeleteSelected(); e.SuppressKeyPress = true; } };
+                buttons.Controls.Add(add); buttons.Controls.Add(remove); split.Panel1.Controls.Add(list); split.Panel1.Controls.Add(buttons); split.Panel2.Controls.Add(grid); page.Controls.Add(split); _tabs.TabPages.Add(page);
             }
             foreach (var pen in _head.Pens) _lists[0].Items.Add(pen);
             foreach (var position in _head.WindowPositions) _lists[1].Items.Add(position);

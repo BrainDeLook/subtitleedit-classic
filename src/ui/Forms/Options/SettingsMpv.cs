@@ -40,7 +40,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
                 return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").Equals("ce99ee7a9cab0ada2f696b04132def67b0978157d5f4a1a7966d04c92aebbfec", StringComparison.OrdinalIgnoreCase);
         }
 
-        private void ButtonDownloadClick(object sender, EventArgs e)
+        private async void ButtonDownloadClick(object sender, EventArgs e)
         {
             _downloadUrl = "https://github.com/SubtitleEdit/support-files/releases/download/libmpv-2025-01-25/libmpv2-" + IntPtr.Size * 8 + ".zip";
             if (IntPtr.Size == 8) _downloadUrl = "https://github.com/SubtitleEdit/support-files/releases/download/libmpv-2026-08-14b/libmpv2-win64.zip";
@@ -59,19 +59,13 @@ namespace Nikse.SubtitleEdit.Forms.Options
                 {
                     var downloadTask = httpClient.DownloadAsync(_downloadUrl, downloadStream, new Progress<float>((progress) =>
                     {
+                        if (IsDisposed || _cancellationTokenSource.IsCancellationRequested) return;
                         var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
                         labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + "  " + pct + "%";
                     }), _cancellationTokenSource.Token);
 
-                    while (!downloadTask.IsCompleted && !downloadTask.IsCanceled)
+                    if (!await DownloadDialog.WaitAsync(this, downloadTask, _cancellationTokenSource))
                     {
-                        Application.DoEvents();
-                    }
-
-                    if (downloadTask.IsCanceled)
-                    {
-                        DialogResult = DialogResult.Cancel;
-                        labelPleaseWait.Refresh();
                         return;
                     }
 
@@ -155,7 +149,6 @@ namespace Nikse.SubtitleEdit.Forms.Options
 
         private void SettingsMpv_Shown(object sender, EventArgs e)
         {
-            Application.DoEvents();
             if (Configuration.IsRunningOnWindows)
             {
                 ButtonDownloadClick(null, null);

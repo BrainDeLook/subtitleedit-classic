@@ -1,4 +1,5 @@
 ﻿using System;
+using Nikse.SubtitleEdit.Logic.SpeechToText;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -11,35 +12,52 @@ using Nikse.SubtitleEdit.Core.Common;
 namespace Nikse.SubtitleEdit.Logic
 {
     public sealed class ClassicCutSegment { public double Start { get; set; } public double End { get; set; } }
-    public sealed class ClassicMappedStream { public string File { get; set; } public ClassicMediaStream Stream { get; set; } public override string ToString() => Path.GetFileName(File) + " | " + Stream; }
+    public sealed class ClassicMappedStream
+    {
+        public string File { get; set; }
+        public ClassicMediaStream Stream { get; set; }
+        public bool MetadataEdited { get; set; }
+        public override string ToString() => Path.GetFileName(File) + " | " + Stream;
+    }
     public sealed class ClassicVideoChapter { public double Start { get; set; } public string Title { get; set; } }
     public static class ClassicVideoTools
     {
         private static string N(double value) => value.ToString("0.######", CultureInfo.InvariantCulture);
         private static string Q(string value) => ClassicMediaJobs.Q(value);
-        private static async Task Run(string input, string output, string arguments, CancellationToken token)
+        private static async Task Run(string input, string output, string arguments, CancellationToken token, IProgress<SpeechProgress> progress = null)
         {
             ClassicMediaJobs.CheckOutput(input, output);
             var stage = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(output)), ".se-video-" + Guid.NewGuid().ToString("N") + Path.GetExtension(output));
-            try { await ClassicMediaJobs.Render(arguments, stage, token); var probe = await ClassicMediaJobs.Probe(stage, token); if (probe.Streams.Count == 0) throw new IOException("The rendered file contains no media streams."); token.ThrowIfCancellationRequested(); ClassicMediaJobs.Commit(stage, output); }
+            try { await ClassicMediaJobs.Render(arguments, stage, token, progress); var probe = await ClassicMediaJobs.Probe(stage, token); if (probe.Streams.Count == 0) throw new IOException("The rendered file contains no media streams."); token.ThrowIfCancellationRequested(); ClassicMediaJobs.Commit(stage, output); }
             finally { if (File.Exists(stage)) File.Delete(stage); }
         }
-        public static Task ShiftAudioTrack(string input, string output, ClassicMediaInfo media, int streamIndex, double offsetSeconds, double? previewFrom, CancellationToken token)
+        public static async Task ShiftAudioTrack(string input, string output, ClassicMediaInfo media, int streamIndex, double offsetSeconds, double? previewFrom, CancellationToken token, IProgress<SpeechProgress> progress = null)
         {
             if (!media.Streams.Any(t => t.Index == streamIndex && t.Type == "audio")) throw new ArgumentException("Select an audio stream from this file.");
             if (double.IsNaN(offsetSeconds) || double.IsInfinity(offsetSeconds) || Math.Abs(offsetSeconds) > 3600) throw new ArgumentOutOfRangeException(nameof(offsetSeconds));
-            var args = "-i " + Q(input) + " -itsoffset " + N(offsetSeconds) + " -i " + Q(input);
+            var args = "-fflags +genpts -i " + Q(input) + " -itsoffset " + N(offsetSeconds) + " -i " + Q(input);
             if (previewFrom.HasValue)
             {
-                args += " -ss " + N(Math.Max(0, previewFrom.Value)) + " -t 12 -map 0:v:0? -map 1:" + streamIndex + " -c:v libx264 -preset veryfast -crf 23 -c:a aac -use_editlist 1";
+                args += " -ss " + N(MediaTimeline.ForFile(input).ToFfmpeg(previewFrom.Value)) + " -t 12 -map 0:v:0? -map 1:" + streamIndex + " -c:v libx264 -preset veryfast -crf 23 -c:a aac -use_editlist 1";
             }
             else
             {
-                foreach (var stream in media.Streams) args += " -map " + (stream.Index == streamIndex ? "1:" : "0:") + stream.Index;
-                args += " -map_metadata 0 -map_chapters 0 -c copy -avoid_negative_ts disabled";
+                var streams = media.Streams.Where(t => t.Type != "data" && t.Type != "unknown").ToList();
+                foreach (var stream in streams) args += " -map " + (stream.Index == streamIndex ? "1:" : "0:") + stream.Index;
+                args += " -map_metadata 0 -map_chapters 0 -c copy";
+                if (offsetSeconds < 0)
+                {
+                    var help = await ClassicMediaJobs.Capture(Configuration.Settings.General.FFmpegLocation, "-hide_banner -h bsf=noise", token);
+                    if (help.Contains("drop"))
+                    {
+                        var outputIndex = streams.FindIndex(t => t.Index == streamIndex);
+                        args += $" -bsf:{outputIndex} \"noise=drop=lt(pts*tb\\,0)\"";
+                    }
+                    args += " -avoid_negative_ts disabled";
+                }
                 if (Path.GetExtension(output).Equals(".mp4", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(output).Equals(".mov", StringComparison.OrdinalIgnoreCase)) args += " -use_editlist 1";
             }
-            return Run(input, output, args, token);
+            await Run(input, output, "-progress pipe:1 -nostats " + args, token, progress);
         }
 
         public static Task Cut(string input, string output, IList<ClassicCutSegment> clips, int audioIndex, double transitionSeconds, string transition, double sourceDuration, CancellationToken token)
@@ -48,6 +66,9 @@ namespace Nikse.SubtitleEdit.Logic
             foreach (var clip in clips) if (clip.Start < 0 || clip.End <= clip.Start || clip.End > sourceDuration + .05 || (clips.Count > 1 && transitionSeconds > 0 && transitionSeconds * 2 >= clip.End - clip.Start)) throw new ArgumentException("Invalid segment or transition longer than half a segment.");
             if (transitionSeconds < 0 || !new[] { "fade", "fadeblack", "wipeleft", "slideright", "none" }.Contains(transition)) throw new ArgumentException("Invalid transition.");
             if (transition == "none") transitionSeconds = 0;
+            var timeline = MediaTimeline.ForFile(input);
+            clips = clips.Select(c => { var r = timeline.ToFfmpegRange(c.Start, c.End-c.Start); return new ClassicCutSegment { Start=r.StartSeconds, End=r.StartSeconds+r.DurationSeconds }; }).ToList();
+            if (clips.Any(c=>c.End<=c.Start || transitionSeconds>0 && transitionSeconds*2>=c.End-c.Start)) throw new ArgumentException("The range or transition precedes the first media frame.");
             var filters = new List<string>();
             for (var i = 0; i < clips.Count; i++)
             {
@@ -98,6 +119,18 @@ namespace Nikse.SubtitleEdit.Logic
             var subtitleCodec = Path.GetExtension(output).Equals(".mp4", StringComparison.OrdinalIgnoreCase) ? "mov_text" : "copy";
             foreach (var s in streams.Where(s => !mix || s.Stream.Type != "audio")) args.Append(" -map ").Append(files.FindIndex(f => f.Equals(s.File, StringComparison.OrdinalIgnoreCase))).Append(':').Append(s.Stream.Index);
             args.Append(" -c copy -c:s ").Append(subtitleCodec);
+            int subtitleIndex = 0;
+            foreach (var mapped in streams.Where(s => s.Stream.Type == "subtitle"))
+            {
+                if (mapped.MetadataEdited)
+                {
+                    var option = " -metadata:s:s:" + subtitleIndex + " ";
+                    args.Append(option).Append(Q("language=" + mapped.Stream.Language));
+                    args.Append(option).Append(Q("title=" + mapped.Stream.Title));
+                    if (subtitleCodec == "mov_text") args.Append(option).Append(Q("handler_name=" + mapped.Stream.Title));
+                }
+                subtitleIndex++;
+            }
             if (mix)
             {
                 if (audio.Count < 2) throw new ArgumentException("Select at least two audio streams for mixing.");

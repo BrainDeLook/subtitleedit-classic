@@ -20,6 +20,7 @@ namespace Nikse.SubtitleEdit.Forms.BeautifyTimeCodes
         private readonly double _frameRate;
         private readonly double _duration;
         private readonly string _videoFileName;
+        private readonly MediaTimeline _mediaTimeline;
 
         private List<double> _timeCodes = new List<double>();
         private List<double> _shotChanges = new List<double>();
@@ -64,6 +65,7 @@ namespace Nikse.SubtitleEdit.Forms.BeautifyTimeCodes
             if (double.IsNaN(_frameRate) || double.IsInfinity(_frameRate) || _frameRate <= 0) _frameRate = 25;
             _videoInfo = videoInfo;
             _videoFileName = videoFileName;
+            _mediaTimeline = MediaTimeline.ForFile(videoFileName);
             _subtitle = new Subtitle(subtitle, false);
 
             var language = LanguageSettings.Current.BeautifyTimeCodes;

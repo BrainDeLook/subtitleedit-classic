@@ -102,6 +102,11 @@ namespace Nikse.SubtitleEdit.Forms
             _run.Click+=async(s,e)=>await Work(false);_stop.Click+=(s,e)=>_cancel?.Cancel();_apply.Click+=(s,e)=>ApplyChecked();
             _none.Click+=(s,e)=>{RememberRows();foreach(var change in _changes)change.Selected=false;Render(false);};
             _playButton.Click+=(s,e)=>{if(_grid.CurrentRow?.Tag is ClassicAiChange change){try{_play?.Invoke(change.Number-1);}catch(Exception error){_status.Text=error.Message;}}};
+            _grid.CellDoubleClick += (s, e) =>
+            {
+                if (e.RowIndex >= 0 && e.ColumnIndex > 0 && _grid.Columns[e.ColumnIndex].ReadOnly)
+                    _playButton.PerformClick();
+            };
             close.Click+=(s,e)=>Close();
             FormClosing+=(s,e)=>{_stopPlayback?.Invoke();if(_cancel!=null){_closeRequested=true;_cancel.Cancel();e.Cancel=true;}};
             FormClosed+=(s,e)=>{_stopPlayback?.Invoke();if(_startedLocal)ClassicLlamaServer.Stop();};

@@ -11,15 +11,23 @@ namespace Nikse.SubtitleEdit.Core.Forms
     {
         private readonly Subtitle _subtitle;
         private readonly double _frameRate;
+        private readonly double _timelineOffsetMs;
         private readonly List<double> _timeCodes;
         private readonly List<int> _shotChangesFrames;
 
         public ProgressChangedDelegate ProgressChanged { get; set; }
 
         public TimeCodesBeautifier(Subtitle subtitle, double frameRate, List<double> timeCodes, List<double> shotChanges)
+            : this(subtitle, frameRate, timeCodes, shotChanges, 0)
+        {
+        }
+
+        /// <summary>Exact frame times and shot changes are both on the player timeline, in seconds.</summary>
+        public TimeCodesBeautifier(Subtitle subtitle, double frameRate, List<double> timeCodes, List<double> shotChanges, double timelineOffsetMs)
         {
             _subtitle = subtitle;
             _frameRate = frameRate;
+            _timelineOffsetMs = timelineOffsetMs;
 
             // Convert time codes to milliseconds
             _timeCodes = timeCodes.Select(d => d * 1000).ToList();
@@ -1116,7 +1124,8 @@ namespace Nikse.SubtitleEdit.Core.Forms
                 return _timeCodes.ClosestIndexTo(milliseconds);
             }
 
-            return SubtitleFormat.MillisecondsToFrames(milliseconds, _frameRate);
+            var elapsed = milliseconds - _timelineOffsetMs;
+            return SubtitleFormat.MillisecondsToFrames(_timelineOffsetMs > 0 ? Math.Max(0, elapsed) : elapsed, _frameRate);
         }
 
         private double FramesToMilliseconds(int frames)
@@ -1129,7 +1138,7 @@ namespace Nikse.SubtitleEdit.Core.Forms
                 }
             }
 
-            return SubtitleFormat.FramesToMilliseconds(frames, _frameRate);
+            return SubtitleFormat.FramesToMilliseconds(frames, _frameRate) + _timelineOffsetMs;
         }
 
         private int? GetFirstShotChangeFrameInBetween(int leftCueFrame, int rightCueFrame)

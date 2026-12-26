@@ -16,9 +16,14 @@ namespace Nikse.SubtitleEdit.Forms
 
             public string Title { get; }
 
-            public LanguageTitleInfo(string threeLetterLanguageCode, string displayName)
+            public LanguageTitleInfo(string threeLetterLanguageCode, string displayName, bool preserveTitle = false)
             {
                 ThreeLetterLanguageCode = threeLetterLanguageCode;
+                if (preserveTitle)
+                {
+                    Title = displayName;
+                    return;
+                }
                 try
                 {
                     Title = displayName.CapitalizeFirstLetter(CultureInfo.GetCultureInfo(threeLetterLanguageCode));
@@ -52,7 +57,24 @@ namespace Nikse.SubtitleEdit.Forms
 
         private readonly LanguageTitleInfo _defaultLanguageTitle;
 
-        public LanguageTitleInfo Result => new LanguageTitleInfo(textBoxLanguageCode.Text, textBoxTitle.Text);
+        public LanguageTitleInfo Result => new LanguageTitleInfo(textBoxLanguageCode.Text, textBoxTitle.Text, true);
+
+        private readonly CheckBox _default = new CheckBox { AutoSize = true, Name = "checkDefault" };
+        private readonly CheckBox _forced = new CheckBox { AutoSize = true, Name = "checkForced" };
+        internal bool IsDefault => _default.Checked;
+        internal bool IsForced => _forced.Checked;
+
+        internal void ShowFlags(bool isDefault, bool isForced)
+        {
+            _default.Text = LanguageSettings.Current.GenerateVideoWithEmbeddedSubs.Default;
+            _forced.Text = LanguageSettings.Current.ExportPngXml.Forced;
+            _default.Checked = isDefault;
+            _forced.Checked = isForced;
+            var flags = new FlowLayoutPanel { AutoSize = true, Left = textBoxTitle.Left, Top = textBoxTitle.Bottom + 3, Width = textBoxTitle.Width, AutoSizeMode = AutoSizeMode.GrowAndShrink, MaximumSize = new System.Drawing.Size(textBoxTitle.Width, 0) };
+            flags.Controls.AddRange(new Control[] { _default, _forced });
+            Controls.Add(flags);
+            ClientSize = new System.Drawing.Size(ClientSize.Width, ClientSize.Height + Math.Max(0, flags.Bottom + 5 - buttonOK.Top));
+        }
 
         public GenerateVideoWithSoftSubsLanguage(string languageCode, string title)
         {
@@ -125,12 +147,12 @@ namespace Nikse.SubtitleEdit.Forms
                 }
             };
 
-            if (!string.IsNullOrEmpty(languageCode))
+            if (languageCode != null)
             {
                 textBoxLanguageCode.Text = languageCode;
             }
 
-            if (!string.IsNullOrEmpty(title))
+            if (title != null)
             {
                 textBoxTitle.Text = title;
             }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
@@ -40,7 +40,7 @@ namespace Nikse.SubtitleEdit.Logic.ClassicDraw
                 var scaleWidth = Math.Min(1280, width);
                 var scaleHeight = Math.Max(2, (int)Math.Round(height * scaleWidth / (double)width));
                 var input = File.Exists(video)
-                    ? "-ss " + Math.Max(0, seconds).ToString("0.######", CultureInfo.InvariantCulture) + " -i " + ClassicMediaJobs.Q(video)
+                    ? "-ss " + MediaTimeline.ForFile(video).ToFfmpeg(seconds).ToString("0.######", CultureInfo.InvariantCulture) + " -i " + ClassicMediaJobs.Q(video)
                     : "-f lavfi -i color=c=black:s=" + scaleWidth + "x" + scaleHeight;
                 await Run(input + " -vf scale=" + scaleWidth + ":" + scaleHeight + " -frames:v 1 background.png", _lifetime.Token).ConfigureAwait(false);
             }

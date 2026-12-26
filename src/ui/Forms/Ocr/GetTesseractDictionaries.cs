@@ -118,8 +118,13 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             UiUtil.FixLargeFonts(this, buttonOK);
         }
 
-        private void buttonDownload_Click(object sender, EventArgs e)
+        private async void buttonDownload_Click(object sender, EventArgs e)
         {
+            if (comboBoxDictionaries.SelectedIndex < 0)
+            {
+                return;
+            }
+
             var dictionary = comboBoxDictionaries.Items[comboBoxDictionaries.SelectedIndex] as TesseractDictionary;
             if (dictionary == null)
             {
@@ -143,19 +148,13 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                 {
                     var downloadTask = httpClient.DownloadAsync(url, downloadStream, new Progress<float>((progress) =>
                     {
+                        if (IsDisposed || _cancellationTokenSource.IsCancellationRequested) return;
                         var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
                         labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + "  " + pct + "%";
                     }), _cancellationTokenSource.Token);
 
-                    while (!downloadTask.IsCompleted && !downloadTask.IsCanceled)
+                    if (!await DownloadDialog.WaitAsync(this, downloadTask, _cancellationTokenSource))
                     {
-                        Application.DoEvents();
-                    }
-
-                    if (downloadTask.IsCanceled)
-                    {
-                        DialogResult = DialogResult.Cancel;
-                        labelPleaseWait.Refresh();
                         return;
                     }
 

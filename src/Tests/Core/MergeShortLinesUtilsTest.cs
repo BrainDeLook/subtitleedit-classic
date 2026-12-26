@@ -41,5 +41,18 @@ namespace Tests.Core
 
             Assert.AreEqual(3, mergedSubtitle.Paragraphs.Count);
         }
+
+        [TestMethod]
+        public void MergeKeepsTheLaterEndWhenSecondCueIsInsideFirst()
+        {
+            var subtitle = new Subtitle();
+            subtitle.Paragraphs.Add(new Paragraph("How", 0, 600));
+            subtitle.Paragraphs.Add(new Paragraph("are you?", 200, 400));
+
+            var mergedSubtitle = MergeShortLinesUtils.MergeShortLinesInSubtitle(subtitle, 500, 80, true);
+
+            Assert.AreEqual(1, mergedSubtitle.Paragraphs.Count);
+            Assert.AreEqual(600d, mergedSubtitle.Paragraphs[0].EndTime.TotalMilliseconds);
+        }
     }
 }

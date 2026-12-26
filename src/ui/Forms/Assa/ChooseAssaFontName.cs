@@ -77,6 +77,7 @@ namespace Nikse.SubtitleEdit.Forms.Assa
 
         private void listViewAttachments_MouseDoubleClick(object sender, MouseEventArgs e)
         {
+            if (listViewAttachments.GetItemAt(e.X, e.Y) == null) return;
             if (listViewAttachments.SelectedItems.Count == 0)
             {
                 return;

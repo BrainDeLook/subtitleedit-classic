@@ -5,6 +5,12 @@ namespace Nikse.SubtitleEdit.Core.Common
 {
     public class Paragraph 
     {
+        public void ScaleTimes(double factor)
+        {
+            StartTime.TotalMilliseconds = Math.Round(StartTime.TotalMilliseconds * factor, MidpointRounding.AwayFromZero);
+            EndTime.TotalMilliseconds = Math.Round(EndTime.TotalMilliseconds * factor, MidpointRounding.AwayFromZero);
+        }
+
         public int Number { get; set; }
 
         public string Text { get; set; }
@@ -47,6 +53,14 @@ namespace Nikse.SubtitleEdit.Core.Common
 
         public string Bookmark { get; set; }
 
+        public const int BookmarkColorCount = 6;
+        private int _bookmarkColor;
+        public int BookmarkColor
+        {
+            get => _bookmarkColor;
+            set => _bookmarkColor = value >= 0 && value < BookmarkColorCount ? value : 0;
+        }
+
         public bool IsDefault => Math.Abs(StartTime.TotalMilliseconds) < 0.01 && Math.Abs(EndTime.TotalMilliseconds) < 0.01 && string.IsNullOrEmpty(Text);
 
         private static string GenerateId()
@@ -87,6 +101,7 @@ namespace Nikse.SubtitleEdit.Core.Common
             Style = paragraph.Style;
             NewSection = paragraph.NewSection;
             Bookmark = paragraph.Bookmark;
+            BookmarkColor = paragraph.BookmarkColor;
         }
 
         public Paragraph(string text, double startTotalMilliseconds, double endTotalMilliseconds)

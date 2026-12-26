@@ -1,4 +1,4 @@
-using Nikse.SubtitleEdit.Logic.ClassicFormats.TeletextSupport;
+﻿using Nikse.SubtitleEdit.Logic.ClassicFormats.TeletextSupport;
 
 
 
@@ -173,7 +173,8 @@ namespace Nikse.SubtitleEdit.Core.ContainerFormats.TransportStream
             var packets = BuildPackets(subtitle);
 
             // EN 300 472 wants a constant PES payload size - pad every packet to the widest one.
-            var dataUnitsPerPacket = Math.Max(3, packets.Count == 0 ? 3 : packets.Max(p => p.DataUnits.Count));
+            var maxDataUnits = packets.Count == 0 ? 0 : packets.Max(p => p.DataUnits.Count);
+            var dataUnitsPerPacket = Math.Max(1, (maxDataUnits + 4) / 4) * 4 - 1;
             var payloadLength = 1 + dataUnitsPerPacket * DataUnitSize;
 
             var binary = new List<byte>(payloadLength * Math.Max(1, packets.Count));
@@ -209,7 +210,7 @@ namespace Nikse.SubtitleEdit.Core.ContainerFormats.TransportStream
         {
             // A muxer hint only: how much bandwidth the stream needs if every frame carries a
             // packet of this size, counting the PES header and the 188 byte transport packets.
-            var transportPackets = (int)Math.Ceiling((payloadLength + 14) / 184.0);
+            var transportPackets = (int)Math.Ceiling((payloadLength + 45) / 184.0);
             var rate = transportPackets * 188 * 8 * FrameRate;
 
             var magazine = PageNumber / 100 % 8; // magazine 8 is transmitted as 0

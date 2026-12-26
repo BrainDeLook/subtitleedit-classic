@@ -102,9 +102,9 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
             jsonBuilder.Append("{ \"Text\":\"" + Json.EncodeJsonText(text) + "\"}");
             jsonBuilder.Append("]");
             var json = jsonBuilder.ToString();
-            var content = new StringContent(json, Encoding.UTF8);
+            using var content = new StringContent(json, Encoding.UTF8);
             content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json");
-            var result = await httpClient.PostAsync(url, content, cancellationToken);
+            using var result = await ClassicHttpRetry.PostAsync(httpClient, url, content, cancellationToken).ConfigureAwait(false);
             var parser = new JsonParser();
             var jsonResult = await result.Content.ReadAsStringAsync();
 

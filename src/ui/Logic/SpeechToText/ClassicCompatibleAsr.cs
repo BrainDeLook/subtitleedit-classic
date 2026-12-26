@@ -19,6 +19,18 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
 {
  public sealed class ClassicCompatibleAsrSettings
  {
+  public const string OpenAiTranscriptionModel = "gpt-transcribe";
+  private static readonly DateTime WhisperShutdown = new DateTime(2027, 2, 26, 0, 0, 0, DateTimeKind.Utc);
+  private static readonly Dictionary<string, DateTime> OpenAiShutdownDates = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase)
+  {
+   ["whisper-1"] = WhisperShutdown,
+   ["gpt-4o-transcribe"] = WhisperShutdown,
+   ["gpt-4o-mini-transcribe"] = WhisperShutdown,
+   ["gpt-4o-mini-transcribe-2025-12-15"] = WhisperShutdown,
+   ["gpt-4o-transcribe-diarize"] = WhisperShutdown,
+   ["gpt-4o-mini-transcribe-2025-03-20"] = new DateTime(2027, 1, 20, 0, 0, 0, DateTimeKind.Utc),
+  };
+
   public string Url {get;set;}="https://api.openai.com/v1";
   public string Model {get;set;}="whisper-1";
   public string Prompt {get;set;}="";
@@ -32,9 +44,30 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
   }
   public static string FileName=>Path.Combine(ClassicSpeechCatalog.Root,"compatible-api.json");
   public Uri Endpoint(){if(!Uri.TryCreate(Url,UriKind.Absolute,out var uri) || (uri.Scheme!="http" && uri.Scheme!="https") || uri.UserInfo.Length>0 || uri.Query.Length>0 || uri.Fragment.Length>0)throw new ArgumentException("Enter an HTTP(S) server URL without credentials, query or fragment.");var path=uri.AbsolutePath.TrimEnd('/');return path.EndsWith("/transcriptions",StringComparison.OrdinalIgnoreCase)||path.EndsWith("/stt",StringComparison.OrdinalIgnoreCase) ? uri : new Uri(uri.AbsoluteUri.TrimEnd('/')+"/audio/transcriptions");}
-  public void Validate(){Endpoint();if(string.IsNullOrWhiteSpace(Model))throw new ArgumentException("Enter the transcription model name.");if(ChunkSeconds<5 || ChunkSeconds>600 || TimeoutSeconds<10 || TimeoutSeconds>3600)throw new ArgumentException("Invalid chunk duration or request timeout.");}
-  public static ClassicCompatibleAsrSettings Load(){try{return JsonConvert.DeserializeObject<ClassicCompatibleAsrSettings>(File.ReadAllText(FileName))??new ClassicCompatibleAsrSettings();}catch(IOException){return new ClassicCompatibleAsrSettings();}catch(JsonException){return new ClassicCompatibleAsrSettings();}}
-  public void Save(){Validate();Directory.CreateDirectory(Path.GetDirectoryName(FileName));var temp=FileName+"."+Guid.NewGuid().ToString("N")+".tmp";try{File.WriteAllText(temp,JsonConvert.SerializeObject(this,Formatting.Indented));if(File.Exists(FileName))File.Replace(temp,FileName,null);else File.Move(temp,FileName);}finally{if(File.Exists(temp))File.Delete(temp);}}
+  public Uri Validate(){var endpoint=Endpoint();if(string.IsNullOrWhiteSpace(Model))throw new ArgumentException("Enter the transcription model name.");if(ChunkSeconds<5 || ChunkSeconds>600 || TimeoutSeconds<10 || TimeoutSeconds>3600)throw new ArgumentException("Invalid chunk duration or request timeout.");return endpoint;}
+
+  public static bool IsOpenAiService(string url) => Uri.TryCreate(url, UriKind.Absolute, out var endpoint) && IsOpenAiService(endpoint);
+
+  internal static bool IsOpenAiService(Uri endpoint) => endpoint.Scheme == Uri.UriSchemeHttps && endpoint.IsDefaultPort &&
+   endpoint.Host.Equals("api.openai.com", StringComparison.OrdinalIgnoreCase) && endpoint.UserInfo.Length == 0 &&
+   endpoint.Query.Length == 0 && endpoint.Fragment.Length == 0 &&
+   (endpoint.AbsolutePath.TrimEnd('/') is "/v1" or "/v1/audio/transcriptions");
+
+  public static string ResolveModel(string model, bool officialOpenAi, DateTime utcNow) =>
+   officialOpenAi && !string.IsNullOrWhiteSpace(model) && OpenAiShutdownDates.TryGetValue(model.Trim(), out var shutdown) && utcNow >= shutdown
+    ? OpenAiTranscriptionModel : model;
+
+  public static ClassicCompatibleAsrSettings Load()
+  {
+   var settings = new ClassicCompatibleAsrSettings();
+   try { settings = JsonConvert.DeserializeObject<ClassicCompatibleAsrSettings>(File.ReadAllText(FileName)) ?? settings; }
+   catch (IOException) { }
+   catch (JsonException) { }
+   settings.Model = ResolveModel(settings.Model, IsOpenAiService(settings.Url), DateTime.UtcNow);
+   return settings;
+  }
+
+  public void Save(){var endpoint=Validate();Model=ResolveModel(Model,IsOpenAiService(endpoint),DateTime.UtcNow);Directory.CreateDirectory(Path.GetDirectoryName(FileName));var temp=FileName+"."+Guid.NewGuid().ToString("N")+".tmp";try{File.WriteAllText(temp,JsonConvert.SerializeObject(this,Formatting.Indented));if(File.Exists(FileName))File.Replace(temp,FileName,null);else File.Move(temp,FileName);}finally{if(File.Exists(temp))File.Delete(temp);}}
  }
  public sealed class ClassicCompatibleAsr : IDisposable
  {
@@ -42,32 +75,43 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
   private readonly ClassicCompatibleAsrSettings _settings;
   private readonly Func<string,string,CancellationToken,Task<string>> _transcribe;
   public ClassicCompatibleAsr(ClassicCompatibleAsrSettings settings,HttpMessageHandler handler=null,Func<string,string,CancellationToken,Task<string>> transcribe=null){_settings=settings;_transcribe=transcribe;_client=new HttpClient(handler??new HttpClientHandler{AllowAutoRedirect=false});_client.Timeout=Timeout.InfiniteTimeSpan;}
-  public async Task<Subtitle> TranscribeAsync(string wave,string job,string language,CancellationToken cancel,IProgress<SpeechProgress> progress=null)
+  public async Task<Subtitle> TranscribeAsync(string wave,string job,string language,CancellationToken cancel,IProgress<SpeechProgress> progress=null,
+   bool useChunkSpeakerIds=false)
   {
-   _settings.Validate();double duration;using(var file=File.OpenRead(wave))duration=new WaveHeader(file).LengthInSeconds;
+   var endpoint = _settings.Validate();
+   var official = ClassicCompatibleAsrSettings.IsOpenAiService(endpoint);
+   var model = ClassicCompatibleAsrSettings.ResolveModel(_settings.Model, official, DateTime.UtcNow);
+   var jsonOnly = official && model.Trim().StartsWith("gpt-", StringComparison.OrdinalIgnoreCase) &&
+    model.IndexOf("transcribe", StringComparison.OrdinalIgnoreCase) >= 0;
+   var format = _settings.Stream || jsonOnly ? "json" : "verbose_json";
+   double duration;using(var file=File.OpenRead(wave))duration=new WaveHeader(file).LengthInSeconds;
    if(duration<=0)throw new InvalidDataException("Audio contains no samples.");Directory.CreateDirectory(job);var result=new Subtitle();
+   var chunkNumber=0;
    for(double offset=0;offset<duration;offset+=_settings.ChunkSeconds){
+    chunkNumber++;
     cancel.ThrowIfCancellationRequested();var length=Math.Min(_settings.ChunkSeconds,duration-offset);var file=Path.Combine(job,"api-"+Guid.NewGuid().ToString("N")+".wav");
     try{
      var args="-nostdin -y -ss "+offset.ToString(CultureInfo.InvariantCulture)+" -i "+ClassicSpeechRunner.Quote(wave)+" -t "+length.ToString(CultureInfo.InvariantCulture)+" -vn -ar 16000 -ac 1 -c:a pcm_s16le "+ClassicSpeechRunner.Quote(file);
      await ClassicSpeechRunner.RunProcessAsync(new ProcessStartInfo(Configuration.Settings.General.FFmpegLocation,args),cancel,null).ConfigureAwait(false);
      if(new FileInfo(file).Length>24*1024*1024)throw new InvalidDataException("Audio chunk exceeds upload limit. Reduce chunk duration.");
      progress?.Report(new SpeechProgress{Message="API: "+((int)(offset/duration*100))+"%",Percent=(int)(offset/duration*100)});
-     var json=await SendAsync(file,language,_settings.Stream?"json":"verbose_json",cancel).ConfigureAwait(false);
+     var json=await SendAsync(endpoint,model,file,language,format,cancel).ConfigureAwait(false);
      var parsed=Parse(json,length,offset,out var estimated);if(estimated)progress?.Report(new SpeechProgress{Message="Server returned text without timestamps; cue times are estimated."});
+     if(useChunkSpeakerIds && duration>_settings.ChunkSeconds)
+      foreach(var cue in parsed.Paragraphs.Where(cue=>!string.IsNullOrEmpty(cue.Actor)))cue.Actor += " (" + chunkNumber + ")";
      result.Paragraphs.AddRange(parsed.Paragraphs);
     }finally{if(File.Exists(file))File.Delete(file);}
    }
    progress?.Report(new SpeechProgress{Message="API: 100%",Percent=100});return result;
   }
-  private async Task<string> SendAsync(string file,string language,string format,CancellationToken cancel)
+  private async Task<string> SendAsync(Uri endpoint,string model,string file,string language,string format,CancellationToken cancel)
   {
    if(_transcribe!=null)return await _transcribe(file,language,cancel).ConfigureAwait(false);
    using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(cancel)){
     deadline.CancelAfter(TimeSpan.FromSeconds(_settings.TimeoutSeconds));
     try{
-     using(var body=new MultipartFormDataContent())using(var request=new HttpRequestMessage(HttpMethod.Post,_settings.Endpoint())){
-      var audio=new StreamContent(File.OpenRead(file));audio.Headers.ContentType=new MediaTypeHeaderValue("audio/wav");body.Add(audio,"file","audio.wav");body.Add(new StringContent(_settings.Model),"model");body.Add(new StringContent(format),"response_format");
+     using(var body=new MultipartFormDataContent())using(var request=new HttpRequestMessage(HttpMethod.Post,endpoint)){
+      var audio=new StreamContent(File.OpenRead(file));audio.Headers.ContentType=new MediaTypeHeaderValue("audio/wav");body.Add(audio,"file","audio.wav");body.Add(new StringContent(model),"model");body.Add(new StringContent(format),"response_format");
       if(_settings.Stream)body.Add(new StringContent("true"),"stream");
       if(!string.IsNullOrWhiteSpace(language) && language!="auto")body.Add(new StringContent(language),"language");if(!string.IsNullOrWhiteSpace(_settings.Prompt))body.Add(new StringContent(_settings.Prompt),"prompt");
       request.Content=body;var key=_settings.ApiKey;if(!string.IsNullOrEmpty(key))request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key);
@@ -77,7 +121,7 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
         return await ReadEventsAsync(await response.Content.ReadAsStreamAsync().ConfigureAwait(false),deadline.Token).ConfigureAwait(false);
        var text=await response.Content.ReadAsStringAsync().ConfigureAwait(false);deadline.Token.ThrowIfCancellationRequested();
        if(response.IsSuccessStatusCode)return text;
-       if((int)response.StatusCode==400 && format=="verbose_json" && text.IndexOf("verbose_json",StringComparison.OrdinalIgnoreCase)>=0)return await SendAsync(file,language,"json",cancel).ConfigureAwait(false);
+       if((int)response.StatusCode==400 && format=="verbose_json" && text.IndexOf("verbose_json",StringComparison.OrdinalIgnoreCase)>=0)return await SendAsync(endpoint,model,file,language,"json",cancel).ConfigureAwait(false);
        throw new InvalidOperationException("Transcription API returned HTTP "+(int)response.StatusCode+". Check server URL, model and authentication.");
       }
      }
@@ -118,8 +162,10 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
     foreach(var row in timed){var content=((string)(row[words?"word":"text"])??"").Trim();if(content.Length==0)continue;
      if(!double.TryParse(Stamp(row["start"]),NumberStyles.Float,CultureInfo.InvariantCulture,out var a)||!double.TryParse(Stamp(row["end"]),NumberStyles.Float,CultureInfo.InvariantCulture,out var b)||double.IsNaN(a)||double.IsInfinity(a)||double.IsNaN(b)||double.IsInfinity(b)||a<0||b<=a)throw new InvalidDataException("Transcription API returned invalid timestamps.");
      if(a>=duration)continue;a=Math.Min(a,duration);b=Math.Min(b,duration);
-     if(!words){result.Paragraphs.Add(new Paragraph(content,(offset+a)*1000,(offset+b)*1000));continue;}
-     if(start<0)start=a;if(text.Length>0)text.Append(' ');text.Append(content);end=b;
+     if(!words){result.Paragraphs.Add(new Paragraph(content,(offset+a)*1000,(offset+b)*1000){Actor=(string)row["actor"]??string.Empty});continue;}
+     if(start<0)start=a;
+     if(text.Length>0 && Qwen3AsrWordSegmenter.NeedsSpace(text[text.Length-1],content[0]))text.Append(' ');
+     text.Append(content);end=b;
      if(text.Length>=70 || Regex.IsMatch(content,@"[.!?。！？]$")){result.Paragraphs.Add(new Paragraph(text.ToString(),(offset+start)*1000,(offset+end)*1000));text.Clear();start=-1;}
     }
     if(text.Length>0)result.Paragraphs.Add(new Paragraph(text.ToString(),(offset+start)*1000,(offset+end)*1000));return result;

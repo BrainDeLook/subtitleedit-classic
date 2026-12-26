@@ -36,6 +36,10 @@ public class PluginRequest
 
     public PluginSubtitle Subtitle { get; set; } = new();
 
+    /// <summary>The source subtitle in its own format, when one is open in the editor.
+    /// Match by time code when cue counts differ. Null for Batch convert and read-only in responses.</summary>
+    public PluginSubtitle? OriginalSubtitle { get; set; }
+
     /// <summary>
     /// Display name of the encoding the subtitle file was loaded with, e.g. "UTF-8 with BOM".
     /// Empty when unknown. Lets a plugin preserve the original encoding when relevant.

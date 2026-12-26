@@ -1,4 +1,4 @@
-using Nikse.SubtitleEdit.Core.Common;
+﻿using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Logic;
 using System;
@@ -65,7 +65,9 @@ namespace Nikse.SubtitleEdit.Forms
             labelCrfHint.TextChanged += (s, e) => LayoutClassicHints();
             labelVideoBitrate.TextChanged += (s, e) => LayoutClassicHints();
             groupBoxSettings.Resize += (s, e) => LayoutClassicHints();
-            Shown += (s, e) => LayoutClassicHints();
+            Shown += (s, e) => { LayoutClassicHints(); UpdateClassicSummary(); };
+            comboBoxAudioEnc.SelectedIndexChanged += (s,e)=> { if (_classicSummary!=null) UpdateClassicSummary(); };
+            listViewAudioTracks.ItemChecked += (s,e)=> { if (IsHandleCreated) BeginInvoke((Action)(()=>{ if (!IsDisposed) UpdateClassicSummary(); })); else UpdateClassicSummary(); };
             LayoutClassicPixelFormat();
             LayoutClassicHints();
             LayoutClassicFooter();
@@ -209,9 +211,25 @@ namespace Nikse.SubtitleEdit.Forms
             if (_classicOptions.MatchSourceFileSize) parts.Add(CT("Размер исходника", "Source size"));
             if (_classicOptions.StereoMode != 0) parts.Add(_classicOptions.StereoMode == 1 ? "3D SBS" : "3D TB");
             if (_classicOptions.StereoMode != 0) parts.Add(CT("Проверка: кнопка «Предпросмотр»", "Check with Preview button"));
+            var effective = EffectiveClassicAudio();
+            if (effective != comboBoxAudioEnc.Text) parts.Insert(0, CT("Звук: ", "Audio: ") + comboBoxAudioEnc.Text + " → " + effective.ToUpperInvariant());
             _classicSummary.Text = string.Join(" · ", parts);
+            comboBoxAudioEnc_SelectedIndexChanged(null, EventArgs.Empty);
             numericUpDownTargetFileSize.Enabled = !_classicOptions.MatchSourceFileSize;
             buttonPreview.Visible = !_mpvOn || _classicOptions.StereoMode != 0 || !string.IsNullOrWhiteSpace(_classicOptions.LogoFileName) || !string.IsNullOrWhiteSpace(_classicOptions.ImageSubtitleFileName);
+        }
+
+        private FfmpegTrackInfo[] SelectedClassicAudio()
+        {
+            var tracks = _mediaInfo?.Tracks.Where(t=>t.TrackType==FfmpegTrackType.Audio).ToArray() ?? Array.Empty<FfmpegTrackInfo>();
+            return !BatchMode && listViewAudioTracks.Items.Count > 0 ? tracks.Where((t,i)=>i<listViewAudioTracks.Items.Count && listViewAudioTracks.Items[i].Checked).ToArray() : tracks.Take(1).ToArray();
+        }
+        private string EffectiveClassicAudio() => ClassicBurnIn.EffectiveAudioEncoder(_classicContainer?.Text ?? ".mp4", comboBoxAudioEnc.Text, SelectedClassicAudio().Select(t=>t.TrackInfo));
+        private int ClassicAudioBitRate()
+        {
+            var tracks = SelectedClassicAudio();
+            if (EffectiveClassicAudio()=="copy") return (int)Math.Round(tracks.Sum(t=>(double)t.BitRate)/1024);
+            return int.TryParse(comboBoxAudioBitRate.Text.TrimEnd('k',' '), out var rate) ? rate*tracks.Length : 128*tracks.Length;
         }
 
         private string ClassicSaveFilter() => string.Join("|", ClassicBurnIn.GetContainers(comboBoxVideoEncoding.Text).Select(extension => extension.TrimStart('.').ToUpperInvariant() + "|*" + extension));
@@ -227,14 +245,7 @@ namespace Nikse.SubtitleEdit.Forms
             _classicContainer.SelectedItem = extension;
             foreach (var file in new[] { _classicOptions.LogoFileName, _classicImageSubtitle })
                 if (!string.IsNullOrWhiteSpace(file) && !File.Exists(file)) { MessageBox.Show(this, CT("Не найден файл: ", "File not found: ") + file, Text); return false; }
-            // A copy operation still needs the source codec to be compatible with the chosen container.
-            if (comboBoxAudioEnc.Text == "copy" && _mediaInfo != null)
-            {
-                var audio = _mediaInfo.Tracks.FirstOrDefault(track => track.TrackType == FfmpegTrackType.Audio);
-                var info = audio == null ? string.Empty : audio.TrackInfo.ToLowerInvariant();
-                var copyInvalid = extension == ".mp4" && (info.Contains("pcm_") || info.Contains("truehd") || info.Contains("dts")) || extension == ".mov" && info.Contains("opus");
-                if (copyInvalid) { MessageBox.Show(this, CT("Этот звук нельзя скопировать в выбранный контейнер. Выбери AAC/AC-3 или контейнер MKV.", "The source audio cannot be copied to this container. Choose AAC/AC-3 or MKV."), Text); return false; }
-            }
+            UpdateClassicSummary();
             return true;
         }
 
@@ -282,8 +293,8 @@ namespace Nikse.SubtitleEdit.Forms
                 if (!_isAssa) SetStyleForNonAssa(subtitle);
                 FixRightToLeft(subtitle);
                 PrepareClassicSubtitle(subtitle);
-                var start = _assaSubtitle.Paragraphs.Count > 0 ? Math.Max(0, _assaSubtitle.Paragraphs[0].StartTime.TotalSeconds) : 0;
-                subtitle.AddTimeToAllParagraphs(TimeSpan.FromSeconds(-start));
+                var start = Math.Max(MediaTimeline.ForFile(_inputVideoFileName).OffsetSeconds, _assaSubtitle.Paragraphs.Count > 0 ? _assaSubtitle.Paragraphs[0].StartTime.TotalSeconds : 0);
+                PreviewSubtitleTiming.Normalize(subtitle, start * 1000);
                 File.WriteAllText(assFile, new AdvancedSubStationAlpha().ToText(subtitle, null), new UTF8Encoding(false));
                 var options = _classicOptions.Clone();
                 options.InputIsAudioOnly = _mediaInfo != null && !_mediaInfo.Tracks.Any(t => t.TrackType == FfmpegTrackType.Video);

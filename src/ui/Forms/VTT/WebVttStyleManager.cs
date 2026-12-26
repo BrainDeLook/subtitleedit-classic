@@ -18,6 +18,10 @@ namespace Nikse.SubtitleEdit.Forms.VTT
     public sealed partial class WebVttStyleManager : Form
     {
         public string Header { get; set; }
+        internal Action BeforeApply { get; set; }
+        internal Action AfterApply { get; set; }
+        private readonly Dictionary<WebVttStyle, string> _savedNames;
+
         private readonly List<WebVttStyle> _webVttStyles;
         private readonly List<WebVttStyle> _originalWebVttStyles;
         private WebVttStyle _currentStyle;
@@ -39,6 +43,7 @@ namespace Nikse.SubtitleEdit.Forms.VTT
             _subtitle = subtitle;
             _webVttStyles = WebVttHelper.GetStyles(subtitle.Header);
             _originalWebVttStyles = WebVttHelper.GetStyles(subtitle.Header);
+            _savedNames = _webVttStyles.ToDictionary(s => s, s => s.Name);
             Header = subtitle.Header;
             InitializeStylesListView();
             CheckDuplicateStyles();
@@ -118,6 +123,7 @@ namespace Nikse.SubtitleEdit.Forms.VTT
             _backgroundImageDark = Configuration.Settings.General.UseDarkTheme;
             _previewTimer.Interval = 200;
             _previewTimer.Tick += PreviewTimerTick;
+            ClassicPickerUi.FontButton(comboBoxFontName);
         }
 
         private void PreviewTimerTick(object sender, EventArgs e)
@@ -160,7 +166,7 @@ namespace Nikse.SubtitleEdit.Forms.VTT
             item.SubItems.Add(subItem);
 
             // Font size - 2
-            subItem = new ListViewItem.ListViewSubItem(item, style.FontSize.HasValue ? style.FontSize.HasValue.ToString(CultureInfo.InvariantCulture) : "-");
+            subItem = new ListViewItem.ListViewSubItem(item, style.FontSize.HasValue ? style.FontSize.Value.ToString(CultureInfo.InvariantCulture) : "-");
             item.SubItems.Add(subItem);
 
             // Italic - 3
@@ -232,8 +238,7 @@ namespace Nikse.SubtitleEdit.Forms.VTT
         {
             if (listViewStyles.SelectedItems.Count == 1)
             {
-                var styleName = "." + listViewStyles.SelectedItems[0].Text;
-                var style = _webVttStyles.FirstOrDefault(p => p.Name == styleName);
+                var style = (WebVttStyle)listViewStyles.SelectedItems[0].Tag;
                 SetControlsFromStyle(style);
                 _doUpdate = true;
                 groupBoxProperties.Enabled = true;
@@ -253,6 +258,7 @@ namespace Nikse.SubtitleEdit.Forms.VTT
 
         private void SetControlsFromStyle(WebVttStyle style)
         {
+            _doUpdate = false;
             _currentStyle = style;
 
             textBoxStyleName.Text = style.Name.RemoveChar('.');
@@ -510,7 +516,7 @@ namespace Nikse.SubtitleEdit.Forms.VTT
 
         private void buttonAdd_Click(object sender, EventArgs e)
         {
-            var style = new WebVttStyle { Name = GetStyleName() };
+            var style = new WebVttStyle { Name = GetUniqueName("new") };
             _webVttStyles.Add(style);
             AddStyle(listViewStyles, style, _subtitle);
 
@@ -525,72 +531,91 @@ namespace Nikse.SubtitleEdit.Forms.VTT
             CheckDuplicateStyles();
         }
 
-        private string GetStyleName()
+        private string GetUniqueName(string original)
         {
-            const string baseName = ".new";
-            var name = baseName;
-            var count = 2;
-            while (_webVttStyles.Any(p => p.Name == name))
+            var stem = original?.Trim().TrimStart('.').Replace(' ', '-');
+            var name = "." + (string.IsNullOrEmpty(stem) ? "new" : stem);
+            var candidate = name;
+            for (var n = 2; _webVttStyles.Any(p => string.Equals(p.Name, candidate, StringComparison.OrdinalIgnoreCase)); n++)
             {
-                name = baseName + " " + count;
-                count++;
+                candidate = name + "-" + n.ToString(CultureInfo.InvariantCulture);
             }
 
-            return name;
+            return candidate;
         }
 
         private void buttonOK_Click(object sender, EventArgs e)
         {
-            SetHeader();
-            DialogResult = DialogResult.OK;
+            if (ApplyChanges())
+            {
+                DialogResult = DialogResult.OK;
+            }
         }
 
-        private void SetHeader()
+        private bool ApplyChanges()
         {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var style in _webVttStyles)
+            {
+                if (string.IsNullOrWhiteSpace(style.Name.TrimStart('.')) || !names.Add(style.Name))
+                {
+                    listViewStyles.SelectedIndices.Clear();
+                    listViewStyles.Items[_webVttStyles.IndexOf(style)].Selected = true;
+                    textBoxStyleName.BackColor = Configuration.Settings.Tools.ListViewSyntaxErrorColor;
+                    textBoxStyleName.Focus();
+                    return false;
+                }
+            }
+
             var header = _subtitle.Header ?? string.Empty;
-            if (!header.StartsWith("WEBVTT"))
+            if (!header.StartsWith("WEBVTT", StringComparison.Ordinal))
             {
                 header = "WEBVTT";
             }
 
-            var styleOn = false;
-            var sb = new StringBuilder();
-            foreach (var line in header.SplitToLines())
+            var blocks = System.Text.RegularExpressions.Regex.Split(header, @"\r?\n[ \t]*\r?\n");
+            var kept = blocks.Where(block => !string.IsNullOrWhiteSpace(block) &&
+                !(block.TrimStart().StartsWith("STYLE", StringComparison.OrdinalIgnoreCase) && block.Contains("::cue(")))
+                .Select(block => block.TrimEnd()).ToList();
+            if (_webVttStyles.Count > 0)
             {
-                if (line == "STYLE")
-                {
-                    styleOn = true;
-                }
-                else if (line == string.Empty && styleOn)
-                {
-                    styleOn = false;
-                }
-                else if (styleOn)
-                {
-                    // ignore
-                }
-                else
-                {
-                    sb.AppendLine(line);
-                }
+                var rules = _webVttStyles.Select(style =>
+                    "::cue(" + style.Name + ") { " + WebVttHelper.GetCssProperties(style) + " }");
+                kept.Add("STYLE" + Environment.NewLine + string.Join(Environment.NewLine, rules));
             }
 
-            var sbStyles = new StringBuilder();
-            sbStyles.AppendLine("STYLE");
+            Header = string.Join(Environment.NewLine + Environment.NewLine, kept) + Environment.NewLine;
+            var renames = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var style in _webVttStyles)
             {
-                var rawStyle = "::cue(." + style.Name.RemoveChar('.') + ") { " + WebVttHelper.GetCssProperties(style) + " }";
-                sbStyles.AppendLine(rawStyle);
+                if (_savedNames.TryGetValue(style, out var previous) && previous != style.Name && previous.StartsWith("."))
+                {
+                    renames[previous.Substring(1)] = style.Name.TrimStart('.');
+                }
             }
 
-            header = sb.ToString().Trim() + Environment.NewLine + Environment.NewLine + sbStyles;
-            Header = header;
+            if (_subtitle.Header != Header || renames.Count > 0)
+            {
+                BeforeApply?.Invoke();
+                _subtitle.Header = Header;
+                foreach (var paragraph in _subtitle.Paragraphs)
+                {
+                    paragraph.Text = WebVttClassRenamer.RenameClasses(paragraph.Text, renames);
+                }
+                AfterApply?.Invoke();
+            }
+
+            _savedNames.Clear();
+            foreach (var style in _webVttStyles)
+            {
+                _savedNames.Add(style, style.Name);
+            }
+            return true;
         }
 
         private void buttonApply_Click(object sender, EventArgs e)
         {
-            SetHeader();
-            _subtitle.Header = Header;
+            ApplyChanges();
         }
 
         private void buttonRemove_Click(object sender, EventArgs e)
@@ -603,21 +628,23 @@ namespace Nikse.SubtitleEdit.Forms.VTT
             var askText = listViewStyles.SelectedItems.Count > 1 ? string.Format(LanguageSettings.Current.Main.DeleteXLinesPrompt, listViewStyles.SelectedItems.Count) : LanguageSettings.Current.Main.DeleteOneLinePrompt;
 
             if (Configuration.Settings.General.PromptDeleteLines &&
-                MessageBox.Show(askText, string.Empty, MessageBoxButtons.YesNoCancel) != DialogResult.Yes)
+                MessageBox.Show(this, askText, ClassicEditor55Settings.L("Удалить", "Delete"), MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question) != DialogResult.Yes)
             {
                 return;
             }
 
-            foreach (ListViewItem selectedItem in listViewStyles.SelectedItems)
+            var indices = listViewStyles.SelectedIndices.Cast<int>().ToArray();
+            foreach (var index in Enumerable.Reverse(indices))
             {
-                var name = "." + selectedItem.Text;
-                listViewStyles.Items.RemoveAt(selectedItem.Index);
-                _webVttStyles.RemoveAll(p => p.Name == name);
+                _webVttStyles.RemoveAt(index);
+                listViewStyles.Items.RemoveAt(index);
             }
 
-            if (listViewStyles.Items.Count == 0)
+            if (_webVttStyles.Count > 0)
             {
-                InitializeStylesListView();
+                var next = listViewStyles.Items[Math.Min(indices[0], _webVttStyles.Count - 1)];
+                next.Selected = next.Focused = true;
+                next.EnsureVisible();
             }
 
             CheckDuplicateStyles();
@@ -626,14 +653,8 @@ namespace Nikse.SubtitleEdit.Forms.VTT
         private void CheckDuplicateStyles()
         {
             labelDuplicateStyleNames.Text = string.Empty;
-            var duplicateStyles = new List<string>();
-            foreach (var style in _webVttStyles)
-            {
-                if (_webVttStyles.Count(p => p.Name == style.Name) > 1 && !duplicateStyles.Contains(style.Name))
-                {
-                    duplicateStyles.Add(style.Name);
-                }
-            }
+            var duplicateStyles = _webVttStyles.GroupBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+                .Where(g => g.Count() > 1).Select(g => g.Key).ToList();
 
             if (duplicateStyles.Count > 0)
             {
@@ -643,9 +664,11 @@ namespace Nikse.SubtitleEdit.Forms.VTT
 
         private void buttonRemoveAll_Click(object sender, EventArgs e)
         {
+            if (_webVttStyles.Count == 0) return;
             var askText = listViewStyles.Items.Count == 1 ? LanguageSettings.Current.Main.DeleteOneLinePrompt : string.Format(LanguageSettings.Current.Main.DeleteXLinesPrompt, listViewStyles.Items.Count);
 
-            if (MessageBox.Show(askText, string.Empty, MessageBoxButtons.YesNoCancel) != DialogResult.Yes)
+            if (Configuration.Settings.General.PromptDeleteLines &&
+                MessageBox.Show(this, askText, ClassicEditor55Settings.L("Очистить", "Clear"), MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question) != DialogResult.Yes)
             {
                 return;
             }
@@ -664,43 +687,19 @@ namespace Nikse.SubtitleEdit.Forms.VTT
                 return;
             }
 
-            var tempStyles = new List<WebVttStyle>();
-            foreach (ListViewItem selectedItem in listViewStyles.SelectedItems)
+            var selected = listViewStyles.SelectedItems.Cast<ListViewItem>().Select(item => (WebVttStyle)item.Tag).ToList();
+            listViewStyles.SelectedIndices.Clear();
+            foreach (var source in selected)
             {
-                var styleName = selectedItem.Text;
-                var oldStyle = _currentStyle;
-                var style = new WebVttStyle(oldStyle) { Name = "." + string.Format(LanguageSettings.Current.SubStationAlphaStyles.CopyOfY, styleName.RemoveChar('.')) }; // Copy constructor
-                style.Name = style.Name.Replace(" ", "-");
-
-                if (_webVttStyles.FirstOrDefault(p => p.Name == style.Name) != null)
-                {
-                    var count = 2;
-                    var doRepeat = true;
-                    while (doRepeat)
-                    {
-                        style.Name = "." + string.Format(LanguageSettings.Current.SubStationAlphaStyles.CopyXOfY, count, styleName.RemoveChar('.'));
-                        style.Name = style.Name.Replace(" ", "-");
-                        doRepeat = _webVttStyles.FirstOrDefault(p => p.Name == style.Name) != null;
-                        count++;
-                    }
-                }
-
-                _doUpdate = false;
-                tempStyles.Add(style);
-                _doUpdate = true;
-
-                selectedItem.Selected = false;
+                var copy = new WebVttStyle(source) { Name = GetUniqueName(source.Name) };
+                _webVttStyles.Add(copy);
+                AddStyle(listViewStyles, copy, _subtitle);
+                listViewStyles.Items[listViewStyles.Items.Count - 1].Selected = true;
             }
 
-            foreach (var style in tempStyles)
-            {
-                AddStyle(listViewStyles, style, _subtitle);
-                _webVttStyles.Add(style);
-            }
-
-            listViewStyles.Items[listViewStyles.Items.Count - 1].Selected = true;
-            listViewStyles.Items[listViewStyles.Items.Count - 1].Focused = true;
-
+            var last = listViewStyles.Items[listViewStyles.Items.Count - 1];
+            last.Focused = true;
+            last.EnsureVisible();
             CheckDuplicateStyles();
         }
 
@@ -758,7 +757,7 @@ namespace Nikse.SubtitleEdit.Forms.VTT
                     {
                         foreach (var style in form.ImportExportStyles)
                         {
-                            style.Name = GetUniqueName(style);
+                            style.Name = GetUniqueName(style.Name);
                             AddStyle(listViewStyles, style, _subtitle);
                             _webVttStyles.Add(style);
                         }
@@ -769,28 +768,15 @@ namespace Nikse.SubtitleEdit.Forms.VTT
             GeneratePreview();
         }
 
-        private string GetUniqueName(WebVttStyle style)
-        {
-            var styleName = style.Name;
-            var newName = styleName;
-            if (_webVttStyles.FirstOrDefault(p => p.Name == style.Name) != null)
-            {
-                var count = 2;
-                var doRepeat = true;
-                while (doRepeat)
-                {
-                    newName = "." + string.Format(LanguageSettings.Current.SubStationAlphaStyles.CopyXOfY, count, styleName.RemoveChar('.'));
-                    newName = newName.Replace(" ", "-");
-                    doRepeat = _webVttStyles.FirstOrDefault(p => p.Name == style.Name) != null;
-                    count++;
-                }
-            }
-
-            return newName;
-        }
-
         private void listViewStyles_KeyDown(object sender, KeyEventArgs e)
         {
+            if (e.Modifiers == Keys.Control && (e.KeyCode == Keys.Up || e.KeyCode == Keys.Down))
+            {
+                ClassicStyleTransfer.MoveRows(listViewStyles, _webVttStyles, e.KeyCode == Keys.Up ? "up" : "down");
+                e.SuppressKeyPress = true;
+                return;
+            }
+
             if (e.Modifiers == Keys.Control && e.KeyCode == Keys.C)
             {
                 buttonCopy_Click(null, null);
@@ -823,22 +809,13 @@ namespace Nikse.SubtitleEdit.Forms.VTT
                 return;
             }
 
-            var newName = textBoxStyleName.Text.RemoveChar('.', ' ').Trim();
-            if (_currentStyle.Name == "." + newName)
-            {
-                return;
-            }
-
-            if (string.IsNullOrEmpty(newName) || _webVttStyles.Any(p => p.Name == "." + newName))
-            {
-                textBoxStyleName.BackColor = Configuration.Settings.Tools.ListViewSyntaxErrorColor;
-            }
-            else
-            {
-                textBoxStyleName.BackColor = listViewStyles.BackColor;
-                _currentStyle.Name = "." + newName;
-                listViewStyles.SelectedItems[0].Text = newName;
-            }
+            var newName = textBoxStyleName.Text.Trim().TrimStart('.').Replace(' ', '-');
+            _currentStyle.Name = "." + newName;
+            listViewStyles.SelectedItems[0].Text = newName;
+            var invalid = newName.Length == 0 || _webVttStyles.Any(p => p != _currentStyle &&
+                string.Equals(p.Name, _currentStyle.Name, StringComparison.OrdinalIgnoreCase));
+            textBoxStyleName.BackColor = invalid ? Configuration.Settings.Tools.ListViewSyntaxErrorColor : listViewStyles.BackColor;
+            CheckDuplicateStyles();
 
             GeneratePreview();
         }
@@ -956,115 +933,22 @@ namespace Nikse.SubtitleEdit.Forms.VTT
 
         private void moveUpToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            MoveUp(listViewStyles);
-        }
-
-        private void MoveUp(ListView listView)
-        {
-            if (listView.SelectedItems.Count != 1)
-            {
-                return;
-            }
-
-            var idx = listView.SelectedItems[0].Index;
-            if (idx == 0)
-            {
-                return;
-            }
-
-            var item = listView.SelectedItems[0];
-            listView.Items.RemoveAt(idx);
-
-            var style = _webVttStyles[idx];
-            _webVttStyles.RemoveAt(idx);
-            _webVttStyles.Insert(idx - 1, style);
-
-            idx--;
-            listView.Items.Insert(idx, item);
-        }
-
-        private void MoveDown(ListView listView)
-        {
-            if (listView.SelectedItems.Count != 1)
-            {
-                return;
-            }
-
-            var idx = listView.SelectedItems[0].Index;
-            if (idx >= listView.Items.Count - 1)
-            {
-                return;
-            }
-
-            var item = listView.SelectedItems[0];
-            listView.Items.RemoveAt(idx);
-            var style = _webVttStyles[idx];
-            _webVttStyles.RemoveAt(idx);
-            _webVttStyles.Insert(idx + 1, style);
-            idx++;
-            listView.Items.Insert(idx, item);
-        }
-
-        private void MoveToTop(ListView listView)
-        {
-            if (listView.SelectedItems.Count != 1)
-            {
-                return;
-            }
-
-            var idx = listView.SelectedItems[0].Index;
-            if (idx == 0)
-            {
-                return;
-            }
-
-            var item = listView.SelectedItems[0];
-            listView.Items.RemoveAt(idx);
-
-            var style = _webVttStyles[idx];
-            _webVttStyles.RemoveAt(idx);
-            _webVttStyles.Insert(0, style);
-
-            idx = 0;
-            listView.Items.Insert(idx, item);
-        }
-
-        private void MoveToBottom(ListView listView)
-        {
-            if (listView.SelectedItems.Count != 1)
-            {
-                return;
-            }
-
-            var idx = listView.SelectedItems[0].Index;
-            if (idx == listView.Items.Count - 1)
-            {
-                return;
-            }
-
-            var item = listView.SelectedItems[0];
-            listView.Items.RemoveAt(idx);
-
-            var style = _webVttStyles[idx];
-            _webVttStyles.RemoveAt(idx);
-            _webVttStyles.Add(style);
-
-            listView.Items.Add(item);
+            ClassicStyleTransfer.MoveRows(listViewStyles, _webVttStyles, "up");
         }
 
         private void moveDownToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            MoveDown(listViewStyles);
+            ClassicStyleTransfer.MoveRows(listViewStyles, _webVttStyles, "down");
         }
 
         private void moveTopToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            MoveToTop(listViewStyles);
+            ClassicStyleTransfer.MoveRows(listViewStyles, _webVttStyles, "top");
         }
 
         private void moveBottomToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            MoveToBottom(listViewStyles);
+            ClassicStyleTransfer.MoveRows(listViewStyles, _webVttStyles, "bottom");
         }
 
         private void GeneratePreview()

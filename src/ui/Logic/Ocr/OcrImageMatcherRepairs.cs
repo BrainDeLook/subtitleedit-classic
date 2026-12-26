@@ -11,7 +11,12 @@ namespace Nikse.SubtitleEdit.Logic.Ocr
     public sealed class OcrImageMatcherRepairs
     {
         private readonly Func<string, bool> _known;
-        public OcrImageMatcherRepairs(Func<string, bool> known) { _known = known; }
+        private readonly OcrAccentMisreadFixer _accentFixer;
+        public OcrImageMatcherRepairs(Func<string, bool> known, string language = "")
+        {
+            _known = known;
+            _accentFixer = new OcrAccentMisreadFixer(language, known);
+        }
         public string RepairLine(string text, bool french)
         {
             text = FixHashMisreadAsApostrophe(text);
@@ -21,6 +26,7 @@ namespace Nikse.SubtitleEdit.Logic.Ocr
         public string RepairWord(string word)
         {
             if (_known(word.Trim('\'', '’', '-'))) return word;
+            if (_accentFixer.TryFix(word, out var accentFixed)) return accentFixed;
             if (TryFixBarMisreadByCase(word, out var barFixed))
             {
                 word = barFixed;

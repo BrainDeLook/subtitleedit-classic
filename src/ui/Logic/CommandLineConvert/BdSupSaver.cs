@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Interfaces;
 using Nikse.SubtitleEdit.Forms;
 using System.Collections.Generic;
@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using System;
 using System.Windows.Forms;
+using System.Linq;
 using static Nikse.SubtitleEdit.Forms.ExportPngXml;
 
 namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
@@ -19,26 +20,20 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
         {
             var generalBitmapParameter = form.MakeMakeBitmapParameter(0, width, height);
             var language = LanguageAutoDetect.AutoDetectGoogleLanguage(sub);
-            var pms = new MakeBitmapParameter[sub.Paragraphs.Count];
-            var po = new ParallelOptions { CancellationToken = cancellationToken };
-            Application.DoEvents();
-            Parallel.For(0, sub.Paragraphs.Count, po, i =>
+            using (var composition = new ClassicSupCompositionWriter(binarySubtitleFile, width, height,
+                generalBitmapParameter.FramesPerSeconds, generalBitmapParameter.HdrWhiteNits))
             {
-                var mp = MakeMakeBitmapParameter(sub, i, generalBitmapParameter, language, format, width, height);
-                pms[i] = GenerateImage(fileName, sub, binaryParagraphs, isImageBased, mp, i);
-            });
-
-            Application.DoEvents();
-            if (cancellationToken.IsCancellationRequested)
-            {
-                return;
+                // Keep bitmap indices paired with their original cues. The compositor receives
+                // chronological events and retains only the current overlap cluster in memory.
+                foreach (var i in Enumerable.Range(0, sub.Paragraphs.Count).OrderBy(i => sub.Paragraphs[i].StartTime.TotalMilliseconds).ThenBy(i => sub.Paragraphs[i].EndTime.TotalMilliseconds))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var mp = MakeMakeBitmapParameter(sub, i, generalBitmapParameter, language, format, width, height);
+                    GenerateImage(fileName, sub, binaryParagraphs, isImageBased, mp, i);
+                    using (mp.Bitmap) ExportPngXml.AddBluRayComposition(composition, mp);
+                }
+                composition.Flush();
             }
-
-            foreach (var x in pms)
-            {
-                binarySubtitleFile.Write(x.Buffer, 0, x.Buffer.Length);
-            }
-
             Application.DoEvents();
         }
 
@@ -52,6 +47,11 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
 
             var parameter = new MakeBitmapParameter
             {
+                SourceSubtitle = subtitle, Fonts = bp.Fonts,
+                UseAssStyles = bp.UseAssStyles, PixelAspect = bp.PixelAspect, IsRightToLeft = bp.IsRightToLeft,
+                BoxPaddingLeft = bp.BoxPaddingLeft, BoxPaddingRight = bp.BoxPaddingRight,
+                BoxPaddingTop = bp.BoxPaddingTop, BoxPaddingBottom = bp.BoxPaddingBottom,
+                HdrWhiteNits = bp.HdrWhiteNits, Forced = p.Forced,
                 Type = bp.Type,
                 SubtitleColor = bp.SubtitleColor,
                 SubtitleFontName = bp.SubtitleFontName,
@@ -74,7 +74,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                 LeftMargin = GetLeftMarginInPixels(p, format, subtitle, width),
                 RightMargin = GetRightMarginInPixels(p, format, subtitle, width),
                 Saved = false,
-                Alignment = ContentAlignment.BottomCenter,
+                Alignment = bp.Alignment,
                 Type3D = bp.Type3D,
                 Depth3D = bp.Depth3D,
                 BackgroundColor = bp.BackgroundColor,
@@ -91,7 +91,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
             parameter.Alignment = GetAlignmentFromParagraph(parameter, format, subtitle);
             parameter.OverridePosition = GetAssPoint(parameter.P.Text);
 
-            if (format.HasStyleSupport && !string.IsNullOrEmpty(parameter.P.Extra))
+            if (bp.UseAssStyles && format.HasStyleSupport && !string.IsNullOrEmpty(parameter.P.Extra))
             {
                 if (format.GetType() == typeof(SubStationAlpha))
                 {
@@ -192,7 +192,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
 
         private static ContentAlignment GetAlignmentFromParagraph(MakeBitmapParameter p, SubtitleFormat format, Subtitle subtitle)
         {
-            var alignment = ContentAlignment.BottomCenter;
+            var alignment = p.Alignment;
             if (p.AlignLeft)
             {
                 alignment = ContentAlignment.BottomLeft;
@@ -202,7 +202,7 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                 alignment = ContentAlignment.BottomRight;
             }
 
-            if (format.HasStyleSupport && !string.IsNullOrEmpty(p.P.Extra))
+            if (p.UseAssStyles && format.HasStyleSupport && !string.IsNullOrEmpty(p.P.Extra))
             {
                 if (format.GetType() == typeof(SubStationAlpha))
                 {
@@ -353,8 +353,6 @@ namespace Nikse.SubtitleEdit.Logic.CommandLineConvert
                 mp.Bitmap = GenerateImageFromTextWithStyle(mp);
             }
 
-            MakeBluRaySupImage(mp);
-            mp.Bitmap?.Dispose();
             return mp;
         }
     }

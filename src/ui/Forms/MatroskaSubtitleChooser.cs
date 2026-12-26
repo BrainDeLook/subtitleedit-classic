@@ -4,11 +4,13 @@ using Nikse.SubtitleEdit.Logic;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using Nikse.SubtitleEdit.Core.Common;
 using System.Windows.Forms;
 
 namespace Nikse.SubtitleEdit.Forms
 {
-    public sealed partial class MatroskaSubtitleChooser : Form
+    public sealed partial class MatroskaSubtitleChooser : PositionAndSizeForm
     {
         public MatroskaSubtitleChooser(string fileType)
         {
@@ -34,8 +36,7 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 AddListViewItem(info);
             }
-            listView1.Items[0].Selected = true;
-            listView1.FocusedItem = listView1.Items[0];
+            if (listView1.Items.Count > 0) { listView1.Items[0].Selected = true; listView1.FocusedItem = listView1.Items[0]; }
         }
 
         private void AddListViewItem(MatroskaTrackInfo info)
@@ -44,29 +45,44 @@ namespace Nikse.SubtitleEdit.Forms
             item.SubItems.Add(info.Name);
             item.SubItems.Add(info.Language);
             item.SubItems.Add(info.CodecId);
-            item.SubItems.Add(info.IsDefault.ToString(CultureInfo.InvariantCulture));
-            item.SubItems.Add(info.IsForced.ToString(CultureInfo.InvariantCulture));
+            item.SubItems.Add(info.IsDefault ? "✓" : "");
+            item.SubItems.Add(info.IsForced ? "✓" : "");
             listView1.Items.Add(item);
         }
 
         internal void Initialize(List<Trak> mp4SubtitleTracks)
         {
-            listBox1.Visible = true;
-            listView1.Visible = false;
-            int i = 0;
+            listBox1.Visible = false;
+            listView1.Visible = true;
+            listView1.Items.Clear(); listView1.Columns.Clear();
+            listView1.Columns.Add("#", 40);
+            listView1.Columns.Add(LanguageSettings.Current.ChooseLanguage.Language, 150);
+            listView1.Columns.Add(ClassicEditor55Settings.L("Название", "Name"), 210);
+            listView1.Columns.Add(ClassicEditor55Settings.L("Формат", "Format"), 100);
+            listView1.Columns.Add(ClassicEditor55Settings.L("Реплик", "Cues"), 60);
+            var preview = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Left = listView1.Left, Width = listView1.Width, Height = 84, Top = listView1.Bottom - 84, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
+            listView1.Height -= preview.Height + 6; Controls.Add(preview);
             foreach (var track in mp4SubtitleTracks)
             {
-                i++;
-                string handler = (track.Mdia.HandlerType + " " + track.Mdia.HandlerName).Trim();
-                if (handler.Length > 1)
+                var text = track.Mdia.Minf?.Stbl?.GetParagraphs() ?? new System.Collections.Generic.List<Paragraph>();
+                var language = track.LanguageDisplayName;
+                if (string.IsNullOrEmpty(language) && text.Count > 0)
                 {
-                    handler = " - " + handler;
+                    var detected = LanguageAutoDetect.AutoDetectGoogleLanguageOrNull(new Subtitle(text));
+                    if (!string.IsNullOrEmpty(detected)) language = detected + " *";
                 }
-
-                string s = $"{i}: {track.Mdia.Mdhd.Iso639ThreeLetterCode} - {track.Mdia.Mdhd.LanguageString}{handler}";
-                listBox1.Items.Add(s);
+                var name = track.TrackName;
+                if (string.IsNullOrEmpty(name))
+                {
+                    var handler = (track.Mdia.HandlerName ?? "").Trim('\0', ' ');
+                    if (handler.Length > 0 && !new[] { "SubtitleHandler", "TextHandler", "Subtitle Handler", "Core Media Subtitle", "GPAC Streaming Text Handler" }.Contains(handler, StringComparer.OrdinalIgnoreCase)) name = handler;
+                }
+                var item = new ListViewItem((listView1.Items.Count + 1).ToString(CultureInfo.InvariantCulture)) { Tag = string.Join(Environment.NewLine, text.Take(8).Select(p => p.Text)), ToolTipText = name };
+                item.SubItems.Add(language); item.SubItems.Add(name); item.SubItems.Add(track.Mdia.Minf?.Stbl?.Stsd?.Name ?? track.Mdia.HandlerType); item.SubItems.Add(text.Count.ToString(CultureInfo.InvariantCulture)); listView1.Items.Add(item);
             }
-            listBox1.SelectedIndex = 0;
+            listView1.ShowItemToolTips = true;
+            listView1.SelectedIndexChanged += (sender, args) => { preview.Text = listView1.SelectedItems.Count == 0 ? "" : listView1.SelectedItems[0].Tag as string; };
+            if (listView1.Items.Count > 0) listView1.Items[0].Selected = true;
         }
 
         private void FormMatroskaSubtitleChooser_KeyDown(object sender, KeyEventArgs e)
@@ -79,6 +95,9 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void FormMatroskaSubtitleChooser_ResizeEnd(object sender, EventArgs e)
         {
+            if (!listView1.Visible || listView1.Columns.Count == 0) return;
+            listView1.AutoResizeColumns(ColumnHeaderAutoResizeStyle.ColumnContent);
+            foreach (ColumnHeader column in listView1.Columns) column.Width = Math.Max(column.Width, TextRenderer.MeasureText(column.Text + "  ", listView1.Font).Width);
             listView1.AutoSizeLastColumn();
         }
 
@@ -94,6 +113,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void listBox1_MouseDoubleClick(object sender, MouseEventArgs e)
         {
+            if (e.Button != MouseButtons.Left || listBox1.IndexFromPoint(e.Location) < 0) return;
             DialogResult = DialogResult.OK;
         }
 
@@ -110,8 +130,9 @@ namespace Nikse.SubtitleEdit.Forms
             SelectedIndex = listBox1.SelectedIndex;
         }
 
-        private void listView1_DoubleClick(object sender, EventArgs e)
+        private void listView1_DoubleClick(object sender, System.Windows.Forms.MouseEventArgs e)
         {
+            if (e.Button != MouseButtons.Left || listView1.GetItemAt(e.X, e.Y) == null) return;
             DialogResult = DialogResult.OK;
         }
 
@@ -119,6 +140,8 @@ namespace Nikse.SubtitleEdit.Forms
         {
             if (e.KeyCode == Keys.Enter)
             {
+                e.SuppressKeyPress = true;
+                if (listView1.SelectedIndices.Count == 0) return;
                 DialogResult = DialogResult.OK;
             }
         }
@@ -127,6 +150,8 @@ namespace Nikse.SubtitleEdit.Forms
         {
             if (e.KeyCode == Keys.Enter)
             {
+                e.SuppressKeyPress = true;
+                if (listBox1.SelectedIndices.Count == 0) return;
                 DialogResult = DialogResult.OK;
             }
         }

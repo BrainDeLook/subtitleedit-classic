@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Drawing;
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
@@ -23,7 +25,9 @@ namespace Nikse.SubtitleEdit.Forms
         public string AutoBackupFileName { get; set; }
         private static bool ShowAutoBackupError { get; set; }
 
-        public RestoreAutoBackup()
+        public RestoreAutoBackup() : this(null) { }
+
+        public RestoreAutoBackup(Subtitle current)
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
@@ -44,25 +48,87 @@ namespace Nikse.SubtitleEdit.Forms
 
             UiUtil.FixLargeFonts(this, buttonCancel);
 
-            if (Directory.Exists(Configuration.AutoBackupDirectory))
+            _files = Directory.Exists(Configuration.AutoBackupDirectory)
+                ? Directory.GetFiles(Configuration.AutoBackupDirectory).Where(file => Path.GetFileName(file).Length >= 20 &&
+                    RegexFileNamePattern.IsMatch(Path.GetFileName(file))).ToArray()
+                : Array.Empty<string>();
+
+            var filter = new TextBox { Left = listViewBackups.Left, Top = listViewBackups.Top, Width = listViewBackups.Width,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                AccessibleName = ClassicLocalization.Text("Поиск резервных копий", "Search backups") };
+            var filterLabel = new Label { Left = filter.Left, Top = filter.Top - 18, AutoSize = true, Text = filter.AccessibleName };
+            labelInfo.Top = 4;
+            filterLabel.Top = labelInfo.Bottom + 3;
+            filter.Top = filterLabel.Bottom + 2;
+            var topShift = filter.Bottom + 5 - listViewBackups.Top;
+            listViewBackups.Top += topShift;
+            listViewBackups.Height -= topShift;
+            var preview = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, Height = 108,
+                Left = listViewBackups.Left, Width = listViewBackups.Width,
+                AccessibleName = ClassicLocalization.Text("Предпросмотр резервной копии", "Backup preview") };
+            preview.Top = listViewBackups.Bottom - preview.Height;
+            listViewBackups.Height -= preview.Height + 5;
+            Controls.AddRange(new Control[] { filterLabel, filter, preview });
+            MinimumSize = new Size(MinimumSize.Width, Math.Max(MinimumSize.Height, Height));
+            listViewBackups.Sorting = SortOrder.Descending;
+
+            void RefreshList()
             {
-                _files = Directory.GetFiles(Configuration.AutoBackupDirectory, "*.*");
                 listViewBackups.BeginUpdate();
-                foreach (var fileName in _files)
+                listViewBackups.Items.Clear();
+                foreach (var file in _files)
                 {
-                    var path = Path.GetFileName(fileName);
-                    if (RegexFileNamePattern.IsMatch(path))
-                    {
-                        AddBackupToListView(fileName);
-                    }
+                    if (Path.GetFileName(file).IndexOf(filter.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0)
+                        AddBackupToListView(file);
                 }
-                listViewBackups.Sorting = SortOrder.Descending;
-                listViewBackups.Sort();
                 listViewBackups.EndUpdate();
+                buttonOK.Enabled = false;
+                preview.Clear();
             }
+            filter.TextChanged += (_, _) => RefreshList();
+            listViewBackups.SelectedIndexChanged += (_, _) =>
+            {
+                buttonOK.Enabled = listViewBackups.SelectedItems.Count == 1;
+                if (!buttonOK.Enabled)
+                    return;
+
+                var file = (string)listViewBackups.SelectedItems[0].Tag;
+                try
+                {
+                    var backup = new Subtitle();
+                    if (backup.LoadSubtitle(file, out _, null) == null)
+                    {
+                        preview.Text = ClassicLocalization.Text("Формат копии не распознан.", "The backup format was not recognized.");
+                        return;
+                    }
+
+                    var lines = backup.Paragraphs.Take(12).Select(p => p.StartTime + "  " + p.Text).ToList();
+                    if (current != null)
+                    {
+                        var changed = Enumerable.Range(0, Math.Max(current.Paragraphs.Count, backup.Paragraphs.Count))
+                            .Where(index =>
+                            {
+                                var before = current.GetParagraphOrDefault(index);
+                                var after = backup.GetParagraphOrDefault(index);
+                                return before == null || after == null || before.Text != after.Text ||
+                                    before.StartTime.TotalMilliseconds != after.StartTime.TotalMilliseconds ||
+                                    before.EndTime.TotalMilliseconds != after.EndTime.TotalMilliseconds;
+                            }).ToList();
+                        lines.Insert(0, string.Format(ClassicLocalization.Text("Отличий по строкам: {0}. Первые: {1}", "Rows that differ: {0}. First: {1}"),
+                            changed.Count, string.Join(", ", changed.Take(12).Select(index => index + 1))));
+                    }
+                    preview.Lines = lines.ToArray();
+                }
+                catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+                {
+                    preview.Text = error.Message;
+                }
+            };
+            RefreshList();
         }
 
-        public static bool SaveAutoBackup(Subtitle subtitle, SubtitleFormat saveFormat, string currentText)
+        public static bool SaveAutoBackup(Subtitle subtitle, SubtitleFormat saveFormat, string currentText, DateTime? timestamp = null, bool original = false)
         {
             if (subtitle == null || subtitle.Paragraphs.Count == 0)
             {
@@ -88,7 +154,9 @@ namespace Nikse.SubtitleEdit.Forms
                 title = "_" + Path.GetFileNameWithoutExtension(subtitle.FileName);
             }
 
-            var fileName = $"{Configuration.AutoBackupDirectory}{DateTime.Now.Year:0000}-{DateTime.Now.Month:00}-{DateTime.Now.Day:00}_{DateTime.Now.Hour:00}-{DateTime.Now.Minute:00}-{DateTime.Now.Second:00}{title}{saveFormat.Extension}";
+            var date = (timestamp ?? DateTime.Now).ToString("yyyy-MM-dd_HH-mm-ss", System.Globalization.CultureInfo.InvariantCulture);
+            var suffix = original ? "_original" : string.Empty;
+            var fileName = Path.Combine(Configuration.AutoBackupDirectory, date + title + suffix + saveFormat.Extension);
             try
             {
                 File.WriteAllText(fileName, currentText);

@@ -1,118 +1,4 @@
-﻿[
-  {
-    "Name": "Crisp ASR ARK",
-    "Family": "crisp",
-    "Backend": "ark-asr",
-    "NativeTimings": false,
-    "Languages": [
-      {
-        "Code": "auto",
-        "Name": "Auto detect"
-      },
-      {
-        "Code": "zh",
-        "Name": "chinese"
-      },
-      {
-        "Code": "en",
-        "Name": "english"
-      },
-      {
-        "Code": "de",
-        "Name": "german"
-      },
-      {
-        "Code": "ja",
-        "Name": "japanese"
-      },
-      {
-        "Code": "fr",
-        "Name": "french"
-      },
-      {
-        "Code": "ko",
-        "Name": "korean"
-      },
-      {
-        "Code": "es",
-        "Name": "spanish"
-      },
-      {
-        "Code": "pl",
-        "Name": "polish"
-      },
-      {
-        "Code": "it",
-        "Name": "italian"
-      },
-      {
-        "Code": "ro",
-        "Name": "romanian"
-      },
-      {
-        "Code": "hu",
-        "Name": "hungarian"
-      },
-      {
-        "Code": "cs",
-        "Name": "czech"
-      },
-      {
-        "Code": "nl",
-        "Name": "dutch"
-      },
-      {
-        "Code": "fi",
-        "Name": "finnish"
-      },
-      {
-        "Code": "hr",
-        "Name": "croatian"
-      },
-      {
-        "Code": "sk",
-        "Name": "slovak"
-      },
-      {
-        "Code": "sl",
-        "Name": "slovenian"
-      },
-      {
-        "Code": "et",
-        "Name": "estonian"
-      },
-      {
-        "Code": "lt",
-        "Name": "lithuanian"
-      }
-    ],
-    "Models": [
-      {
-        "Name": "ark-asr-3b-q4_k.gguf",
-        "Size": "3.52 GB",
-        "Urls": [
-          "https://huggingface.co/cstr/ark-asr-3b-GGUF/resolve/main/ark-asr-3b-q4_k.gguf"
-        ],
-        "Aligner": false
-      },
-      {
-        "Name": "ark-asr-3b-q8_0.gguf",
-        "Size": "4.29 GB",
-        "Urls": [
-          "https://huggingface.co/cstr/ark-asr-3b-GGUF/resolve/main/ark-asr-3b-q8_0.gguf"
-        ],
-        "Aligner": false
-      },
-      {
-        "Name": "ark-asr-3b-f16.gguf",
-        "Size": "7.51 GB",
-        "Urls": [
-          "https://huggingface.co/cstr/ark-asr-3b-GGUF/resolve/main/ark-asr-3b-f16.gguf"
-        ],
-        "Aligner": false
-      }
-    ]
-  },
+[
   {
     "Name": "Crisp ASR Canary",
     "Family": "crisp",
@@ -262,7 +148,7 @@
   {
     "Name": "Crisp ASR Cohere",
     "Family": "crisp",
-    "Backend": "cohere",
+    "Backend": "cohere_v2",
     "NativeTimings": true,
     "Languages": [
       {
@@ -328,106 +214,42 @@
     ],
     "Models": [
       {
-        "Name": "cohere-transcribe-q4_k.gguf",
-        "Size": "1.51 GB",
+        "Name": "cohere-transcribe-2-q8_0.gguf",
+        "Size": "2.31 GB",
         "Urls": [
-          "https://huggingface.co/cstr/cohere-transcribe-03-2026-GGUF/resolve/main/cohere-transcribe-q4_k.gguf"
+          "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/main/cohere-transcribe-2-q8_0.gguf"
         ],
         "Aligner": false
       },
       {
-        "Name": "cohere-transcribe-q5_0.gguf",
-        "Size": "1.74 GB",
+        "Name": "cohere-transcribe-2-q4_k.gguf",
+        "Size": "1.25 GB",
         "Urls": [
-          "https://huggingface.co/cstr/cohere-transcribe-03-2026-GGUF/resolve/main/cohere-transcribe-q5_0.gguf"
+          "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/main/cohere-transcribe-2-q4_k.gguf"
         ],
         "Aligner": false
       },
       {
-        "Name": "cohere-transcribe-q5_1.gguf",
-        "Size": "1.85 GB",
+        "Name": "cohere-transcribe-2-f16.gguf",
+        "Size": "4.30 GB",
         "Urls": [
-          "https://huggingface.co/cstr/cohere-transcribe-03-2026-GGUF/resolve/main/cohere-transcribe-q5_1.gguf"
+          "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/main/cohere-transcribe-2-f16.gguf"
         ],
         "Aligner": false
       },
       {
-        "Name": "cohere-transcribe-q6_k.gguf",
-        "Size": "1.98 GB",
+        "Name": "cohere-transcribe-2-nano-q8_0.gguf",
+        "Size": "504 MB",
         "Urls": [
-          "https://huggingface.co/cstr/cohere-transcribe-03-2026-GGUF/resolve/main/cohere-transcribe-q6_k.gguf"
+          "https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/main/cohere-transcribe-2-nano-q8_0.gguf"
         ],
         "Aligner": false
       },
       {
-        "Name": "cohere-transcribe-q8_0.gguf",
-        "Size": "2.42 GB",
+        "Name": "cohere-transcribe-2-nano-q4_k.gguf",
+        "Size": "284 MB",
         "Urls": [
-          "https://huggingface.co/cstr/cohere-transcribe-03-2026-GGUF/resolve/main/cohere-transcribe-q8_0.gguf"
-        ],
-        "Aligner": false
-      },
-      {
-        "Name": "cohere-transcribe.gguf",
-        "Size": "4.14 GB",
-        "Urls": [
-          "https://huggingface.co/cstr/cohere-transcribe-03-2026-GGUF/resolve/main/cohere-transcribe.gguf"
-        ],
-        "Aligner": false
-      },
-      {
-        "Name": "cohere-transcribe-arabic-q4_k.gguf",
-        "Size": "1.51 GB",
-        "Urls": [
-          "https://huggingface.co/cstr/cohere-transcribe-arabic-07-2026-GGUF/resolve/main/cohere-transcribe-arabic-q4_k.gguf"
-        ],
-        "Aligner": false
-      },
-      {
-        "Name": "cohere-transcribe-arabic-q8_0.gguf",
-        "Size": "2.42 GB",
-        "Urls": [
-          "https://huggingface.co/cstr/cohere-transcribe-arabic-07-2026-GGUF/resolve/main/cohere-transcribe-arabic-q8_0.gguf"
-        ],
-        "Aligner": false
-      },
-      {
-        "Name": "cohere-transcribe-arabic-f16.gguf",
-        "Size": "4.14 GB",
-        "Urls": [
-          "https://huggingface.co/cstr/cohere-transcribe-arabic-07-2026-GGUF/resolve/main/cohere-transcribe-arabic-f16.gguf"
-        ],
-        "Aligner": false
-      },
-      {
-        "Name": "cohere-asr-ja-q4_k.gguf",
-        "Size": "1.51 GB",
-        "Urls": [
-          "https://huggingface.co/CKHO/cohere-asr-ja-GGUF/resolve/main/cohere-asr-ja-q4_k.gguf"
-        ],
-        "Aligner": false
-      },
-      {
-        "Name": "cohere-asr-ja-q6_k.gguf",
-        "Size": "1.98 GB",
-        "Urls": [
-          "https://huggingface.co/CKHO/cohere-asr-ja-GGUF/resolve/main/cohere-asr-ja-q6_k.gguf"
-        ],
-        "Aligner": false
-      },
-      {
-        "Name": "cohere-asr-ja-q8_0.gguf",
-        "Size": "2.42 GB",
-        "Urls": [
-          "https://huggingface.co/CKHO/cohere-asr-ja-GGUF/resolve/main/cohere-asr-ja-q8_0.gguf"
-        ],
-        "Aligner": false
-      },
-      {
-        "Name": "cohere-asr-ja-f16.gguf",
-        "Size": "4.14 GB",
-        "Urls": [
-          "https://huggingface.co/CKHO/cohere-asr-ja-GGUF/resolve/main/cohere-asr-ja-f16.gguf"
+          "https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/main/cohere-transcribe-2-nano-q4_k.gguf"
         ],
         "Aligner": false
       }
@@ -735,11 +557,135 @@
     "NativeTimings": true,
     "Languages": [
       {
+        "Code": "auto",
+        "Name": "Auto detect"
+      },
+      {
+        "Code": "hy",
+        "Name": "armenian"
+      },
+      {
+        "Code": "az",
+        "Name": "azerbaijani"
+      },
+      {
+        "Code": "ba",
+        "Name": "bashkir"
+      },
+      {
+        "Code": "be",
+        "Name": "belarusian"
+      },
+      {
+        "Code": "nl",
+        "Name": "dutch"
+      },
+      {
+        "Code": "en",
+        "Name": "english"
+      },
+      {
+        "Code": "fr",
+        "Name": "french"
+      },
+      {
+        "Code": "ka",
+        "Name": "georgian"
+      },
+      {
+        "Code": "de",
+        "Name": "german"
+      },
+      {
+        "Code": "it",
+        "Name": "italian"
+      },
+      {
+        "Code": "kk",
+        "Name": "kazakh"
+      },
+      {
+        "Code": "ky",
+        "Name": "kyrgyz"
+      },
+      {
+        "Code": "pl",
+        "Name": "polish"
+      },
+      {
+        "Code": "pt",
+        "Name": "portuguese"
+      },
+      {
+        "Code": "ro",
+        "Name": "romanian"
+      },
+      {
         "Code": "ru",
         "Name": "russian"
+      },
+      {
+        "Code": "es",
+        "Name": "spanish"
+      },
+      {
+        "Code": "tg",
+        "Name": "tajik"
+      },
+      {
+        "Code": "tt",
+        "Name": "tatar"
+      },
+      {
+        "Code": "tk",
+        "Name": "turkmen"
+      },
+      {
+        "Code": "uz",
+        "Name": "uzbek"
       }
     ],
     "Models": [
+      {
+        "Name": "gigaam-multilingual-v2-e2e-rnnt-q8_0.gguf",
+        "Size": "864 MB",
+        "Urls": [
+          "https://huggingface.co/cstr/gigaam-multilingual-v2-GGUF/resolve/main/gigaam-multilingual-v2-e2e-rnnt-q8_0.gguf"
+        ],
+        "Aligner": false
+      },
+      {
+        "Name": "gigaam-multilingual-v2-e2e-rnnt-f16.gguf",
+        "Size": "1.6 GB",
+        "Urls": [
+          "https://huggingface.co/cstr/gigaam-multilingual-v2-GGUF/resolve/main/gigaam-multilingual-v2-e2e-rnnt-f16.gguf"
+        ],
+        "Aligner": false
+      },
+      {
+        "Name": "gigaam-v4-e2e-rnnt-q8_0.gguf",
+        "Size": "263 MB",
+        "Urls": [
+          "https://huggingface.co/cstr/gigaam-v4-GGUF/resolve/main/gigaam-v4-e2e-rnnt-q8_0.gguf"
+        ],
+        "Aligner": false
+      },
+      {
+        "Name": "gigaam-v4-e2e-rnnt-f16.gguf",
+        "Size": "485 MB",
+        "Urls": [
+          "https://huggingface.co/cstr/gigaam-v4-GGUF/resolve/main/gigaam-v4-e2e-rnnt-f16.gguf"
+        ],
+        "Aligner": false
+      },
+      {
+        "Name": "gigaam-v4-e2e-ctc-q8_0.gguf",
+        "Size": "256 MB",
+        "Urls": [
+          "https://huggingface.co/cstr/gigaam-v4-GGUF/resolve/main/gigaam-v4-e2e-ctc-q8_0.gguf"
+        ],
+        "Aligner": false
+      },
       {
         "Name": "gigaam-v3-e2e-rnnt-q8_0.gguf",
         "Size": "249 MB",
@@ -833,6 +779,56 @@
         "Size": "449 MB",
         "Urls": [
           "https://huggingface.co/cstr/gigaam-v3-GGUF/resolve/main/gigaam-v3-ctc-f16.gguf"
+        ],
+        "Aligner": false
+      }
+    ]
+  },
+  {
+    "Name": "Crisp ASR Jais",
+    "Family": "crisp",
+    "Backend": "jais-asr",
+    "NativeTimings": true,
+    "Languages": [
+      {
+        "Code": "auto",
+        "Name": "Auto detect"
+      },
+      {
+        "Code": "ar",
+        "Name": "arabic"
+      },
+      {
+        "Code": "en",
+        "Name": "english"
+      },
+      {
+        "Code": "fr",
+        "Name": "french"
+      },
+      {
+        "Code": "it",
+        "Name": "italian"
+      },
+      {
+        "Code": "es",
+        "Name": "spanish"
+      }
+    ],
+    "Models": [
+      {
+        "Name": "jais-asr-q4_k.gguf",
+        "Size": "3.2 GB",
+        "Urls": [
+          "https://huggingface.co/cstr/jais-asr-GGUF/resolve/main/jais-asr-q4_k.gguf"
+        ],
+        "Aligner": false
+      },
+      {
+        "Name": "jais-asr-q8_0.gguf",
+        "Size": "6.1 GB",
+        "Urls": [
+          "https://huggingface.co/cstr/jais-asr-GGUF/resolve/main/jais-asr-q8_0.gguf"
         ],
         "Aligner": false
       }
@@ -980,6 +976,22 @@
       }
     ],
     "Models": [
+      {
+        "Name": "granite-speech-5.0-2b-q4_k.gguf",
+        "Size": "4.07 GB",
+        "Urls": [
+          "https://huggingface.co/cstr/granite-speech-5.0-2b-GGUF/resolve/main/granite-speech-5.0-2b-q4_k.gguf"
+        ],
+        "Aligner": false
+      },
+      {
+        "Name": "granite-speech-5.0-2b-f16.gguf",
+        "Size": "5.58 GB",
+        "Urls": [
+          "https://huggingface.co/cstr/granite-speech-5.0-2b-GGUF/resolve/main/granite-speech-5.0-2b-f16.gguf"
+        ],
+        "Aligner": false
+      },
       {
         "Name": "granite-speech-4.1-2b-q4_k-mini.gguf",
         "Size": "1.78 GB",
@@ -1895,6 +1907,86 @@
     ],
     "Models": [
       {
+        "Name": "parakeet-ultra-f16.gguf",
+        "Size": "1.26 GB",
+        "Urls": [
+          "https://huggingface.co/cstr/parakeet-ultra-GGUF/resolve/main/parakeet-ultra-f16.gguf"
+        ],
+        "Aligner": false,
+        "Assets": [
+          {
+            "File": "parakeet-ultra-f16.gguf",
+            "Repository": "cstr/parakeet-ultra-GGUF",
+            "Bytes": 1255338880,
+            "Hash": "d717e660ee98189bdb067980ce0a88dc26e8ac9e81388ecf5fac6d4940982395"
+          }
+        ]
+      },
+      {
+        "Name": "parakeet-ultra-q4_k.gguf",
+        "Size": "402 MB",
+        "Urls": [
+          "https://huggingface.co/cstr/parakeet-ultra-GGUF/resolve/main/parakeet-ultra-q4_k.gguf"
+        ],
+        "Aligner": false,
+        "Assets": [
+          {
+            "File": "parakeet-ultra-q4_k.gguf",
+            "Repository": "cstr/parakeet-ultra-GGUF",
+            "Bytes": 402226496,
+            "Hash": "09bb4a91da4c14f158ad01829b9bb3d81eedc85156d884e9a9c483dfe09238c6"
+          }
+        ]
+      },
+      {
+        "Name": "haas-ja-v1.0-dialogue-q4_k.gguf",
+        "Size": "386 MB",
+        "Urls": [
+          "https://huggingface.co/niksedk/Haas-ja-v1.0-dialogue-GGUF/resolve/main/haas-ja-v1.0-dialogue-q4_k.gguf"
+        ],
+        "Aligner": false
+      },
+      {
+        "Name": "haas-ja-v1.0-dialogue-q8_0.gguf",
+        "Size": "656 MB",
+        "Urls": [
+          "https://huggingface.co/niksedk/Haas-ja-v1.0-dialogue-GGUF/resolve/main/haas-ja-v1.0-dialogue-q8_0.gguf"
+        ],
+        "Aligner": false
+      },
+      {
+        "Name": "haas-ja-v1.0-dialogue-f16.gguf",
+        "Size": "1.23 GB",
+        "Urls": [
+          "https://huggingface.co/niksedk/Haas-ja-v1.0-dialogue-GGUF/resolve/main/haas-ja-v1.0-dialogue-f16.gguf"
+        ],
+        "Aligner": false
+      },
+      {
+        "Name": "haas-ja-v1.0-q4_k.gguf",
+        "Size": "386 MB",
+        "Urls": [
+          "https://huggingface.co/cstr/Haas-ja-v1.0-GGUF/resolve/main/haas-ja-v1.0-q4_k.gguf"
+        ],
+        "Aligner": false
+      },
+      {
+        "Name": "haas-ja-v1.0-q8_0.gguf",
+        "Size": "656 MB",
+        "Urls": [
+          "https://huggingface.co/cstr/Haas-ja-v1.0-GGUF/resolve/main/haas-ja-v1.0-q8_0.gguf"
+        ],
+        "Aligner": false
+      },
+      {
+        "Name": "haas-ja-v1.0-f16.gguf",
+        "Size": "1.23 GB",
+        "Urls": [
+          "https://huggingface.co/cstr/Haas-ja-v1.0-GGUF/resolve/main/haas-ja-v1.0-f16.gguf"
+        ],
+        "Aligner": false
+      },
+      {
         "Name": "parakeet-tdt-0.6b-v3-q4_k.gguf",
         "Size": "489 MB",
         "Urls": [
@@ -2079,22 +2171,6 @@
         "Aligner": false
       },
       {
-        "Name": "parakeet-ultra-q4_k.gguf",
-        "Size": "402 MB",
-        "Urls": [
-          "https://huggingface.co/cstr/parakeet-ultra-GGUF/resolve/main/parakeet-ultra-q4_k.gguf"
-        ],
-        "Aligner": false,
-        "Assets": [
-          {
-            "File": "parakeet-ultra-q4_k.gguf",
-            "Repository": "cstr/parakeet-ultra-GGUF",
-            "Bytes": 402226496,
-            "Hash": "09bb4a91da4c14f158ad01829b9bb3d81eedc85156d884e9a9c483dfe09238c6"
-          }
-        ]
-      },
-      {
         "Name": "parakeet-ultra-q8_0.gguf",
         "Size": "674 MB",
         "Urls": [
@@ -2107,22 +2183,6 @@
             "Repository": "cstr/parakeet-ultra-GGUF",
             "Bytes": 674342400,
             "Hash": "ebf1186c3dc7e77f71877a5380a73e39d5c0aaf5cb55e65e56b077b1b2aacef1"
-          }
-        ]
-      },
-      {
-        "Name": "parakeet-ultra-f16.gguf",
-        "Size": "1.26 GB",
-        "Urls": [
-          "https://huggingface.co/cstr/parakeet-ultra-GGUF/resolve/main/parakeet-ultra-f16.gguf"
-        ],
-        "Aligner": false,
-        "Assets": [
-          {
-            "File": "parakeet-ultra-f16.gguf",
-            "Repository": "cstr/parakeet-ultra-GGUF",
-            "Bytes": 1255338880,
-            "Hash": "d717e660ee98189bdb067980ce0a88dc26e8ac9e81388ecf5fac6d4940982395"
           }
         ]
       },
@@ -2404,6 +2464,22 @@
       }
     ],
     "Models": [
+      {
+        "Name": "rumble-2-flash-q8_0.gguf",
+        "Size": "657 MB",
+        "Urls": [
+          "https://huggingface.co/cstr/rumble-2-flash-GGUF/resolve/main/rumble-2-flash-q8_0.gguf"
+        ],
+        "Aligner": false
+      },
+      {
+        "Name": "rumble-2-flash-q4_k.gguf",
+        "Size": "445 MB",
+        "Urls": [
+          "https://huggingface.co/cstr/rumble-2-flash-GGUF/resolve/main/rumble-2-flash-q4_k.gguf"
+        ],
+        "Aligner": false
+      },
       {
         "Name": "qwen3-asr-1.7b-q4_k.gguf",
         "Size": "1.49 GB",

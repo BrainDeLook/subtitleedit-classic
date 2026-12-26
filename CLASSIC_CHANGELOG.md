@@ -6,6 +6,236 @@ This file records changes made by the Classic fork. Version numbers refer to thi
 
 Local development entries below are historical snapshots: the 4.0.25.x increments are included in stable 4.0.27. Their original validation notes describe what was tested at that stage, rather than the current feature inventory. For current coverage, see the README and [5.3 integration report](LOCAL_53_INTEGRATION.md).
 
+## 4.0.30 — Subtitle Edit Classic
+
+### Русский
+- В классический интерфейс перенесены возможности Subtitle Edit 5.5.0. Обновлены редактор, синхронизация, обработка видео и пакетное преобразование.
+- Улучшены навигация по предложенным таймингам и отмена ручных правок. В OCR добавлены фильтр словарных правил и управление видимыми правилами.
+- В отчётах о качестве распознавания и списке ошибок доступны Excel, HTML, TXT и копирование таблицы. В установщик включён консольный конвертер 5.5.0.
+
+### English
+- Adapted features from Subtitle Edit 5.5.0 to the Classic Windows interface, including editor, synchronization, video processing and batch conversion updates.
+- Improved timing review and undo for manual adjustments. Added dictionary rule filtering and bulk actions for visible OCR rules.
+- Export speech quality reports and error lists to Excel, HTML or text, or copy tables. The installer includes the 5.5.0 command-line converter.
+
+Windows x64 · [Changelog](https://github.com/BrainDeLook/subtitleedit-classic/blob/4.0.30/CLASSIC_CHANGELOG.md)
+
+## Local 4.0.29.29 — Subtitle Edit 5.5 RC5 follow-up
+
+- Preserve subtitle labels after the language tag and keep collision counters before the target language in seconv.
+- Support additional MP4-family container names in batch conversion and read text tracks in seconv.
+- Configure the Vision OCR prompt and timeout from Classic and localize OCR and image export controls.
+- Use Skia in all waveform styles and cache the rendered waveform when the playback cursor moves.
+- Highlight ASS/SSA, JSON, MicroDVD and SCC sources in the Classic source editor.
+
+## Local 4.0.29.27 — Subtitle Edit 5.5 RC5
+
+- Default to Skia for the classic waveform style and preserve narrow peaks with min/max envelopes. Update the playhead more frequently during playback.
+- Protect batch translation inputs and output names, preserve title and language suffixes, accept mixed-case MP4 extensions, and stabilize the format list width.
+- Add optional merging for WebVTT cues with identical times, CSV import for Multiple Replace and cache cleanup for waves and spectrograms.
+- Add compatible Vision to burned-in OCR, carry PaddleOCR-VL 1.8 in the local llama.cpp model catalogue, and improve Tesseract preparation for DVD subtitles.
+- Update the Windows audio.cpp packages and embedded localization; fix RTL caret refresh and use read-ahead for Matroska cluster scans on network shares.
+
+## Local 4.0.29.26 — Subtitle Edit 5.5 RC4
+
+- Search backup snapshots and preview the subtitles before restoring.
+- Add typed two-point sync and restore the waveform actions for setting the end time and selecting multiple cues.
+- Protect existing files when a save fails, preserve edits made while saving, and report errors when splitting files into parts.
+- Keep overlapping cue ends when joining, apply Bridge Gaps immediately on OK, and remove redundant dialogue dashes at a blank-line split.
+- Keep filename language suffixes and separate VobSub tracks, including their OCR languages. Read verified Matroska indexes, with a buffered scan for network files when the index cannot be used. The command-line converter reads the requested tracks together.
+- Add Japanese Haas-ja Dialogue models, retain the input language across speech engines, and open Multiple Replace rules from speech post-processing.
+- Preserve spelling highlights when toggling OCR formatting. Refresh nine OCR word lists and the Simplified Chinese, German, Japanese and Korean interface translations.
+
+## Local 4.0.29.22 — Subtitle Edit 5.5 RC3
+
+- Add optional Multiple Replace to speech post-processing and update the Windows CrispASR packages to 0.8.59.
+- Strengthen forced-alignment checks and add `seconv improve-time-codes` for SRT, ASS and SSA.
+- Retry busy responses for compatible AI translation and OCR. Keep the primary AWS Transcribe words when alternative segments are present.
+- Save rule profile gaps in both milliseconds and frames. Add an independent horizontal margin for mpv subtitle preview.
+- Improve caption contrast, confirmation keyboard access, OCR editor font selection, and dialog placement on scaled desktops.
+- Fix punctuation-aware interjections and doubled dialogue dashes. Speed up Portuguese region detection and refresh the translated controls.
+- See the [RC3 check guide in Russian](docs/CLASSIC_55_RC3_CHECK.ru.md).
+
+## Local 4.0.29.21 — Subtitle Edit 5.5 RC2 follow-up
+
+- Use the exact subtitle-start seek in mpv from the editor's shortcuts, bookmarks and other cue navigation commands.
+- Delete selected takes or copy the actor-labelled script from the dubbing workspace.
+- Save, select and remove named sets of Classic common-error rules for speech recognition post-processing.
+- Show per-plugin download progress and require HTTPS for package URLs.
+- Remember the choice to suppress encoding-loss warnings. Restore the warning from Classic editing and appearance settings.
+
+## Local 4.0.29.20 — Subtitle Edit 5.5 RC2
+
+- Preview burned-in subtitles with the FFmpeg player. Improve sync-point scrolling, exact subtitle-start seeking in mpv and waveform loading when restoring an undocked player.
+- Warn about unsupported characters when saving in a legacy encoding and offer UTF-8. Preserve the caret and selection when toggling dialogue dashes. Improve arrow-key movement, word selection and Ctrl+Backspace in subtitle text.
+- Declare the IMSC 1.1 text and image profiles in exported TTML. Improve whole-word matching, culture-sensitive search and replacement, and category management in Multiple Replace.
+- Add optional common-error post-processing, Crisp ASR single-word subtitles, and Azure phrase hints, logging and CJK spacing. Update Crisp ASR to 0.8.58 and audio.cpp to 0.9.8.
+- Add an optional Brown Forest palette and animated empty-player backgrounds. Improve dark themes, italic right-to-left text and ASS color tags. Show plugin update progress and constrain plugin files to their own folders.
+- See the [upstream RC2](https://github.com/SubtitleEdit/subtitleedit/releases/tag/v5.5.0-rc2) and [manual checks in Russian](docs/CLASSIC_55_RC2_CHECK.ru.md).
+
+### Changes from beta21 and RC1
+
+- Add a dubbing workspace for actor voices, cue progress, playback, approval and re-voicing using the Classic audio review and export workflow.
+- Add Azure Speech (MAI Transcribe), default new Crisp ASR profiles to Cohere Transcribe 2, and update Crisp ASR and yt-dlp for Windows.
+- Add Pens and Ribbon waveform styles, Harmonic Traces and Mel Bands spectrograms, more bookmark colors and an errors and bookmarks panel toggle.
+- Align original subtitles in order while accounting for timing offsets. Include the original in automatic backups and reuse waveform data in timing tools.
+- Expand the context options for advanced translation, preserve speaker breaks, reject stale pasted translations and improve batch naming for regional language targets.
+- Add optional toolbar icons and empty-document support for plugins, plus localized catalog descriptions. Improve ASS width checks, report common typos, and recognize the degree and masculine ordinal signs in nOCR.
+- See the [upstream RC1](https://github.com/SubtitleEdit/subtitleedit/releases/tag/v5.5.0-rc1) and the [beta21 and RC1 check guide in Russian](docs/CLASSIC_55_RC1_CHECK.ru.md).
+
+## Local 4.0.29.19 — Subtitle Edit 5.5 beta20
+
+- Add Jais for Arabic and GigaAM Multi v2 and v4 in Crisp ASR. Update the Windows Crisp ASR packages to 0.8.56. Offer MiniCPM5 as a local AI review model and update llama.cpp to b12977.
+- Refresh the common-error rules and review when switching languages. Save manually edited cue timings even when no automatic rule changed the document. Show active text warnings on the inline editor and refresh the waveform when copying a reference-only cue into the working subtitle.
+- Accept typographic apostrophes in spell checking. Preserve accents in image OCR and improve automatic detection of Thai and Greek ANSI subtitles.
+- Edit the DVD Studio Pro STL header from file properties or Batch Convert. Reflow lines after removing line breaks when batch common-error rules are enabled.
+- Keep secondary dialog actions to the left of the main buttons. Clean up in-flight text, SUP and VobSub staging files when `seconv` shuts down through .NET.
+- Refresh German, Italian and Japanese UI strings. See the [upstream beta](https://github.com/SubtitleEdit/subtitleedit/releases/tag/v5.5.0-beta20) and [manual checks in Russian](docs/CLASSIC_55_BETA20_CHECK.ru.md).
+
+## Local 4.0.29.18 — Subtitle Edit 5.5 beta19
+
+- Set the position of the selected grid row and keep both panes scrolled to the edited cue in subtitle comparison.
+- Improve timing when speech matches clearly before or after a cue. Batch Convert normalizes line breaks and runs common-error rules up to three times. English idioms are expanded before machine translation.
+- Add OpenAI Realtime speech synthesis and update the official OpenAI transcription model choices. Compatible server models remain configurable.
+- Update Tesseract for Windows to 5.5.5, refresh Croatian OCR and Macedonian spelling support, and refresh Japanese and Korean localization.
+- Preview a video offset with Apply and retry an FFmpeg download from its dialog. See the [upstream beta](https://github.com/SubtitleEdit/subtitleedit/releases/tag/v5.5.0-beta19) and [manual checks in Russian](docs/CLASSIC_55_BETA19_CHECK.ru.md).
+
+## Local 4.0.29.17 — Subtitle Edit 5.5 beta18
+
+- Rename actors across ASS, SSA and WebVTT with a video preview. Edit the original text directly in the grid, follow the grid's column order in the editor, and undock the video and waveform independently.
+- Append imported plain text to the open subtitle. Remember the last settings section and open subtitle comparison and joining file pickers in the relevant folder. Keep Find matches selected and keep the original column through grid updates. Confirm before discarding an original whose text was removed.
+- Use Parakeet Ultra F16 with Crisp ASR for new settings. Manage the supported local ASR engine settings and cached models, update audio.cpp to 0.9.7, and use optional speech isolation for more precise timing.
+- Fix language-specific common-error rules in Batch Convert, handle unavailable OCR fonts, preserve ñ in nOCR and use the NLLB GET endpoint. Improve long-line replacement and keep the precise waveform playhead position when opening its menu.
+- Refresh the embedded translations, including German, Japanese and Korean. See the [upstream beta](https://github.com/SubtitleEdit/subtitleedit/releases/tag/v5.5.0-beta18) and [manual checks in Russian](docs/CLASSIC_55_BETA18_CHECK.ru.md).
+
+## Local 4.0.29.16 — Subtitle Edit 5.5 beta17
+
+- Preserve embedded forced flags in image OCR. Batch Convert and `seconv` can save all cues, only forced cues, or both files from one recognition pass. The OCR window displays the forced cue count. nOCR keeps accents and dots attached to large letters.
+- Add OpenCode Go. Import and export glossaries in TSV, CSV, text and TBX, and translation dictionaries in JSON, TSV and CSV. OpenAI-compatible translation asks supported servers for the final answer without thinking text.
+- Default new TTS configurations to FireRedTTS3, reorder cloning engines, and update Piper to 1.8.0 with 189 voices including Urdu. Add optional Higgs reference cleanup and trim the hiss at the end of synthesis.
+- Improve Netflix two-frame gap fixes, distinguish warnings from suggestions, and validate frame rates in TTML. Allow combining compatible fixes for one cue.
+- Add Classic and Pastel empty-panel backgrounds, update yt-dlp to 2026.11.23, and refresh German and Japanese localization. See the [upstream beta](https://github.com/SubtitleEdit/subtitleedit/releases/tag/v5.5.0-beta17) and [manual checks in Russian](docs/CLASSIC_55_BETA17_CHECK.ru.md).
+
+## Local 4.0.29.15 — Subtitle Edit 5.5 beta16
+
+- Place the subtitle editor above, below or inside the grid. Add optional single-click focus without seeking and honor the configured split behavior at the playhead. Keep video docked when undocking the waveform. Improve keyboard navigation and accessible control names in the native dialogs.
+- Add local Japanese Irodori TTS and a session-level spoken-text override per cue. Improve timing suggestions using energy, voicing and speech evidence. Keep the selected audio stream for Purfview XXL and support center-channel-only playback in mpv. Update the Whisper Vulkan package with CPU dispatch.
+- Preserve diarization labels and Unicode line separators, use natural translation batch boundaries, and reject duplicate speaker labels in right-to-left dictionary rules. Bundle 55 translation dictionaries, break dialogue at the second speaker name and preserve selection and cancellation in Fix names.
+- Improve settings and command searches, carry bookmark colors in plugin requests and results, and update German, Italian, Japanese and Portuguese labels from the upstream catalog.
+- Add `--remove-unicode-control-chars` and cancelable, staged Blu-ray SUP and VobSub exports in `seconv`. See the [upstream beta](https://github.com/SubtitleEdit/subtitleedit/releases/tag/v5.5.0-beta16) and [manual checks in Russian](docs/CLASSIC_55_BETA16_CHECK.ru.md).
+
+## Local 4.0.29.13 — Subtitle Edit 5.5 beta15
+
+- Undock video or waveform independently. Keep manually resized subtitle columns across layout changes and show specific warnings when hovering tinted cells. Add timeline cue colors and font size, and preserve point-sync markers while excluding display-only reference cues.
+- Keep word boundaries when joining CJK and Thai lines. Render supplementary Han characters with per-run font fallback when a matching font is installed. Improve checked toolbar icon contrast in the Classic dark theme.
+- Recognize more subtitle reports, RTF, CSV, JSON and XML layouts. Preserve PAC code-page choices and recognize Spanish uppercase cues. Correct the line count in Adobe Encore export.
+- Update the local Hy-MT3 catalog, Piper downloads and whisper.cpp 1.9.6. Retry audio track selection while a file opens. Probe FFmpeg Rubber Band support in the background and reuse the result. Refresh bundled translations from beta15.
+- See the [upstream beta](https://github.com/SubtitleEdit/subtitleedit/releases/tag/v5.5.0-beta15) and [manual checks in Russian](docs/CLASSIC_55_BETA15_CHECK.ru.md).
+
+## Local 4.0.29.12 — Subtitle Edit 5.5 beta14
+
+- Add 39 editable translation dictionaries and a review dialog for engine drafts, automatic replacements and suggested alternatives. Repair recoverable line-count changes in advanced translation using the target language's line-breaking rules.
+- Reflow hard-wrapped clipboard text. Open the no-break-after editor from Word Lists, select waveform cues with Ctrl+click, customize original subtitle text color and copy reference-only cues from the Tracks panel. Import Classic panel geometry from Settings XML in the Layout Picker.
+- Pass the original subtitle in external editor plugin requests. Detect a failed native mpv library load and use the existing player recovery dialog.
+- Read text files with fewer copies and retain valid SRT, CSV, Nuendo CSV, TTML and YouTube Timed Text cues when surrounding rows contain bad timings or malformed text.
+- Pin llama.cpp b12675 and CrispEmbed 0.17.21 for Windows. Refresh the Japanese labels used by the Classic controls.
+- See the [upstream beta](https://github.com/SubtitleEdit/subtitleedit/releases/tag/v5.5.0-beta14) and the [manual checks in Russian](docs/CLASSIC_55_BETA14_CHECK.ru.md).
+
+
+## Local 4.0.29.11 — Subtitle Edit 5.5 beta13
+
+- Apply text color to the selection, add custom canvas dimensions to image subtitle export and keep unmodified Delete and Backspace in the subtitle text editor. Show gap warnings on the time cells when the gap column is hidden and show the zero-offset button only with a loaded video.
+- Align video frame grids to the first video frame. Correct end-time preservation during merges, shortening from overlaps, split output counts and overwrite confirmation, and replacement of sync points at the same time.
+- Reduce repeated parsing when opening common text formats, prioritize TTML-family files and speed up Final Cut Pro XML Name import. Preserve the editor's viewport during inverse selection and undo/redo.
+- Ask where to save the MKV when starting burned-in subtitle removal. Isolate temporary PaddleOCR downloads, update the Windows FFmpeg download to 9.1 and update the shared CrispEmbed runtime to 0.17.20.
+- Preserve Unicode and cue IDs in ChatGPT batch requests and accept fenced JSON replies. Refresh the bundled German, Italian, Japanese, Korean and Turkish translations for ported controls.
+- Local Windows build for [upstream beta13](https://github.com/SubtitleEdit/subtitleedit/releases/tag/v5.5.0-beta13). See the [verification guide in Russian](docs/CLASSIC_55_BETA13_CHECK.ru.md).
+
+## Local 4.0.29.10 — Subtitle Edit 5.5 beta11 and beta12
+
+- Add ProPainter for supported Windows x64 systems, keep the existing removal timeline, and make dark-edge expansion optional in the inpainting mask. Share an optional output suffix across hard-sub export, embedded-subtitle editing, and video cutting.
+- Add a configurable subtitle-end playback shortcut, an optional Adjust all times toolbar button, a persistent video offset control, and persistent point-sync markers. Reload the waveform when the front center channel toggle changes and clear stale text selections after replacing editor text.
+- Improve timing import from embedded and binary subtitle tracks. Add Unknown 108 and Word import, improve plain-text and structured-text detection, and preserve left/right D-Cinema positioning.
+- Add Batch Convert style deletion, actor/style casing filters, and faster subtitle loading. Keep cue identifiers during ChatGPT batch translation, improve merged-cue recovery, and refresh the supported translation model list.
+- Show bitmap OCR source images alongside recognized subtitles. Improve Dutch OCR and PaddleOCR download cleanup. Update Crisp ASR and audio.cpp, add Rumble-2-Flash and ZONOS3-Mini, and refresh model ordering and translations.
+- Local Windows build for the pinned upstream `v5.5.0-beta12`. See the [combined verification guide in Russian](docs/CLASSIC_55_BETA11_12_CHECK.ru.md).
+
+## Local 4.0.29.9 — burned-in removal timeline navigation
+
+- Added a visible horizontal scrollbar below the removal waveform, with a proportional thumb and synchronized zoom, resize and cue navigation. Scrolling changes the viewport without changing removal intervals or the preview frame.
+- Kept navigation available for silent videos and while waveform extraction is pending. Seeking outside the visible interval now reveals the requested frame.
+- The detection workflow remains Video OCR first, then removal using the detected cue intervals; existing editor subtitles are an optional manual timing source, not automatic hardcoded-text detection.
+
+## Local 4.0.29.8 — unpublished 5.5 beta10 integration
+
+- Integrated the pinned beta10 delta (`842f40b999bf359ad6816a12f9a426f0b661eadb`) while retaining Classic Windows Forms, existing commands and grouped menus. Source scope covers all 14 release entries and 61 changed paths.
+- Added optional mpv video-flip controls and a configurable shortcut, embedded video start-time-code access in the offset dialog, and a cancellable online-loading window that waits for the current player to become ready.
+- Added editor-only YTT pen names, localized numbered copies and named pen menus. Completed the missing bitmap Move captions workflow with all/selected-cue actions, letterbox ratios, baseline alignment by default and relative-position preservation.
+- Updated nOCR factory glyphs and heavy/thin ł, detached ogonek and composed-letter handling while retaining personal training.
+- Added PLaMo 3 Translate 8B/2B completion support, isolated managed-model prompt/sampling, advanced retry temperatures and unique bounded history, and external-server AI context generation with current Extra request JSON. Updated Italian, Japanese and Korean localization fallbacks.
+- Validated the Release build with zero errors and 1331 passing integration checks, plus 39 final media/YTT/binary rechecks. Reviewed changed native dialogs, compact layouts and real mpv reflection; corrected shortcut dispatch and layout issues found there. Package and installation evidence is recorded separately in the [beta10 completion record](docs/CLASSIC_55_BETA10_COMPLETION.md). This is a local beta update; no stable publication, paid API testing or new large-model inference is claimed. See the [combined check guide](docs/CLASSIC_55_BETA10_CHECK.ru.md).
+
+## Local 4.0.29.7 — unpublished native interface review
+
+- Reviewed 25 production windows in an isolated native Windows session, including compact layouts, scrolling and selected nested settings. Retained Classic menus and commands.
+- Keep background-music progress, status and result actions visible while settings scroll. Show the complete OCR keep-existing-cues option and translated local TTS download buttons and cast headers.
+- Keep Batch format/encoding controls accessible at minimum size; prevent bitmap-export controls from clipping and video-tool actions from being pushed offscreen by long paths or toolbars.
+- Stop the spelling group overlapping additional Classic settings. Localize advanced translation settings and explain unavailable ASS preview dependencies instead of leaving an unexplained black preview.
+- Validated the build with 1,225 passing checks, native video playback in ASS effects and manual rechecks of corrected layouts. This does not constitute inference testing for every AI engine or paid API validation. See the [interface review record](docs/CLASSIC_55_INTERFACE_REVIEW.md).
+
+## Local 4.0.29.6 — unpublished usability corrections
+
+- Completed the native burned-in removal review workflow: editable waveform intervals, frame/cue navigation, automatic preview, inclusion checkboxes, editable rectangles, method-specific settings and remembered parameters. Added a visible output path and separate open-video/show-folder actions.
+- Report an empty detected mask instead of producing an unchanged video. Preserve cancellation, destination rollback and silent-video editing.
+- Corrected positive media-origin padding in both timing review waveforms. Closing audio synchronization during analysis now cancels and closes the window.
+- Added progress, an explicit result path and result-opening actions to background music processing.
+- Validated with 1,215 current integration checks and 1,215 retained compatibility checks, plus an interactive removal export and resized native windows. No paid services or new large-model inference were exercised. See the [local review record and check guide](docs/CLASSIC_55_REMOVAL_REVIEW.ru.md).
+
+## Local 4.0.29.5 — unpublished 5.5 beta9 integration
+
+- Integrated the pinned beta9 delta (`295bbace0db39af5b2b8ac51541e74422e5a4284`) in the existing WinForms interface, retaining Classic commands and grouped menus.
+- Unified positive file-start timestamps across FFmpeg/mpv playback, frame stepping, waveform/spectrum caches, selected and whole-file speech workflows, OCR ranges/refinement, references, cutting and removal masks. Distinguish an absolute Matroska end from elapsed media duration.
+- Preserve positive short cues in temporary ASS on copies, apply cut/SMPTE offsets once, and resolve Copy audio against the selected streams and output container. Reflect fallback encoding in controls and target-size estimates. Retain TTML paragraph colors and safe ASS/SSA Effect fields; improve short Arabic-script ANSI detection.
+- Added a distinct OpenAI-compatible advanced translator across ordinary/joint/Batch/CLI workflows, optional model/key fields, bounded reasoning-aware retries, current-value model browsing and intentional credential/model clearing.
+- Updated final beta9 nOCR recognition, composed/touching glyph handling and embedded Latin factory data while preserving personal training. Ultra q4_k is the initial Parakeet choice without replacing saved selections.
+- Added native URL download-and-open with configured FFmpeg merging, subtitle selection, cancellation and rollback. Improved filtered-empty pickers, dialog keyboard/drop behavior, searchable font access and German/Japanese localization fallbacks.
+- This is a local update, not a stable release. See the [validation record](docs/CLASSIC_55_BETA9_COMPLETION.md) and [combined check guide](docs/CLASSIC_55_BETA9_CHECK.ru.md). Paid API calls, new large-model inference, real public URL downloads and interactive playback acceptance are separate verification boundaries.
+
+## Local 4.0.29.4 — unpublished 5.5 beta1–beta8 integration
+
+- Completed the fixed integration inventory through upstream beta8 (`21becdbcbe401816dd8c4958e01e7444854dbd99`) while retaining the native Windows Forms editor, existing Classic commands and grouped menus. Platform differences and verification boundaries are recorded separately from implementation coverage.
+- Added optional subtitle tracks, bounded video thumbnails, remembered real/empty waveform selection, independent original-subtitle timing with Undo and a read-only choice for mismatched files. Track layout remains stable during playback and repeated resizing.
+- Added an optional quality-control panel with issue navigation, safe fixes, bookmarks and editing of individual ASS override blocks. Added multiline three-color bookmarks, searchable settings, an optional editable Actor field, theme-colored toolbar icons, formatting-preserving comparison and native offline help.
+- Completed burned-in subtitle removal with editable regions and intervals, original/mask/result preview, blur, black boxes, delogo, optional MI-GAN streaming and transactional export retaining other streams. AI downloads remain explicit actions.
+- Completed marked-word ASS effects, shared overlapping SUP composition, image text-layout profiles, SD pixel-aspect presets and independent ASS layout resolution in the CLI. Added Teletext row/alignment editing and baseline alignment for bitmap subtitles.
+- Updated track metadata selection, dictionary handling, window placement, column captions, spelling interaction and embedded localization adapted from beta8. File-saving, translation, TTS, ASR and OCR changes from the earlier local previews are included.
+- This is a local update, not a GitHub release. Paid APIs, newly downloaded large-model inference, physical DVD hardware and vendor GPU execution are outside automated acceptance. See the [coverage and validation record](docs/CLASSIC_55_PROGRESS.md) and [combined check guide](docs/CLASSIC_55_CHECK.ru.md).
+
+## Local 4.0.29.3 — unpublished 5.5 beta8 integration preview
+
+- Added the explicitly requested beta8 scope: CrispASR 0.8.54, CrispEmbed 0.17.19, a checksum-verified Tesseract 5.5.4 updater retaining traineddata, optional local translation keys, keyless compatible requests and start/end-specific shot retiming.
+- Completed the main file-saving block: actual format retention, consistent favorite-first picker/writer ordering, extension routing and long time-code handling up to 9999 hours in supported formats. Source subtitles retain their own save format.
+- Updated audio.cpp to 0.9.5 and enabled KugelAudio reference voices, preserving the chosen cloning engine and refreshed voice selections. Tightened loaded-clip playback completion and native TTS dialog focus/delete behavior.
+- Updated llama.cpp/models, advanced response validation and custom request JSON. Shared translation settings and CLI aliases preserve explicit options, formatting and optional local-server credentials.
+- Added bilingual Batch export with configurable original/translation ASS styles, including multiple target languages and transport-stream routes.
+- Added managed WhisperX cache handling, GPU/build hints, CJK active-word handling, SMPTE-aware selected ASR cuts and a resizable completed-files report. Quick toolbar actions respect multi-row ASR/translation selections.
+- Added ASS LayoutRes/YCbCr Matrix properties and resampling support without replacing unrelated headers/styles.
+- Classic Windows Forms is retained. This revision does not claim complete 5.5 parity; see [progress and verification limits](docs/CLASSIC_55_PROGRESS.md), the [beta8 scope](docs/CLASSIC_55_BETA8_SCOPE.md) and [combined checks](docs/CLASSIC_55_CHECK.ru.md). No paid API or new large-model inference is part of validation.
+
+## Local 4.0.29.2 — unpublished 5.5 integration preview
+
+- Updated language/encoding detection, SMPTE header detection, integral-millisecond timing changes and safe shot-change proposals.
+- Ported EBU STL symbol, long-caption, alignment and header fixes; corrected teletext packet bandwidth calculation, WebVTT italic copying and D-Cinema rational EditRate handling.
+- Replaced repeated whole-track TTS merges with PCM region mixing, preserving overlaps and late clip tails. Improved early-paused speech playback and mpv initialization handling.
+- Updated CrispASR to 0.8.53 with verified Windows runtime hashes; added Haas-ja, Granite Speech 5.0 and Qwen3 ForcedAligner Ultra catalog entries, backend-aware Auto VAD and unresolved-timing navigation.
+- Added conditional OCR user-rule persistence, dictionary-aware preview/editing and legacy ANSI rule-file handling.
+- Preserved Classic Windows Forms. This batch implements part of the fixed 5.5 beta1–beta7 plan; it does not claim complete parity. See [progress and verification limits](docs/CLASSIC_55_PROGRESS.md) and [manual checks](docs/CLASSIC_55_CHECK.ru.md).
+
+## Local 4.0.29.1 — unpublished follow-up
+
+- Fixed accessibility of the custom Classic combo box: expose its MSAA combo role and current value, notify assistive technology when the value changes, and label the Word lists language selector. Native checks include an actual Windows accessibility event.
+- Replaced generic audit references for 150 v5.4.0 changelog records with owning source files, relevant test sources and explicit verification limits. Corrected the mistaken exclusion of the screen-reader language-selection fix.
+- Updated integration/build/check documents to distinguish published stable 4.0.29 from historical local revisions and this unpublished follow-up. No paid service, model download or hardware certification is claimed.
 
 ## 4.0.29 — Stable
 
@@ -21,7 +251,7 @@ Local development entries below are historical snapshots: the 4.0.25.x increment
 - Added second-subtitle offset/font handling, offset-aware paste, complete frame-move scopes, text-column-only spelling, remembered spell-check placement, error selection, image colour picking, dictionary uninstall and favourite-first Save as. Corrected Unicode word-list navigation and right-click removal.
 - Added music-line preservation across translation routes, exact language-variant retention, bounded reasoning-only retries, remote model refresh, browser-cookie selection for video URLs, the Ollama CLI alias, Whisper 1.9.5 help, DashScope multipart formatting and forced-aligner preflight/failure policy.
 - Corrected batch target FPS without retiming twice (including TS routes), guarded non-RTL text, added the native batch divider, made rapid relative seeks accumulate without blocking the UI, and connected exact raw AAC duration to mpv. Long editor labels wrap at large UI font sizes.
-- Adapted pinned new-control translations for 36 locales, preserving Classic XML/Russian/English labels. Fork-only explanations without an upstream translation retain English fallback; exact coverage and all validation boundaries are documented in the [completion record](docs/CLASSIC_54_COMPLETION.md). This is a local package, not a GitHub release.
+- Adapted pinned new-control translations for 36 locales, preserving Classic XML/Russian/English labels. Fork-only explanations without an upstream translation retain English fallback; exact coverage and all validation boundaries are documented in the [completion record](docs/CLASSIC_54_COMPLETION.md). These historical local changes are included in stable 4.0.29.
 
 - Local 4.0.28.56: moved the in-place selected-row translation action into the existing Classic selected-lines translation submenu. Renamed it “Translate and replace in place…” and clarified the preservation/context behavior in its tooltip and dialog title. Removed the duplicate top-level context command; retained the original Classic translation action. Native checks cover nested placement, selection/apply/cancel/Undo, availability and Russian/English labels.
 
@@ -29,7 +259,7 @@ Local development entries below are historical snapshots: the 4.0.25.x increment
 
 - Made the normal SDK build independent of the installed Classic executable: updated the core C# language setting, generated UI/core assembly metadata before compilation, and enabled modern WinForms resource generation. Added a reproducible build script with version checks for UI, core and CLI; included resource runtime libraries, binding redirects and redistribution notices in both packaging paths. The installed local package remains unchanged by this build-only follow-up.
 
-The upstream v5.4.0 functional integration is packaged locally as Classic 4.0.28.54 and remains unpublished. See the [fixed-scope coverage and validation](docs/UPSTREAM_5_4_STATUS.md) and [consolidated Russian check guide](docs/CLASSIC_54_CHECK.ru.md). Classic retains Windows Forms; Avalonia themes and platform redesigns are outside this adaptation.
+The upstream v5.4.0 functional integration was first packaged locally as Classic 4.0.28.54 and is included in stable 4.0.29. See the [fixed-scope coverage and validation](docs/UPSTREAM_5_4_STATUS.md) and [consolidated Russian check guide](docs/CLASSIC_54_CHECK.ru.md). Classic retains Windows Forms; Avalonia themes and platform redesigns are outside this adaptation.
 
 - Ported the new SubRip reader/writer, TTML/iTunes span handling and SCC coding; preserved the old YouTube format alias and prevented namespace-less TTML from taking over YTT files.
 - Added YTT pens/positions/styles, subtitle-to-audio alignment and selected audio-track shifting. Negative track shifts preserve the timestamps of unselected streams.

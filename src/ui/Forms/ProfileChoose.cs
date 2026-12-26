@@ -111,8 +111,9 @@ namespace Nikse.SubtitleEdit.Forms
             DialogResult = DialogResult.Cancel;
         }
 
-        private void listViewProfiles_DoubleClick(object sender, EventArgs e)
+        private void listViewProfiles_DoubleClick(object sender, MouseEventArgs e)
         {
+            if (e.Button != MouseButtons.Left || listViewProfiles.GetItemAt(e.X, e.Y) == null) return;
             if (listViewProfiles.SelectedItems.Count > 0)
             {
                 buttonOK_Click(sender, e);

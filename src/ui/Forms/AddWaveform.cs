@@ -339,6 +339,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ReadWaveFile(string targetFile, int delayInMilliseconds)
         {
+            delayInMilliseconds += MediaTimeline.ForFile(SourceVideoFileName).OffsetMilliseconds;
             labelProgress.Text = LanguageSettings.Current.AddWaveform.GeneratingPeakFile;
             Refresh();
 

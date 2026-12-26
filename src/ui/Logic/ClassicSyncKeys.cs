@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows.Forms;
 using Nikse.SubtitleEdit.Core.Common;
 
@@ -12,6 +12,26 @@ namespace Nikse.SubtitleEdit.Logic
             var step = Math.Max(1, Configuration.Settings.Tools.MoveStartEndMs) / 1000.0;
             if (Matches(key, shortcuts.MainAdjustStartXMsBack) || Matches(key, shortcuts.MainAdjustEndXMsBack)) return -step;
             if (Matches(key, shortcuts.MainAdjustStartXMsForward) || Matches(key, shortcuts.MainAdjustEndXMsForward)) return step;
+            var general = Configuration.Settings.General;
+            var frame = general.CurrentFrameRate >= 10 ? 1.0 / general.CurrentFrameRate : .04;
+            if (Matches(key, shortcuts.MainVideo1FrameLeft)) return -frame;
+            if (Matches(key, shortcuts.MainVideo1FrameRight)) return frame;
+            if (Matches(key, shortcuts.MainVideoXSMsLeft)) return -general.SmallDelayMilliseconds / 1000.0;
+            if (Matches(key, shortcuts.MainVideoXSMsRight)) return general.SmallDelayMilliseconds / 1000.0;
+            if (Matches(key, shortcuts.MainVideoXLMsLeft)) return -general.LargeDelayMilliseconds / 1000.0;
+            if (Matches(key, shortcuts.MainVideoXLMsRight)) return general.LargeDelayMilliseconds / 1000.0;
+            if (Matches(key, shortcuts.MainVideo1000MsLeft)) return -1;
+            if (Matches(key, shortcuts.MainVideo1000MsRight)) return 1;
+            if (Matches(key, shortcuts.MainVideo3000MsLeft)) return -3;
+            if (Matches(key, shortcuts.MainVideo3000MsRight)) return 3;
+            if (Matches(key, shortcuts.MainVideo5000MsLeft)) return -5;
+            if (Matches(key, shortcuts.MainVideo5000MsRight)) return 5;
+            if (Matches(key, shortcuts.MainVideo100MsLeft)) return -.1;
+            if (Matches(key, shortcuts.MainVideo100MsRight)) return .1;
+            if (Matches(key, shortcuts.MainVideo500MsLeft)) return -.5;
+            if (Matches(key, shortcuts.MainVideo500MsRight)) return .5;
+            if (key == Keys.Left && string.IsNullOrEmpty(shortcuts.MainVideo1000MsLeft)) return -1;
+            if (key == Keys.Right && string.IsNullOrEmpty(shortcuts.MainVideo1000MsRight)) return 1;
             var direction = (key & Keys.KeyCode) == Keys.Left ? -1 : (key & Keys.KeyCode) == Keys.Right ? 1 : 0;
             var modifiers = key & Keys.Modifiers;
             if (direction == 0) return null;

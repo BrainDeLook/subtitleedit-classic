@@ -1,5 +1,6 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Nikse.SubtitleEdit.Logic.ClassicCast;
 using Nikse.SubtitleEdit.Logic.SpeechToText;
 using System;
 using System.Collections.Generic;
@@ -9,7 +10,6 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,17 +21,18 @@ namespace Nikse.SubtitleEdit.Logic.VideoOcr
     public static class ClassicCrispVideoOcr
     {
         public static string ModelFolder => Path.Combine(ClassicPaddleOcr.Root,"CrispEmbed","models");
-        public static string PinnedVersion(string variant)=>variant=="cpu" ? "0.17.14" : "0.17.14";
-        public static string EngineFolder(string variant) => Path.Combine(ClassicPaddleOcr.Root,"CrispEmbed",PinnedVersion(variant),variant);
+        private const string PinnedVersion = "0.17.21";
+        public static string EngineFolder(string variant) => Path.Combine(ClassicPaddleOcr.Root,"CrispEmbed",PinnedVersion,variant);
         public static string Executable(string variant,string name) => Directory.Exists(EngineFolder(variant))
             ? Directory.GetFiles(EngineFolder(variant),name+".exe",SearchOption.AllDirectories).FirstOrDefault() ?? Path.Combine(EngineFolder(variant),name+".exe")
             : Path.Combine(EngineFolder(variant),name+".exe");
         private static readonly Dictionary<string,string> Hashes=new Dictionary<string,string>
         {
-            ["cpu"]="1fab4a2ee5cd140f5b526b75ccaddf4c98fd0e69aa6a64bcd2b8a340890abfe8",
-            ["vulkan"]="ff20fc3d9775a66c13932068c5aca1c18c1a13fc7af4be27e40eb935f9d17227",
-            ["cuda"]="5871d45f9fd5a05f4f16b0c8556f111eea28b89162d32059a78bec1102667c93"
+            ["cpu"]="49dd1ad4cf05acb6bf58c2390fb1f21af8225c3d61cfa2ef88d7806e997a4619",
+            ["vulkan"]="0ced92b53b4041be83f18d42c221b0c86a70d18ca182b4984a05ef7534eaf917",
+            ["cuda"]="59062aa554d16d8f6923d0cf65d2d88d29917e7597b4dbdf1480b17b6fc5b79f"
         };
+        private static readonly SemaphoreSlim InstallLock = new SemaphoreSlim(1);
         public static CrispEmbedModel SelectedModel(ClassicVideoOcrOptions options)
         {
             var backend=ClassicCrispOcrCatalog.VideoBackends().FirstOrDefault(b=>b.Name==options.CrispBackend) ?? ClassicCrispOcrCatalog.VideoBackends().First();
@@ -39,40 +40,46 @@ namespace Nikse.SubtitleEdit.Logic.VideoOcr
         }
         public static async Task EnsureInstalledAsync(ClassicVideoOcrOptions options,CancellationToken cancel,IProgress<SpeechProgress> progress)
         {
-            var variant=options.CrispVariant;
-            if(!Hashes.ContainsKey(variant)) throw new ArgumentException("Unsupported CrispEmbed build");
-            var target=EngineFolder(variant);
-            if(!File.Exists(Executable(variant,"crispembed")) || !File.Exists(Path.Combine(target,".complete")))
+            await EnsureRuntimeAsync(options.CrispVariant,cancel,progress).ConfigureAwait(false);
+            var model=SelectedModel(options);
+            await EnsureModel(model.Name,model.Url,model.MinimumSizeBytes,cancel,progress).ConfigureAwait(false);
+            if(model.HasDetector) await EnsureModel(model.DetectorName,model.DetectorUrl,model.MinimumDetectorSizeBytes,cancel,progress).ConfigureAwait(false);
+        }
+        public static async Task EnsureRuntimeAsync(string variant,CancellationToken cancel,IProgress<SpeechProgress> progress)
+        {
+            if (!Hashes.TryGetValue(variant, out var hash)) throw new ArgumentException("Unsupported CrispEmbed build");
+            await InstallLock.WaitAsync(cancel).ConfigureAwait(false);
+            try
             {
-                var name="crispembed-windows-x86_64"+(variant=="cpu" ? "" : "-"+variant)+".zip";
-                var archive=Path.Combine(ClassicPaddleOcr.Root,"Downloads",name);
-                var stage=Path.Combine(Path.GetTempPath(),"secrispocr_"+Guid.NewGuid().ToString("N").Substring(0,12));
+                var target = EngineFolder(variant);
+                var complete = Path.Combine(target, ".complete");
+                if (File.Exists(complete) && File.Exists(Executable(variant, "crispembed")) && File.Exists(Executable(variant, "crispembed-server")))
+                    return;
+
+                var name = "crispembed-windows-x86_64" + (variant == "cpu" ? "" : "-" + variant) + ".zip";
+                var job = Path.Combine(Path.GetTempPath(), "secrispocr_" + Guid.NewGuid().ToString("N"));
+                var archive = Path.Combine(job, name);
+                var stage = Path.Combine(job, "extracted");
                 try
                 {
-                    if(!ValidHash(archive,Hashes[variant]))
-                        await ClassicSpeechDownload.DownloadFileAsync("https://github.com/CrispStrobe/CrispEmbed/releases/download/v"+PinnedVersion(variant)+"/"+name,archive,false,cancel,progress).ConfigureAwait(false);
-                    if(!ValidHash(archive,Hashes[variant])) throw new InvalidDataException("CrispEmbed archive checksum mismatch");
+                    await ClassicSpeechDownload.DownloadFileAsync("https://github.com/CrispStrobe/CrispEmbed/releases/download/v" + PinnedVersion + "/" + name, archive, false, cancel, progress).ConfigureAwait(false);
+                    await ClassicVoiceAssets.CheckHashAsync(archive, hash, cancel).ConfigureAwait(false);
                     progress?.Report(new SpeechProgress{Message="Extracting CrispEmbed"});
                     await Task.Run(()=>ClassicSpeechDownload.Extract(archive,stage,cancel),cancel).ConfigureAwait(false);
-                    if(Directory.GetFiles(stage,"crispembed-server.exe",SearchOption.AllDirectories).Length==0) throw new InvalidDataException("CrispEmbed server was not found in the archive");
+                    if (Directory.GetFiles(stage, "crispembed.exe", SearchOption.AllDirectories).Length == 0 ||
+                        Directory.GetFiles(stage, "crispembed-server.exe", SearchOption.AllDirectories).Length == 0)
+                        throw new InvalidDataException("CrispEmbed executables were not found in the archive");
                     Directory.CreateDirectory(target);
                     foreach(var file in Directory.GetFiles(stage,"*",SearchOption.AllDirectories))
                     {
                         cancel.ThrowIfCancellationRequested(); var destination=ClassicSpeechDownload.SafeArchivePath(target,file.Substring(stage.Length+1));
                         Directory.CreateDirectory(Path.GetDirectoryName(destination));File.Copy(file,destination,true);
                     }
-                    File.WriteAllText(Path.Combine(target,".complete"),Hashes[variant]);
+                    File.WriteAllText(complete, hash);
                 }
-                finally {if(Directory.Exists(stage))Directory.Delete(stage,true);if(File.Exists(archive))File.Delete(archive);}
+                finally { if (Directory.Exists(job)) Directory.Delete(job, true); }
             }
-            var model=SelectedModel(options);
-            await EnsureModel(model.Name,model.Url,model.MinimumSizeBytes,cancel,progress).ConfigureAwait(false);
-            if(model.HasDetector) await EnsureModel(model.DetectorName,model.DetectorUrl,model.MinimumDetectorSizeBytes,cancel,progress).ConfigureAwait(false);
-        }
-        private static bool ValidHash(string file,string expected)
-        {
-            if(!File.Exists(file)) return false;
-            using(var input=File.OpenRead(file))using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(input)).Replace("-","").ToLowerInvariant()==expected;
+            finally { InstallLock.Release(); }
         }
         private static async Task EnsureModel(string name,string url,long minimum,CancellationToken cancel,IProgress<SpeechProgress> progress)
         {

@@ -1,6 +1,9 @@
 ﻿using System;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Xml;
 using Nikse.SubtitleEdit.Logic;
 using System.Windows.Forms;
 
@@ -26,6 +29,8 @@ namespace Nikse.SubtitleEdit.Forms
         private bool _loading = true;
 
         public bool ShowVideoControls { get; set; }
+        public string ImportedSizes { get; private set; }
+        private int _importedLayout = -1;
 
         public LayoutPicker(int initialLayout, bool showVideoControls)
         {
@@ -42,7 +47,44 @@ namespace Nikse.SubtitleEdit.Forms
             AcceptButton = buttonOk;
             _layout = initialLayout;
             UpdateButtons(initialLayout);
+
+            var import = new Button { AutoSize = true, Left = checkBoxHideVideoControls.Right + 18,
+                Top = buttonOk.Top, Text = ClassicLocalization.Text("Импорт расположения…", "Import layout…") };
+            import.Click += (_, _) =>
+            {
+                using var file = new OpenFileDialog { Filter = "Settings XML (*.xml)|*.xml", CheckFileExists = true };
+                if (file.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    var layout = ReadLayout(file.FileName);
+                    ImportedSizes = layout.Sizes;
+                    _layout = _importedLayout = layout.Number;
+                    checkBoxHideVideoControls.Checked = layout.ShowVideo;
+                    UpdateButtons(_layout);
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or XmlException)
+                {
+                    MessageBox.Show(this, error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            };
+            Controls.Add(import);
         }
+
+        internal static (int Number, string Sizes, bool ShowVideo) ReadLayout(string fileName)
+        {
+            using var reader = XmlReader.Create(fileName, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+            var document = new XmlDocument { XmlResolver = null };
+            document.Load(reader);
+            var general = document.DocumentElement?.SelectSingleNode("General");
+            if (!int.TryParse(general?.SelectSingleNode("LayoutNumber")?.InnerText, out var number) || number < 0 || number > 11)
+                throw new InvalidDataException(ClassicLocalization.Text("В файле нет поддерживаемой раскладки Classic.", "This file does not contain a supported Classic layout."));
+            var sizes = general.SelectSingleNode("LayoutSizes")?.InnerText;
+            var show = general.SelectSingleNode("ShowVideoControls")?.InnerText;
+            var validatedSizes = string.IsNullOrEmpty(sizes) || !sizes.Split(',').All(size => int.TryParse(size, out var value) && value >= 0) ? null : sizes;
+            return (number, validatedSizes, !bool.TryParse(show, out var visible) || visible);
+        }
+
+        public string GetImportedSizes() => _layout == _importedLayout ? ImportedSizes : null;
 
         private void UpdateButtons(int initialLayout)
         {

@@ -64,6 +64,7 @@ namespace Nikse.SubtitleEdit.Logic.ClassicExport
         private readonly MemWriter _packetWriter = new MemWriter(0x800 * 16);
 
         private readonly string _subFileName;
+        private readonly FileShare _fileShare = FileShare.Read;
         private FileStream _subFile;
         private readonly StringBuilder _idx;
         private readonly int _screenWidth;
@@ -81,6 +82,11 @@ namespace Nikse.SubtitleEdit.Logic.ClassicExport
         private readonly IReadOnlyList<Color> _palette;
 
         public VobSubWriter(string subFileName, int screenWidth, int screenHeight, int bottomMargin, int leftRightMargin, int languageStreamId, Color pattern, Color emphasis1, bool useInnerAntiAliasing, DvdSubtitleLanguage language)
+            : this(subFileName, screenWidth, screenHeight, bottomMargin, leftRightMargin, languageStreamId, pattern, emphasis1, useInnerAntiAliasing, language, false)
+        {
+        }
+
+        public VobSubWriter(string subFileName, int screenWidth, int screenHeight, int bottomMargin, int leftRightMargin, int languageStreamId, Color pattern, Color emphasis1, bool useInnerAntiAliasing, DvdSubtitleLanguage language, bool allowSharedDelete)
         {
             _subFileName = subFileName;
             _screenWidth = screenWidth;
@@ -94,7 +100,8 @@ namespace Nikse.SubtitleEdit.Logic.ClassicExport
             _languageName = language.NativeName;
             _languageNameShort = language.Code;
             _idx = CreateIdxHeader();
-            _subFile = new FileStream(subFileName, FileMode.Create);
+            _fileShare = FileShare.Read | (allowSharedDelete ? FileShare.Delete : FileShare.None);
+            _subFile = new FileStream(subFileName, FileMode.Create, FileAccess.ReadWrite, _fileShare);
         }
 
         /// <summary>
@@ -417,7 +424,11 @@ namespace Nikse.SubtitleEdit.Logic.ClassicExport
             // during WriteParagraph, i.e. after the header template was built in the
             // constructor - so its palette entry is patched in here, at write time.
             var idx = _idx.ToString().Replace(Emphasis2PalettePlaceholder, ToHexColor(_emphasis2));
-            File.WriteAllText(idxFileName, idx.Trim());
+            using (var stream = new FileStream(idxFileName, FileMode.Create, FileAccess.Write, _fileShare))
+            using (var writer = new StreamWriter(stream))
+            {
+                writer.Write(idx.Trim());
+            }
         }
 
         private StringBuilder CreateIdxHeader()

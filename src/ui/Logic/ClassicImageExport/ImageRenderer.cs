@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -25,6 +25,8 @@ public static class ImageRenderer
         {
             bitmap = Replace(bitmap, Rotate(bitmap, ip.TagRotation));
         }
+
+        bitmap = Replace(bitmap, ExportPixelAspect.Apply(bitmap, ip.PixelAspectRatio));
 
         if (ip.AlphaPercent >= 100)
         {
@@ -181,13 +183,6 @@ public static class ImageRenderer
         var lineMetrics = MeasureLines(lines, fonts);
         var baselines = GetBaselineOffsets(lineMetrics, lineSpacing);
 
-        // Create oversized temporary bitmap for rendering (with fixed margin for effects)
-        var tempWidth = Math.Max(4000, ip.ScreenWidth);
-        var tempHeight = Math.Max(2000, ip.ScreenHeight);
-        using var tempBitmap = new SKBitmap(tempWidth, tempHeight);
-        using var tempCanvas = new SKCanvas(tempBitmap);
-        tempCanvas.Clear(SKColors.Transparent);
-
         // Render text to temporary bitmap to measure actual bounds.
         // textStartY must be at least as large as the ascent + effects so the top of
         // the first line is never above y=0 in the temp bitmap.
@@ -204,8 +199,63 @@ public static class ImageRenderer
         }
         var textStartX = (int)(Math.Abs(shadowWidth) + Math.Abs(outlineWidth) + margin + effectMargin);
         var textStartY = (int)(lineMetrics[0].Ascent + Math.Abs(shadowWidth) + Math.Abs(outlineWidth) + margin + effectMargin);
-        RenderTextToCanvas(tempCanvas, lines, ip, effects, fonts, textStartX, textStartY, baselines,
-            outlineColor, shadowColor, outlineWidth, shadowWidth);
+        // Oversized scratch canvas (with fixed margin for effects). At 4000x2000 it is 32 MB that
+        // has to be cleared and scanned for the drawn bounds on every line - most of the time an
+        // export spends per subtitle. The classic path first tries a canvas sized from the text
+        // with a wide safety margin: it has the same origin, so whatever lands inside it is the
+        // same pixels. Should the drawing reach its right or bottom edge (or draw nothing), the
+        // line is drawn again on the full-size canvas, so the result never depends on the guess.
+        var fullWidth = Math.Max(4000, ip.ScreenWidth);
+        var fullHeight = Math.Max(2000, ip.ScreenHeight);
+        var tempWidth = fullWidth;
+        var tempHeight = fullHeight;
+        if (effects == null)
+        {
+            var estimatedWidth = 0f;
+            foreach (var line in lines)
+            {
+                var lineWidth = 0f;
+                foreach (var segment in line)
+                {
+                    var font = fonts.Get(segment);
+                    lineWidth += font.MeasureText(segment.Text) + font.Size;
+                }
+
+                estimatedWidth = Math.Max(estimatedWidth, lineWidth);
+            }
+
+            var estimatedHeight = textStartY + baselines[baselines.Length - 1] + lineMetrics[lineMetrics.Length - 1].Descent;
+            tempWidth = (int)Math.Min(fullWidth, 2 * textStartX + estimatedWidth * 1.5f + 256);
+            tempHeight = (int)Math.Min(fullHeight, 2 * textStartY + estimatedHeight + 256);
+        }
+
+        var tempBitmap = RenderScratch(tempWidth, tempHeight, out var drawnBounds);
+        if (tempWidth < fullWidth || tempHeight < fullHeight)
+        {
+            if (drawnBounds.IsEmpty ||
+                tempWidth < fullWidth && drawnBounds.Right >= tempWidth - 1 ||
+                tempHeight < fullHeight && drawnBounds.Bottom >= tempHeight - 1)
+            {
+                tempBitmap.Dispose();
+                tempBitmap = RenderScratch(fullWidth, fullHeight, out drawnBounds);
+            }
+        }
+
+        using var scratchBitmap = tempBitmap;
+
+        SKBitmap RenderScratch(int width, int height, out SkiaExt.NonTransparentBounds bounds)
+        {
+            var bitmap = new SKBitmap(width, height);
+            using (var canvas = new SKCanvas(bitmap))
+            {
+                canvas.Clear(SKColors.Transparent);
+                RenderTextToCanvas(canvas, lines, ip, effects, fonts, textStartX, textStartY, baselines,
+                    outlineColor, shadowColor, outlineWidth, shadowWidth);
+            }
+
+            bounds = bitmap.GetNonTransparentBounds();
+            return bitmap;
+        }
 
         //System.IO.File.WriteAllBytes(@"C:\temp\debug_raw.png", tempBitmap.ToPngArray());
 
@@ -220,7 +270,6 @@ public static class ImageRenderer
         // Measuring the drawn bounds and cropping to the union of them and the line box
         // is one copy of the scratch canvas; trimming tight and re-padding afterwards
         // was two.
-        var drawnBounds = tempBitmap.GetNonTransparentBounds();
         if (drawnBounds.IsEmpty)
         {
             // Text that draws nothing despite not being whitespace (an unsupported codepoint,
@@ -320,6 +369,7 @@ public static class ImageRenderer
     private sealed class FontSet : IDisposable
     {
         private readonly Dictionary<(string Face, float Size, bool Bold, bool Italic), SKFont> _fonts = new();
+        private readonly Dictionary<(string Text, SKFont Font), (float Width, SKTextBlob? Blob)> _shaped = new();
         private readonly List<SKTypeface> _typefaces = new();
         private readonly string _defaultFace;
         private readonly float _defaultSize;
@@ -384,8 +434,31 @@ public static class ImageRenderer
             return font;
         }
 
+        // Per-line boxes can reuse the classic pass. Effects may only need a width.
+        public float Measure(string text, SKFont font) =>
+            _shaped.TryGetValue((text, font), out var shaped) ? shaped.Width : MeasureTextWithShaping(text, font);
+
+        // Keep the measured glyph positions for the shadow and foreground of this cue.
+        public (float Width, SKTextBlob? Blob) Shape(string text, SKFont font)
+        {
+            if (!_shaped.TryGetValue((text, font), out var shaped))
+            {
+                using var builder = new SKTextBlobBuilder();
+                var width = MeasureTextWithShaping(text, font, builder);
+                shaped = (width, builder.Build());
+                _shaped.Add((text, font), shaped);
+            }
+
+            return shaped;
+        }
+
         public void Dispose()
         {
+            foreach (var shaped in _shaped.Values)
+            {
+                shaped.Blob?.Dispose();
+            }
+
             foreach (var font in _fonts.Values)
             {
                 font.Dispose();
@@ -502,7 +575,7 @@ public static class ImageRenderer
                 {
                     var seg = line[j];
                     var font = fonts.Get(seg);
-                    lineWidths[li] += MeasureTextWithShaping(seg.Text, font);
+                    lineWidths[li] += fonts.Measure(seg.Text, font);
                     lineWidths[li] += GetStyledSegmentGap(line, j, font, ip.IsRightToLeft);
                 }
             }
@@ -564,7 +637,7 @@ public static class ImageRenderer
             {
                 var seg = line[j];
                 var font = fonts.Get(seg);
-                lineWidths[li] += MeasureTextWithShaping(seg.Text, font);
+                lineWidths[li] += fonts.Shape(seg.Text, font).Width;
                 lineWidths[li] += GetStyledSegmentGap(line, j, font, ip.IsRightToLeft);
             }
         }
@@ -600,7 +673,7 @@ public static class ImageRenderer
                 // drawn on top covers the inner half, so the visible outline matches the
                 // requested width. Stroking through the glyph rasterizer instead loses thin
                 // horizontal outline edges entirely (issue #12206).
-                var segmentWidth = MeasureTextWithShaping(segment.Text, currentFont);
+                var (segmentWidth, blob) = fonts.Shape(segment.Text, currentFont);
                 var gap = GetStyledSegmentGap(segmentsToRender, i, currentFont, ip.IsRightToLeft);
                 using var decorationPath = GetDecorationPath(segment, currentFont, currentX, textStartY + currentY, segmentWidth + gap);
                 using var textPath = outlineWidth > 0
@@ -611,27 +684,28 @@ public static class ImageRenderer
                     textPath.AddPath(decorationPath);
                 }
 
-                // Draw shadow first (if shadow width > 0)
+                using var outlinePaint = textPath == null ? null : new SKPaint
+                {
+                    IsAntialias = true,
+                    Style = SKPaintStyle.Stroke,
+                    StrokeWidth = (float)outlineWidth * 2,
+                    StrokeJoin = SKStrokeJoin.Round,
+                    StrokeCap = SKStrokeCap.Round,
+                };
+
+                // Offset the source path before stroking. Translating an already expanded
+                // outline changes antialias coverage at the edges of some glyphs.
                 if (shadowWidth > 0)
                 {
                     var shadowOffsetX = currentX + (float)shadowWidth;
                     var shadowOffsetY = textStartY + currentY + (float)shadowWidth;
 
-                    if (textPath != null)
+                    if (textPath != null && outlinePaint != null)
                     {
-                        using var shadowOutlinePaint = new SKPaint
-                        {
-                            Color = shadowColor,
-                            IsAntialias = true,
-                            Style = SKPaintStyle.Stroke,
-                            StrokeWidth = (float)outlineWidth * 2,
-                            StrokeJoin = SKStrokeJoin.Round,
-                            StrokeCap = SKStrokeCap.Round,
-                        };
-
+                        outlinePaint.Color = shadowColor;
                         using var shadowPath = new SKPath(textPath);
                         shadowPath.Offset((float)shadowWidth, (float)shadowWidth);
-                        canvas.DrawPath(shadowPath, shadowOutlinePaint);
+                        canvas.DrawPath(shadowPath, outlinePaint);
                     }
 
                     using var shadowTextPaint = new SKPaint
@@ -641,7 +715,11 @@ public static class ImageRenderer
                         Style = SKPaintStyle.Fill,
                     };
 
-                    DrawShapedText(canvas, segment.Text, shadowOffsetX, shadowOffsetY, currentFont, shadowTextPaint);
+                    if (blob != null)
+                    {
+                        canvas.DrawText(blob, shadowOffsetX, shadowOffsetY, shadowTextPaint);
+                    }
+
                     if (decorationPath != null)
                     {
                         using var shadowDecorationPath = new SKPath(decorationPath);
@@ -650,19 +728,9 @@ public static class ImageRenderer
                     }
                 }
 
-                // Draw outline second (if outline width > 0)
-                if (textPath != null)
+                if (textPath != null && outlinePaint != null)
                 {
-                    using var outlinePaint = new SKPaint
-                    {
-                        Color = outlineColor,
-                        IsAntialias = true,
-                        Style = SKPaintStyle.Stroke,
-                        StrokeWidth = (float)outlineWidth * 2,
-                        StrokeJoin = SKStrokeJoin.Round,
-                        StrokeCap = SKStrokeCap.Round,
-                    };
-
+                    outlinePaint.Color = outlineColor;
                     canvas.DrawPath(textPath, outlinePaint);
                 }
 
@@ -674,7 +742,11 @@ public static class ImageRenderer
                     Style = SKPaintStyle.Fill,
                 };
 
-                DrawShapedText(canvas, segment.Text, currentX, textStartY + currentY, currentFont, textPaint);
+                if (blob != null)
+                {
+                    canvas.DrawText(blob, currentX, textStartY + currentY, textPaint);
+                }
+
                 if (decorationPath != null)
                 {
                     canvas.DrawPath(decorationPath, textPaint);
@@ -1413,7 +1485,7 @@ public static class ImageRenderer
     }
 
     // Helper method to measure text with HarfBuzz shaping via SKShaper
-    private static float MeasureTextWithShaping(string text, SKFont font)
+    private static float MeasureTextWithShaping(string text, SKFont font, SKTextBlobBuilder? builder = null)
     {
         var advance = 0f;
         var visualRight = 0f;
@@ -1432,6 +1504,17 @@ public static class ImageRenderer
                 for (var i = 0; i < glyphs.Length; i++)
                 {
                     glyphs[i] = (ushort)result.Codepoints[i];
+                }
+
+                if (builder != null)
+                {
+                    var run = builder.AllocatePositionedRun(runFont, glyphs.Length);
+                    glyphs.AsSpan().CopyTo(run.Glyphs);
+                    var positions = run.Positions;
+                    for (var i = 0; i < glyphs.Length; i++)
+                    {
+                        positions[i] = new SKPoint(advance + result.Points[i].X, result.Points[i].Y);
+                    }
                 }
 
                 runFont.GetGlyphWidths(glyphs, out var glyphBounds);

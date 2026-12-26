@@ -1,4 +1,5 @@
 ﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Forms;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,6 +10,18 @@ namespace Tests.Logic
     [DoNotParallelize]
     public class BeautifyTimeCodesTest
     {
+        [TestMethod]
+        public void AlignsToVideoStartInsteadOfZero()
+        {
+            var subtitle = new Subtitle();
+            subtitle.Paragraphs.Add(new Paragraph("Test", 64, 104));
+
+            new TimeCodesBeautifier(subtitle, 25, new List<double>(), new List<double>(), 20).Beautify();
+
+            Assert.AreEqual(60d, subtitle.Paragraphs[0].StartTime.TotalMilliseconds);
+            Assert.AreEqual(100d, subtitle.Paragraphs[0].EndTime.TotalMilliseconds);
+        }
+
         [TestMethod]
         public void TestIsInCueOnShotChange1()
         {

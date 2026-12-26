@@ -8,6 +8,8 @@ namespace Nikse.SubtitleEdit.Core.Http
 {
     public static class DownloaderFactory
     {
+        internal static System.Threading.AsyncLocal<Func<HttpMessageHandler>> HandlerOverride { get; } = new System.Threading.AsyncLocal<Func<HttpMessageHandler>>();
+
         public static IDownloader MakeHttpClient()
         {
             var httpClient = CreateHttpClient();
@@ -22,7 +24,7 @@ namespace Nikse.SubtitleEdit.Core.Http
 
         public static HttpClient CreateHttpClient()
         {
-            return new HttpClient(CreateHandler(Configuration.Settings.Proxy)) { Timeout = TimeSpan.FromMinutes(30) };
+            return new HttpClient(HandlerOverride.Value?.Invoke() ?? CreateHandler(Configuration.Settings.Proxy)) { Timeout = TimeSpan.FromMinutes(30) };
         }
 
         private static HttpClientHandler CreateHandler(ProxySettings proxySettings)

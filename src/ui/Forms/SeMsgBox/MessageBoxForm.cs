@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Logic;
 using System;
 using System.Collections.Generic;
@@ -65,8 +65,8 @@ namespace Nikse.SubtitleEdit.Forms.SeMsgBox
             toolStripMenuItemCopyText.Text = LanguageSettings.Current.Main.Menu.ContextMenu.CopyToClipboard;
             buttonOK.Text = LanguageSettings.Current.General.Ok;
             buttonCancel.Text = LanguageSettings.Current.General.Cancel;
-            buttonYes.Text = LanguageSettings.Current.General.Yes;
-            buttonNo.Text = LanguageSettings.Current.General.No;
+            buttonYes.Text = "&" + LanguageSettings.Current.General.Yes.TrimStart('&');
+            buttonNo.Text = "&" + LanguageSettings.Current.General.No.TrimStart('&');
             buttonAbort.Text = LanguageSettings.Current.DvdSubRip.Abort;
 
             InitializeIcon(icon);
@@ -297,6 +297,16 @@ namespace Nikse.SubtitleEdit.Forms.SeMsgBox
             {
                 e.SuppressKeyPress = true;
                 DialogResult = DialogResult.Cancel;
+            }
+            else if (e.Modifiers == Keys.None && e.KeyCode == Keys.Y && buttonYes.Visible)
+            {
+                e.SuppressKeyPress = true;
+                buttonYes.PerformClick();
+            }
+            else if (e.Modifiers == Keys.None && e.KeyCode == Keys.N && buttonNo.Visible)
+            {
+                e.SuppressKeyPress = true;
+                buttonNo.PerformClick();
             }
             else if (e.Modifiers == Keys.Control && e.KeyCode == Keys.C)
             {

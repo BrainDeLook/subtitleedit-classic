@@ -9,24 +9,29 @@ using System.Text;
 
 namespace Nikse.SubtitleEdit.Core.ContainerFormats.Matroska
 {
-    public sealed class MatroskaFile : IDisposable
+    public sealed partial class MatroskaFile : IDisposable
     {
         public delegate void LoadMatroskaCallback(long position, long total);
 
         private readonly MemoryMappedFile _memoryMappedFile;
-        private readonly Stream _stream;
+        private Stream _stream;
+        private readonly bool _networkFile;
         private int _pixelWidth, _pixelHeight;
         private double _frameRate;
         private string _videoCodecId;
 
-        private int _subtitleRipTrackNumber;
-        private readonly List<MatroskaSubtitle> _subtitleRip = new List<MatroskaSubtitle>();
+        private Dictionary<int, List<MatroskaSubtitle>> _subtitleRip = new Dictionary<int, List<MatroskaSubtitle>>();
         private List<MatroskaTrackInfo> _tracks;
         private List<MatroskaChapter> _chapters;
 
         private readonly Element _segmentElement;
         private long _timeCodeScale = 1000000;
         private double _duration;
+        private bool _metadataRead;
+        private long _linkedSeekHead = -1;
+        private long _tagsOffset = -1;
+        private long _cuesOffset = -1;
+        private string _writingApp;
 
         public bool IsValid { get; }
 
@@ -35,25 +40,33 @@ namespace Nikse.SubtitleEdit.Core.ContainerFormats.Matroska
         public MatroskaFile(string path)
         {
             Path = path;
-            try
+            _networkFile = IsNetworkPath(path);
+            if (_networkFile)
             {
-                _memoryMappedFile = MemoryMappedFile.CreateFromFile(
-                    File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite),
-                    null, // no mapping to a name
-                    0L, // use the file's actual size
-                    MemoryMappedFileAccess.Read,
-#if NET40
-                    null, // not configuring security
-#endif
-                    HandleInheritability.None, // adjust as needed
-                    false); // close the previously passed in stream when done
-
-                _stream = _memoryMappedFile.CreateViewStream(0L, 0L, MemoryMappedFileAccess.Read);
+                _stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 256 * 1024, FileOptions.SequentialScan);
             }
-            catch // fallback, probably out of memory
+            else
             {
-                Dispose(true);
-                _stream = new FastFileStream(path);
+                try
+                {
+                    _memoryMappedFile = MemoryMappedFile.CreateFromFile(
+                        File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite),
+                        null, // no mapping to a name
+                        0L, // use the file's actual size
+                        MemoryMappedFileAccess.Read,
+#if NET40
+                        null, // not configuring security
+#endif
+                        HandleInheritability.None, // adjust as needed
+                        false); // close the previously passed in stream when done
+
+                    _stream = _memoryMappedFile.CreateViewStream(0L, 0L, MemoryMappedFileAccess.Read);
+                }
+                catch // fallback, probably out of memory
+                {
+                    Dispose(true);
+                    _stream = new FastFileStream(path);
+                }
             }
 
             // read header
@@ -68,6 +81,19 @@ namespace Nikse.SubtitleEdit.Core.ContainerFormats.Matroska
                     IsValid = true; // matroska file must start with ebml header and segment
                 }
             }
+        }
+
+        private static bool IsNetworkPath(string path)
+        {
+            if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase) || path.StartsWith("//", StringComparison.Ordinal))
+                return true;
+            if (path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal))
+                path = path.Substring(4);
+            else if (path.StartsWith(@"\\", StringComparison.Ordinal))
+                return true;
+
+            var root = System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(path));
+            return root.Length >= 2 && root[1] == ':' && new DriveInfo(root).DriveType == DriveType.Network;
         }
 
         public List<MatroskaTrackInfo> GetTracks(bool subtitleOnly = false)
@@ -159,9 +185,6 @@ namespace Nikse.SubtitleEdit.Core.ContainerFormats.Matroska
                         // Absolute timestamp of the cluster (based on TimeCodeScale)
                         clusterTimeCode = (long)ReadUInt((int)element.DataSize);
                         break;
-                    case ElementId.BlockGroup:
-                        ReadBlockGroupElement(element, clusterTimeCode);
-                        break;
                     case ElementId.SimpleBlock:
                         var trackNumber = (int)ReadVariableLengthUInt();
                         if (trackNumber == targetTrackNumber)
@@ -208,6 +231,7 @@ namespace Nikse.SubtitleEdit.Core.ContainerFormats.Matroska
             bool isDefault = true;
             bool isForced = false;
             var trackNumber = 0;
+            long trackUid = 0;
             string name = string.Empty;
             string language = "eng"; // default value
             string codecId = string.Empty;
@@ -233,6 +257,9 @@ namespace Nikse.SubtitleEdit.Core.ContainerFormats.Matroska
                         break;
                     case ElementId.TrackNumber:
                         trackNumber = (int)ReadUInt((int)element.DataSize);
+                        break;
+                    case ElementId.TrackUid:
+                        trackUid = unchecked((long)ReadUInt((int)element.DataSize));
                         break;
                     case ElementId.Name:
                         name = ReadString((int)element.DataSize, Encoding.UTF8);
@@ -286,6 +313,7 @@ namespace Nikse.SubtitleEdit.Core.ContainerFormats.Matroska
             _tracks.Add(new MatroskaTrackInfo
             {
                 TrackNumber = trackNumber,
+                TrackUid = trackUid,
                 IsVideo = isVideo,
                 IsAudio = isAudio,
                 IsSubtitle = isSubtitle,
@@ -357,6 +385,7 @@ namespace Nikse.SubtitleEdit.Core.ContainerFormats.Matroska
         private void ReadInfoElement(Element infoElement)
         {
             Element element;
+            double? durationUnits = null;
             while (_stream.Position < infoElement.EndPosition && (element = ReadElement()) != null)
             {
                 switch (element.Id)
@@ -367,14 +396,19 @@ namespace Nikse.SubtitleEdit.Core.ContainerFormats.Matroska
                         break;
                     case ElementId.Duration:
                         // Duration of the segment (based on TimeCodeScale)
-                        _duration = element.DataSize == 4 ? ReadFloat32() : ReadFloat64();
-                        _duration = GetTimeScaledToMilliseconds(_duration);
+                        durationUnits = element.DataSize == 4 ? ReadFloat32() : ReadFloat64();
+                        break;
+                    case ElementId.WritingApp when element.DataSize <= 256:
+                        _writingApp = ReadString((int)element.DataSize, Encoding.UTF8);
                         break;
                     default:
                         _stream.Seek(element.DataSize, SeekOrigin.Current);
                         break;
                 }
             }
+
+            if (durationUnits.HasValue)
+                _duration = GetTimeScaledToMilliseconds(durationUnits.Value);
         }
 
         private double GetTimeScaledToMilliseconds(double time)
@@ -574,11 +608,7 @@ namespace Nikse.SubtitleEdit.Core.ContainerFormats.Matroska
                         ReadBlockGroupElement(element, clusterTimeCode);
                         break;
                     case ElementId.SimpleBlock:
-                        var subtitle = ReadSubtitleBlock(element, clusterTimeCode);
-                        if (subtitle != null)
-                        {
-                            _subtitleRip.Add(subtitle);
-                        }
+                        ReadSubtitleBlock(element, clusterTimeCode);
                         break;
                     default:
                         _stream.Seek(element.DataSize, SeekOrigin.Current);
@@ -600,9 +630,9 @@ namespace Nikse.SubtitleEdit.Core.ContainerFormats.Matroska
                         subtitle = ReadSubtitleBlock(element, clusterTimeCode);
                         if (subtitle == null)
                         {
+                            _stream.Seek(clusterElement.EndPosition, SeekOrigin.Begin);
                             return;
                         }
-                        _subtitleRip.Add(subtitle);
                         break;
                     case ElementId.BlockDuration:
                         var duration = (long)ReadUInt((int)element.DataSize);
@@ -621,7 +651,7 @@ namespace Nikse.SubtitleEdit.Core.ContainerFormats.Matroska
         private MatroskaSubtitle ReadSubtitleBlock(Element blockElement, long clusterTimeCode)
         {
             var trackNumber = (int)ReadVariableLengthUInt();
-            if (trackNumber != _subtitleRipTrackNumber)
+            if (!_subtitleRip.TryGetValue(trackNumber, out var trackSubtitles))
             {
                 _stream.Seek(blockElement.EndPosition, SeekOrigin.Begin);
                 return null;
@@ -658,17 +688,59 @@ namespace Nikse.SubtitleEdit.Core.ContainerFormats.Matroska
             // save subtitle data
             var dataLength = (int)(blockElement.EndPosition - _stream.Position);
             var data = new byte[dataLength];
-            _stream.Read(data, 0, dataLength);
+            var total = 0;
+            while (total < dataLength)
+            {
+                var count = _stream.Read(data, total, dataLength - total);
+                if (count == 0) return null;
+                total += count;
+            }
 
-            return new MatroskaSubtitle(data, (long)Math.Round(GetTimeScaledToMilliseconds(clusterTimeCode + timeCode)));
+            var subtitle = new MatroskaSubtitle(data, (long)Math.Round(GetTimeScaledToMilliseconds(clusterTimeCode + timeCode)));
+            trackSubtitles.Add(subtitle);
+            return subtitle;
         }
 
         public List<MatroskaSubtitle> GetSubtitle(int trackNumber, LoadMatroskaCallback progressCallback)
         {
-            _subtitleRip.Clear();
-            _subtitleRipTrackNumber = trackNumber;
-            ReadSegmentCluster(progressCallback);
-            return _subtitleRip;
+            if (!_subtitleRip.TryGetValue(trackNumber, out var subtitles))
+            {
+                ReadSubtitleTracks(new[] { trackNumber }, progressCallback);
+                subtitles = _subtitleRip[trackNumber];
+            }
+
+            return subtitles;
+        }
+
+        public void ReadSubtitleTracks(IEnumerable<int> trackNumbers, LoadMatroskaCallback progressCallback)
+        {
+            _subtitleRip = trackNumbers.Distinct().ToDictionary(number => number, _ => new List<MatroskaSubtitle>());
+            if (_subtitleRip.Count == 0 || !IsValid) return;
+
+            ReadSegmentInfoAndTracks();
+            if (!TryReadSubtitleCues(progressCallback))
+            {
+                foreach (var subtitles in _subtitleRip.Values) subtitles.Clear();
+                if (_networkFile)
+                {
+                    var original = _stream;
+                    using var readAhead = new MatroskaReadAheadStream(new FileStream(Path, FileMode.Open,
+                        FileAccess.Read, FileShare.ReadWrite, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan));
+                    _stream = readAhead;
+                    try
+                    {
+                        ReadSegmentCluster(progressCallback);
+                    }
+                    finally
+                    {
+                        _stream = original;
+                    }
+                }
+                else
+                {
+                    ReadSegmentCluster(progressCallback);
+                }
+            }
         }
 
         public void Dispose() => Dispose(true);
@@ -684,25 +756,35 @@ namespace Nikse.SubtitleEdit.Core.ContainerFormats.Matroska
 
         private void ReadSegmentInfoAndTracks()
         {
-            // go to segment
+            if (_metadataRead || !IsValid)
+                return;
             _stream.Seek(_segmentElement.DataPosition, SeekOrigin.Begin);
-
-            Element element;
-            while (_stream.Position < _segmentElement.EndPosition && (element = ReadElement()) != null)
+            var infoRead = false;
+            while (_stream.Position < _segmentElement.EndPosition && !(infoRead && _tracks != null))
             {
-                switch (element.Id)
+                var element = ReadElement();
+                if (element == null)
+                    break;
+                if (element.Id == ElementId.SeekHead)
                 {
-                    case ElementId.Info:
-                        ReadInfoElement(element);
-                        break;
-                    case ElementId.Tracks:
-                        ReadTracksElement(element);
-                        return;
-                    default:
-                        _stream.Seek(element.DataSize, SeekOrigin.Current);
-                        break;
+                    ReadSeekHead(element);
+                    _stream.Seek(element.EndPosition, SeekOrigin.Begin);
+                }
+                else if (element.Id == ElementId.Info)
+                {
+                    ReadInfoElement(element);
+                    infoRead = true;
+                }
+                else if (element.Id == ElementId.Tracks && _tracks == null)
+                {
+                    ReadTracksElement(element);
+                }
+                else
+                {
+                    _stream.Seek(element.DataSize, SeekOrigin.Current);
                 }
             }
+            _metadataRead = true;
         }
 
         private void ReadSegmentCluster(LoadMatroskaCallback progressCallback)

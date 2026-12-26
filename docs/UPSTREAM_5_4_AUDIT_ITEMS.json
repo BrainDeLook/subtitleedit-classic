@@ -7,13 +7,13 @@
   "entry_count": 334,
   "unique_feature_count": null,
   "status_counts": {
-    "classic_scope_exclusion": 44,
+    "classic_scope_exclusion": 43,
     "implementation_recorded": 150,
-    "audit_finding_addressed": 98,
+    "audit_finding_addressed": 99,
     "classic_equivalent": 29,
     "targeted_case_reviewed": 13
   },
-  "note": "Pinned v5.4.0 scope. Repeated summary/beta/RC entries are retained. The 33 findings are implemented with recorded evidence; seven targeted cases are reviewed with explicit Classic equivalents and validation limits. implementation_recorded entries are not individually re-certified. See CLASSIC_54_COMPLETION.md and localization coverage.",
+  "note": "Pinned v5.4.0 scope. All 150 previously generic implementation records now have explicit owning source/test references and bounded review notes. Source/test traceability is not end-to-end runtime certification. Screen-reader selection handling (54-436) was incorrectly excluded and is corrected in local 4.0.29.1. See CLASSIC_54_TRACE_REVIEW.md.",
   "items": [
     {
       "id": "54-012",
@@ -100,8 +100,22 @@
       "item": "Full screen video controls fade in over the video and are bigger, also on native players",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group fullscreen-player; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "fullscreen-player",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Controls/ClassicFullscreenControls.cs",
+          "src/ui/Controls/VideoPlayerContainer.cs",
+          "src/ui/Forms/Main.ClassicEditor54.cs"
+        ],
+        "tests": [
+          "installer/TestClassicPlayer54.cs"
+        ],
+        "boundary": "Native controls and keyboard routing; physical focus, all backends and screen-reader products are not certified."
+      }
     },
     {
       "id": "54-022",
@@ -111,8 +125,24 @@
       "item": "Sync subtitle to audio (ffsubsync-style offset and frame rate detection) and Sync audio track with live preview",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group audio-sync; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "audio-sync",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicSyncAudioTrack.cs",
+          "src/ui/Forms/ClassicSyncToAudio.cs",
+          "src/ui/Forms/Main.Classic54.cs",
+          "src/ui/Logic/AudioSubtitleSync.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/AudioSubtitleSyncTests.cs",
+          "installer/classic54-tests/AudioTrackShiftTests.cs"
+        ],
+        "boundary": "Synthetic speech envelopes and generated media; not a guarantee for every recording."
+      }
     },
     {
       "id": "54-023",
@@ -122,8 +152,24 @@
       "item": "YouTube timed text (.ytt/srv3): pens, positions, preview and a styles window",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ytt; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ytt",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicYttStyles.cs",
+          "src/ui/Forms/Main.Classic54.cs",
+          "src/ui/Logic/ClassicFormats/YouTubeTimedText.cs",
+          "src/ui/Logic/ClassicFormats/Ytt/YttToAssa.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/YouTubeTimedTextShadowingTest.cs",
+          "installer/classic54-tests/YouTubeTimedTextTest.cs"
+        ],
+        "boundary": "Parser/style round trips and conversion; YouTube website behavior is external."
+      }
     },
     {
       "id": "54-024",
@@ -133,8 +179,25 @@
       "item": "Export D-Cinema SMPTE 2014 as MXF track file, and Excel dialogue list (.xlsx) with chosen columns",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group cinema-xlsx; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "cinema-xlsx",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/ContainerFormats/MaterialExchangeFormat/TimedTextMxfWriter.cs",
+          "src/ui/Forms/Main.Classic54.cs",
+          "src/ui/Logic/ClassicXlsxWriter.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocksNative.cs",
+          "installer/classic54-tests/CinemaMxfExportTests.cs",
+          "installer/classic54-tests/ImageCinemaExportTests.cs",
+          "installer/classic54-tests/TimedTextMxfWriterTest.cs"
+        ],
+        "boundary": "Generated container/workbook structure; no physical cinema server certification."
+      }
     },
     {
       "id": "54-025",
@@ -144,8 +207,22 @@
       "item": "Check for updates: install and restart (Windows installer, Linux tarball, macOS)",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group updater; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "updater",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Forms/CheckForUpdatesHelper.cs",
+          "src/ui/Forms/CheckForUpdates.cs",
+          "src/ui/Logic/CheckForUpdatesHelper.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/ReleaseInstallerTests.cs"
+        ],
+        "boundary": "Fork-only release/checksum/download validation; production installer history is separate from fixture tests. Linux/macOS deployment excluded."
+      }
     },
     {
       "id": "54-026",
@@ -155,8 +232,25 @@
       "item": "Custom error rules (regex), auto-wrap while typing, and reload/ask when the file is changed by another program",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group editor-rules-wrap-watch; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "editor-rules-wrap-watch",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicCustomErrorRulesForm.cs",
+          "src/ui/Forms/Main.ClassicExternalChanges.cs",
+          "src/ui/Logic/ClassicSubtitleFileStamp.cs",
+          "src/ui/Logic/ClassicTextAutoWrap.cs"
+        ],
+        "tests": [
+          "installer/TestClassicExternalChanges.cs",
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/CustomErrorRulesTests.cs"
+        ],
+        "boundary": "Real isolated files and editor routes, never personal subtitle files."
+      }
     },
     {
       "id": "54-027",
@@ -166,8 +260,21 @@
       "item": "Record speech to the text box via microphone (off by default)",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group microphone; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "microphone",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.ClassicEditor54.cs",
+          "src/ui/Forms/Main.ClassicMicrophone.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/fixtures/TestComplete54Windows.cs"
+        ],
+        "boundary": "Control/lifecycle only; physical capture and model inference remain untested by agreement."
+      }
     },
     {
       "id": "54-028",
@@ -177,8 +284,21 @@
       "item": "Bookmarks list: import and export",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group bookmarks; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "bookmarks",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/BookmarksGoTo.cs",
+          "src/ui/Logic/ClassicBookmarksFile.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/BookmarksFileTests.cs"
+        ],
+        "boundary": "File import/export round trips."
+      }
     },
     {
       "id": "54-029",
@@ -201,8 +321,22 @@
       "item": "Optional playback speed, previous/next subtitle and toggle subtitles buttons",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group fullscreen-player; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "fullscreen-player",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Controls/ClassicFullscreenControls.cs",
+          "src/ui/Controls/VideoPlayerContainer.cs",
+          "src/ui/Forms/Main.ClassicEditor54.cs"
+        ],
+        "tests": [
+          "installer/TestClassicPlayer54.cs"
+        ],
+        "boundary": "Native controls and keyboard routing; physical focus, all backends and screen-reader products are not certified."
+      }
     },
     {
       "id": "54-033",
@@ -212,8 +346,22 @@
       "item": "FFmpeg player subtitle overlay closer to the mpv preview; faster layout 14 timeline",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ffmpeg-overlay-timeline; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ffmpeg-overlay-timeline",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Controls/VideoPlayerContainer.cs",
+          "src/ui/Logic/VideoPlayers/ClassicFfmpegPlayer.cs"
+        ],
+        "tests": [
+          "installer/TestClassicPlayer54.cs",
+          "installer/classic54-tests/fixtures/TestComplete54Windows.cs"
+        ],
+        "boundary": "Source route and bounded player tests; no cross-GPU performance certification, no claim that every ASS tag renders identically."
+      }
     },
     {
       "id": "54-034",
@@ -223,8 +371,22 @@
       "item": "Waveform: ASSA lines with the same times move and resize together; pause when stepping one frame",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group waveform-frame; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "waveform-frame",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.ClassicEditor54.cs",
+          "src/ui/Forms/Main.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/fixtures/TestWaveform54Review.cs"
+        ],
+        "boundary": "Same-time stacks, native selection and frame stepping; excludes arbitrary decoder timing."
+      }
     },
     {
       "id": "54-037",
@@ -234,8 +396,24 @@
       "item": "Source and translation side by side, translate selected rows together with context, find and replace in the translation column",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group selected-translation; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "selected-translation",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.Classic54.cs",
+          "src/ui/Forms/Translate/AutoTranslate.Classic54.cs",
+          "src/ui/Logic/TranslationShiftGuard.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/SelectedTranslationTests.cs",
+          "installer/classic54-tests/TranslationSearch54Tests.cs",
+          "installer/classic54-tests/TranslationShiftGuardTests.cs"
+        ],
+        "boundary": "Offline provider fixtures and real selected-row UI tests; no paid calls."
+      }
     },
     {
       "id": "54-038",
@@ -245,8 +423,22 @@
       "item": "New Opper engine, Bing Region field, llama.cpp CPU/Vulkan builds on Linux, and Generate with AI for the synopsis",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group translator-settings; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "translator-settings",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicLlamaForm.cs",
+          "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+          "src/ui/Logic/ClassicNewTranslator.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/TranslationAsr54CompletionTests.cs"
+        ],
+        "boundary": "Opper/Bing request configuration and local synopsis route; paid provider execution excluded, Linux runtime builds excluded."
+      }
     },
     {
       "id": "54-041",
@@ -256,8 +448,23 @@
       "item": "Optional video preview in the OCR window, Video OCR of chosen time ranges, keep existing lines in video OCR",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-video; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-video",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicVideoOcr.cs",
+          "src/ui/Forms/Ocr/VobSubOcr.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/VideoOcrTimeRangesTests.cs",
+          "installer/classic54-tests/fixtures/TestOcrVideo54.cs",
+          "installer/video-ocr-tests/TestClassic54OcrPreview.cs"
+        ],
+        "boundary": "Range merging/keep-lines and preview lifecycle; OCR model inference is a separate boundary."
+      }
     },
     {
       "id": "54-042",
@@ -267,8 +474,21 @@
       "item": "New llama.cpp OCR models: LightOnOCR-3 (4B/0.8B), LFM3-VL 2B and QARI-OCR (Arabic)",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-models; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-models",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLlamaCatalog.cs",
+          "src/ui/Logic/ClassicLlamaServer.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/LlamaOcrProfile54Tests.cs"
+        ],
+        "boundary": "Catalog, model-specific prompt/frame/profile and CLI handoff; no model downloads or inference."
+      }
     },
     {
       "id": "54-043",
@@ -291,8 +511,27 @@
       "item": "SubRip reader rewritten: tolerant of damaged files, 2.6-12x faster; parser crashes found by fuzzing fixed",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group parser-timing; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "parser-timing",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/SubtitleFormats/ItunesTimedText.cs",
+          "src/libse/SubtitleFormats/ScenaristClosedCaptions.cs",
+          "src/libse/SubtitleFormats/SubRip.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/FuzzFindingsTest.cs",
+          "installer/classic54-tests/ItunesTimedTextTest.cs",
+          "installer/classic54-tests/Mp4CompactSampleSizeTest.cs",
+          "installer/classic54-tests/Mp4StblMalformedTest.cs",
+          "installer/classic54-tests/ScenaristClosedCaptionsTest.cs",
+          "installer/classic54-tests/SubRipTest.cs"
+        ],
+        "boundary": "Malformed inputs and round trips; fuzz regression tests do not constitute exhaustive fuzzing or a parser speed benchmark."
+      }
     },
     {
       "id": "54-047",
@@ -315,8 +554,23 @@
       "item": "Blu-ray sup: HDR (BT.2020 PQ) palette option and smarter palette split",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group sup; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "sup",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/BluRaySup/BluRaySupPicture.cs",
+          "src/ui/Logic/ClassicSupCompositionWriter.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/BluRaySupPictureCompositionTests.cs",
+          "installer/classic54-tests/BluRaySupPictureHdrPaletteTests.cs",
+          "installer/classic54-tests/BluRaySupPicturePaletteQuantizerTests.cs"
+        ],
+        "boundary": "Generated palettes/compositions; no physical player certification."
+      }
     },
     {
       "id": "54-049",
@@ -326,8 +580,23 @@
       "item": "Remux video: CEA-608/708 as SEI captions in .mp4, caption time offset for .scc/.mcc",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group captions; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "captions",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Cea608/ClosedCaptionBytes.cs",
+          "src/libse/ContainerFormats/Mp4/Mp4ClosedCaptionWriter.cs",
+          "src/libse/SubtitleFormats/MacCaption10.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/ClosedCaptionBytesShiftTest.cs",
+          "installer/classic54-tests/Mp4ClosedCaptionWriterTest.cs"
+        ],
+        "boundary": "Generated SEI/CDP packets and offsets, no broadcast-chain certification."
+      }
     },
     {
       "id": "54-050",
@@ -337,8 +606,21 @@
       "item": "iTunes Timed Text export presets and header template",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group itt-presets; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "itt-presets",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/SubtitleFormats/ItunesTimedText.cs",
+          "src/ui/Forms/ClassicItunesExportDefaults.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/ItunesTimedTextPresetTest.cs"
+        ],
+        "boundary": "Preset/template/header round trips."
+      }
     },
     {
       "id": "54-053",
@@ -361,8 +643,24 @@
       "item": "CapCut-style \"Apply advanced effect\" gallery with six new caption effects",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group effects; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "effects",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicDraw/ClassicDrawDocument.cs",
+          "src/ui/Logic/ClassicDraw/ShapeLibrary.cs",
+          "src/ui/Logic/ClassicEffects/AdvancedEffectSmoothFill.cs"
+        ],
+        "tests": [
+          "installer/TestClassicAssa54.cs",
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/DrawShapeToAssaTests.cs"
+        ],
+        "boundary": "ASS output and drawing round trips; physical renderer appearance is separate."
+      }
     },
     {
       "id": "54-055",
@@ -386,8 +684,20 @@
       "item": "Multiple replace works like SE4: categories, flat rule list with type-in row, \"Add rules\" window, edit in place",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group multiple-replace; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "multiple-replace",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/MultipleReplace.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocksNative.cs"
+        ],
+        "boundary": "Retained Classic categories, editable rules and preview; scope is the actual Classic route."
+      }
     },
     {
       "id": "54-059",
@@ -397,8 +707,24 @@
       "item": "Spell check: remove words from the dictionary; editable word list regex",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group word-lists; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "word-lists",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Options/ClassicOcrRegexRulesForm.cs",
+          "src/ui/Forms/Options/WordLists.cs",
+          "src/ui/Logic/SpellCheck/ClassicRemovedDictionaryWords.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/OcrRegexEditorTests.cs",
+          "installer/classic54-tests/SpellCheckRegexTests.cs"
+        ],
+        "boundary": "Isolated word files; no user dictionary deletion."
+      }
     },
     {
       "id": "54-060",
@@ -408,8 +734,22 @@
       "item": "Batch convert: run batch-capable plugins, search box for functions, plain text options",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group batch-plugins; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "batch-plugins",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/BatchConvert.Classic54.cs",
+          "src/ui/Logic/Plugins/ClassicBatchPlugin.cs"
+        ],
+        "tests": [
+          "installer/TestClassicEditor54Completion.cs",
+          "installer/classic54-tests/BatchPluginIntegrationTests.cs"
+        ],
+        "boundary": "Fixture processes, cancellation, settings and output; third-party plugins remain external."
+      }
     },
     {
       "id": "54-061",
@@ -419,8 +759,20 @@
       "item": "Get plugins: search box and a bigger window",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group plugin-search; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "plugin-search",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/PluginsGet.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocksNative.cs"
+        ],
+        "boundary": "Source/UI reachability; no online marketplace request."
+      }
     },
     {
       "id": "54-064",
@@ -443,8 +795,25 @@
       "item": "Updated engines: Crisp ASR v0.8.50, llama.cpp b12110, CrispEmbed v0.17.14, audio.cpp v0.9.4, Qwen3 ASR v0.1.11, yt-dlp 2026.10.26 and Avalonia 12.1.5",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group runtime-pins; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "runtime-pins",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLlamaServer.cs",
+          "src/ui/Logic/ClassicLocalTtsCatalog.json",
+          "src/ui/Logic/ClassicVideoUrl.cs",
+          "src/ui/Logic/Ocr/ClassicBitmapOcr.cs",
+          "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs",
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Pinned Windows URLs/catalogs only. Later pinned release supersedes intermediate betas. Avalonia and Linux fixes excluded; downloads/inference not certified."
+      }
     },
     {
       "id": "54-074",
@@ -504,8 +873,22 @@
       "item": "Fix Go to video position ignoring the video offset - thx accessallareas",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group position-offset; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "position-offset",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Common/TimeCode.cs",
+          "src/ui/Forms/Main.cs"
+        ],
+        "tests": [
+          "installer/TestClassicEditor54Completion.cs",
+          "installer/TestClassicFiveBlocksNative.cs"
+        ],
+        "boundary": "Source timing conversions and bounded editor checks; not every offset/FPS UI combination."
+      }
     },
     {
       "id": "54-079",
@@ -515,8 +898,20 @@
       "item": "Fix OCR to ASSA losing line breaks and tagging tall bottom text as middle - thx robinfire110",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-alignment; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-alignment",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/Ocr/OcrAssaAlignment.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/OcrAssaAlignmentTests.cs"
+        ],
+        "boundary": "Tall/multi-region image fixtures and preserved line breaks."
+      }
     },
     {
       "id": "54-080",
@@ -526,8 +921,21 @@
       "item": "Fix Improve time codes preview playing the default audio track - thx VaLvOnAuTa1981",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group timing-audio-track; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "timing-audio-track",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/BeautifyTimeCodes/BeautifyTimeCodes.LivePreview.cs",
+          "src/ui/Forms/Main.cs"
+        ],
+        "tests": [
+          "installer/TestClassicEditor54Completion.cs"
+        ],
+        "boundary": "Selected audio index is forwarded and extracted with -map 0:a:index; test fixtures do not certify every demuxer."
+      }
     },
     {
       "id": "54-081",
@@ -537,8 +945,25 @@
       "item": "Update llama.cpp to b12110",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group runtime-pins; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "runtime-pins",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLlamaServer.cs",
+          "src/ui/Logic/ClassicLocalTtsCatalog.json",
+          "src/ui/Logic/ClassicVideoUrl.cs",
+          "src/ui/Logic/Ocr/ClassicBitmapOcr.cs",
+          "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs",
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Pinned Windows URLs/catalogs only. Later pinned release supersedes intermediate betas. Avalonia and Linux fixes excluded; downloads/inference not certified."
+      }
     },
     {
       "id": "54-082",
@@ -548,8 +973,25 @@
       "item": "Update CrispEmbed to v0.17.14",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group runtime-pins; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "runtime-pins",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLlamaServer.cs",
+          "src/ui/Logic/ClassicLocalTtsCatalog.json",
+          "src/ui/Logic/ClassicVideoUrl.cs",
+          "src/ui/Logic/Ocr/ClassicBitmapOcr.cs",
+          "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs",
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Pinned Windows URLs/catalogs only. Later pinned release supersedes intermediate betas. Avalonia and Linux fixes excluded; downloads/inference not certified."
+      }
     },
     {
       "id": "54-083",
@@ -585,8 +1027,22 @@
       "item": "llama.cpp advanced translate: add Generate with AI button for the synopsis - thx fraternl",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group translator-settings; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "translator-settings",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicLlamaForm.cs",
+          "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+          "src/ui/Logic/ClassicNewTranslator.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/TranslationAsr54CompletionTests.cs"
+        ],
+        "boundary": "Opper/Bing request configuration and local synopsis route; paid provider execution excluded, Linux runtime builds excluded."
+      }
     },
     {
       "id": "54-091",
@@ -596,8 +1052,20 @@
       "item": "Hide the Actor column for formats that do not keep actors - thx accessallareas",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group actor-column; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "actor-column",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.ClassicColumns.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocksNative.cs"
+        ],
+        "boundary": "Format-aware Classic actor column; saved preference retained."
+      }
     },
     {
       "id": "54-092",
@@ -607,8 +1075,22 @@
       "item": "Pause video when stepping one frame back/forward - thx accessallareas",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group waveform-frame; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "waveform-frame",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.ClassicEditor54.cs",
+          "src/ui/Forms/Main.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/fixtures/TestWaveform54Review.cs"
+        ],
+        "boundary": "Same-time stacks, native selection and frame stepping; excludes arbitrary decoder timing."
+      }
     },
     {
       "id": "54-093",
@@ -631,8 +1113,23 @@
       "item": "Blu-ray sup: split the palette by need between two objects",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group sup; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "sup",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/BluRaySup/BluRaySupPicture.cs",
+          "src/ui/Logic/ClassicSupCompositionWriter.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/BluRaySupPictureCompositionTests.cs",
+          "installer/classic54-tests/BluRaySupPictureHdrPaletteTests.cs",
+          "installer/classic54-tests/BluRaySupPicturePaletteQuantizerTests.cs"
+        ],
+        "boundary": "Generated palettes/compositions; no physical player certification."
+      }
     },
     {
       "id": "54-095",
@@ -653,8 +1150,24 @@
       "item": "Fix Auto-translate accepting replies shifted and padded with \"...\" - thx fraternl",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group selected-translation; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "selected-translation",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.Classic54.cs",
+          "src/ui/Forms/Translate/AutoTranslate.Classic54.cs",
+          "src/ui/Logic/TranslationShiftGuard.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/SelectedTranslationTests.cs",
+          "installer/classic54-tests/TranslationSearch54Tests.cs",
+          "installer/classic54-tests/TranslationShiftGuardTests.cs"
+        ],
+        "boundary": "Offline provider fixtures and real selected-row UI tests; no paid calls."
+      }
     },
     {
       "id": "54-097",
@@ -664,8 +1177,25 @@
       "item": "Fix Qwen3 ASR instant crash on Linux (engine v0.1.11) - thx JavierSanchezQ",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group runtime-pins; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "runtime-pins",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLlamaServer.cs",
+          "src/ui/Logic/ClassicLocalTtsCatalog.json",
+          "src/ui/Logic/ClassicVideoUrl.cs",
+          "src/ui/Logic/Ocr/ClassicBitmapOcr.cs",
+          "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs",
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Pinned Windows URLs/catalogs only. Later pinned release supersedes intermediate betas. Avalonia and Linux fixes excluded; downloads/inference not certified."
+      }
     },
     {
       "id": "54-098",
@@ -675,8 +1205,20 @@
       "item": "Fix Cut video ignoring SMPTE timing - thx OmrSi",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group cut-smpte; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "cut-smpte",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/GenerateVideo.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocksNative.cs"
+        ],
+        "boundary": "Time conversion source path, no full-file encoding required."
+      }
     },
     {
       "id": "54-099",
@@ -710,8 +1252,25 @@
       "item": "Update CrispASR to v0.8.50",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group runtime-pins; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "runtime-pins",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLlamaServer.cs",
+          "src/ui/Logic/ClassicLocalTtsCatalog.json",
+          "src/ui/Logic/ClassicVideoUrl.cs",
+          "src/ui/Logic/Ocr/ClassicBitmapOcr.cs",
+          "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs",
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Pinned Windows URLs/catalogs only. Later pinned release supersedes intermediate betas. Avalonia and Linux fixes excluded; downloads/inference not certified."
+      }
     },
     {
       "id": "54-102",
@@ -773,8 +1332,24 @@
       "item": "Auto-translate: translate selected rows together, with context - thx mmmsh-125",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group selected-translation; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "selected-translation",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.Classic54.cs",
+          "src/ui/Forms/Translate/AutoTranslate.Classic54.cs",
+          "src/ui/Logic/TranslationShiftGuard.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/SelectedTranslationTests.cs",
+          "installer/classic54-tests/TranslationSearch54Tests.cs",
+          "installer/classic54-tests/TranslationShiftGuardTests.cs"
+        ],
+        "boundary": "Offline provider fixtures and real selected-row UI tests; no paid calls."
+      }
     },
     {
       "id": "54-112",
@@ -784,8 +1359,24 @@
       "item": "Auto-translate: find and replace in the translation column - thx mmmsh-125",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group selected-translation; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "selected-translation",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.Classic54.cs",
+          "src/ui/Forms/Translate/AutoTranslate.Classic54.cs",
+          "src/ui/Logic/TranslationShiftGuard.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/SelectedTranslationTests.cs",
+          "installer/classic54-tests/TranslationSearch54Tests.cs",
+          "installer/classic54-tests/TranslationShiftGuardTests.cs"
+        ],
+        "boundary": "Offline provider fixtures and real selected-row UI tests; no paid calls."
+      }
     },
     {
       "id": "54-113",
@@ -808,8 +1399,23 @@
       "item": "Blu-ray sup: add HDR (BT.2020 PQ) palette option - thx Victory61",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group sup; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "sup",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/BluRaySup/BluRaySupPicture.cs",
+          "src/ui/Logic/ClassicSupCompositionWriter.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/BluRaySupPictureCompositionTests.cs",
+          "installer/classic54-tests/BluRaySupPictureHdrPaletteTests.cs",
+          "installer/classic54-tests/BluRaySupPicturePaletteQuantizerTests.cs"
+        ],
+        "boundary": "Generated palettes/compositions; no physical player certification."
+      }
     },
     {
       "id": "54-115",
@@ -819,8 +1425,21 @@
       "item": "Bookmarks list: add import and export",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group bookmarks; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "bookmarks",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/BookmarksGoTo.cs",
+          "src/ui/Logic/ClassicBookmarksFile.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/BookmarksFileTests.cs"
+        ],
+        "boundary": "File import/export round trips."
+      }
     },
     {
       "id": "54-116",
@@ -830,8 +1449,20 @@
       "item": "Source view: Ctrl+Enter (Cmd+Enter on macOS) applies changes - thx pdjdev",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group source-apply; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "source-apply",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocksNative.cs"
+        ],
+        "boundary": "Retained source-view apply command."
+      }
     },
     {
       "id": "54-117",
@@ -865,8 +1496,24 @@
       "item": "Fix Auto-translate shifting translations when the engine merges two rows - thx mmmsh-125",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group selected-translation; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "selected-translation",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.Classic54.cs",
+          "src/ui/Forms/Translate/AutoTranslate.Classic54.cs",
+          "src/ui/Logic/TranslationShiftGuard.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/SelectedTranslationTests.cs",
+          "installer/classic54-tests/TranslationSearch54Tests.cs",
+          "installer/classic54-tests/TranslationShiftGuardTests.cs"
+        ],
+        "boundary": "Offline provider fixtures and real selected-row UI tests; no paid calls."
+      }
     },
     {
       "id": "54-120",
@@ -876,8 +1523,22 @@
       "item": "Fix List errors time codes ignoring video offset and leading zero hours - thx accessallareas",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group position-offset; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "position-offset",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Common/TimeCode.cs",
+          "src/ui/Forms/Main.cs"
+        ],
+        "tests": [
+          "installer/TestClassicEditor54Completion.cs",
+          "installer/TestClassicFiveBlocksNative.cs"
+        ],
+        "boundary": "Source timing conversions and bounded editor checks; not every offset/FPS UI combination."
+      }
     },
     {
       "id": "54-121",
@@ -909,8 +1570,22 @@
       "item": "Fix SMPTE timing not being applied until refresh - thx OmrSi",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group position-offset; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "position-offset",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Common/TimeCode.cs",
+          "src/ui/Forms/Main.cs"
+        ],
+        "tests": [
+          "installer/TestClassicEditor54Completion.cs",
+          "installer/TestClassicFiveBlocksNative.cs"
+        ],
+        "boundary": "Source timing conversions and bounded editor checks; not every offset/FPS UI combination."
+      }
     },
     {
       "id": "54-124",
@@ -1029,8 +1704,20 @@
       "item": "Auto-translate: let CrispASR MADLAD use GPU builds - thx SMAP-git",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group madlad-gpu; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "madlad-gpu",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicNewTranslator.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs"
+        ],
+        "boundary": "Crisp runtime variant selection; no model inference."
+      }
     },
     {
       "id": "54-139",
@@ -1110,8 +1797,20 @@
       "item": "Fix OCR line breaks of separated top and bottom text with Auto-break - thx robinfire110",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-alignment; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-alignment",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/Ocr/OcrAssaAlignment.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/OcrAssaAlignmentTests.cs"
+        ],
+        "boundary": "Tall/multi-region image fixtures and preserved line breaks."
+      }
     },
     {
       "id": "54-146",
@@ -1121,8 +1820,20 @@
       "item": "Fix error log entry from stopping mpv before it started - thx GrampaWildWilly",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group mpv-lifecycle; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "mpv-lifecycle",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs"
+        ],
+        "tests": [
+          "installer/TestClassicPlayer54.cs"
+        ],
+        "boundary": "Native bounded startup/close; all driver/native-library versions excluded."
+      }
     },
     {
       "id": "54-147",
@@ -1132,8 +1843,24 @@
       "item": "Fix Auto-translate changing the subtitle when no text is returned - thx Blackspirits",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group selected-translation; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "selected-translation",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.Classic54.cs",
+          "src/ui/Forms/Translate/AutoTranslate.Classic54.cs",
+          "src/ui/Logic/TranslationShiftGuard.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/SelectedTranslationTests.cs",
+          "installer/classic54-tests/TranslationSearch54Tests.cs",
+          "installer/classic54-tests/TranslationShiftGuardTests.cs"
+        ],
+        "boundary": "Offline provider fixtures and real selected-row UI tests; no paid calls."
+      }
     },
     {
       "id": "54-148",
@@ -1208,8 +1935,22 @@
       "item": "FFmpeg player: subtitle overlay closer to the mpv preview (per-line alignment, inline colors, bold/italic, RTL, second subtitle style, opaque box, justify)",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ffmpeg-overlay-timeline; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ffmpeg-overlay-timeline",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Controls/VideoPlayerContainer.cs",
+          "src/ui/Logic/VideoPlayers/ClassicFfmpegPlayer.cs"
+        ],
+        "tests": [
+          "installer/TestClassicPlayer54.cs",
+          "installer/classic54-tests/fixtures/TestComplete54Windows.cs"
+        ],
+        "boundary": "Source route and bounded player tests; no cross-GPU performance certification, no claim that every ASS tag renders identically."
+      }
     },
     {
       "id": "54-159",
@@ -1230,8 +1971,22 @@
       "item": "Bing translate: add Region field for regional Azure resources, show the real token error",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group translator-settings; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "translator-settings",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicLlamaForm.cs",
+          "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+          "src/ui/Logic/ClassicNewTranslator.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/TranslationAsr54CompletionTests.cs"
+        ],
+        "boundary": "Opper/Bing request configuration and local synopsis route; paid provider execution excluded, Linux runtime builds excluded."
+      }
     },
     {
       "id": "54-161",
@@ -1252,8 +2007,22 @@
       "item": "Improve performance of layout 14 timeline and FFmpeg player subtitle preview",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ffmpeg-overlay-timeline; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ffmpeg-overlay-timeline",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Controls/VideoPlayerContainer.cs",
+          "src/ui/Logic/VideoPlayers/ClassicFfmpegPlayer.cs"
+        ],
+        "tests": [
+          "installer/TestClassicPlayer54.cs",
+          "installer/classic54-tests/fixtures/TestComplete54Windows.cs"
+        ],
+        "boundary": "Source route and bounded player tests; no cross-GPU performance certification, no claim that every ASS tag renders identically."
+      }
     },
     {
       "id": "54-163",
@@ -1263,8 +2032,20 @@
       "item": "Improve help: recommended local models for translating from English",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group translation-help; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "translation-help",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicLlamaForm.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/TranslationAsr54CompletionTests.cs"
+        ],
+        "boundary": "Local help/settings source; model recommendations do not certify quality."
+      }
     },
     {
       "id": "54-164",
@@ -1287,8 +2068,24 @@
       "item": "Fix \"Generate background boxes\" emptying the original subtitle - thx bichitoxxx",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group effects; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "effects",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicDraw/ClassicDrawDocument.cs",
+          "src/ui/Logic/ClassicDraw/ShapeLibrary.cs",
+          "src/ui/Logic/ClassicEffects/AdvancedEffectSmoothFill.cs"
+        ],
+        "tests": [
+          "installer/TestClassicAssa54.cs",
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/DrawShapeToAssaTests.cs"
+        ],
+        "boundary": "ASS output and drawing round trips; physical renderer appearance is separate."
+      }
     },
     {
       "id": "54-166",
@@ -1309,8 +2106,20 @@
       "item": "Fix Multiple replace ticking excluded preview lines again",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group multiple-replace; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "multiple-replace",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/MultipleReplace.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocksNative.cs"
+        ],
+        "boundary": "Retained Classic categories, editable rules and preview; scope is the actual Classic route."
+      }
     },
     {
       "id": "54-168",
@@ -1320,8 +2129,22 @@
       "item": "Fix \"push neighbour\" shortcuts lengthening a neighbour already under minimum duration",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group push-boundary; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "push-boundary",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.ClassicEditor54.cs",
+          "src/ui/Logic/ClassicTiming/EditorTiming54.cs"
+        ],
+        "tests": [
+          "installer/TestClassicEditor54Completion.cs",
+          "installer/classic54-tests/Complete54IntegrationTests.cs"
+        ],
+        "boundary": "Minimum duration/gap and blocked-neighbour fixtures."
+      }
     },
     {
       "id": "54-169",
@@ -1331,8 +2154,20 @@
       "item": "Fix OCR ASSA auto-alignment tagging top and bottom text as middle in tall images - thx robinfire110",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-alignment; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-alignment",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/Ocr/OcrAssaAlignment.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/OcrAssaAlignmentTests.cs"
+        ],
+        "boundary": "Tall/multi-region image fixtures and preserved line breaks."
+      }
     },
     {
       "id": "54-170",
@@ -1353,8 +2188,21 @@
       "item": "seconv: fix LFM vision models losing their OCR prompt",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-models; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-models",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLlamaCatalog.cs",
+          "src/ui/Logic/ClassicLlamaServer.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/LlamaOcrProfile54Tests.cs"
+        ],
+        "boundary": "Catalog, model-specific prompt/frame/profile and CLI handoff; no model downloads or inference."
+      }
     },
     {
       "id": "54-172",
@@ -1403,8 +2251,22 @@
       "item": "Add \"Move start/end X ms\" shortcuts that push the neighbour line (no default key) - thx doom9 forum",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group push-boundary; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "push-boundary",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.ClassicEditor54.cs",
+          "src/ui/Logic/ClassicTiming/EditorTiming54.cs"
+        ],
+        "tests": [
+          "installer/TestClassicEditor54Completion.cs",
+          "installer/classic54-tests/Complete54IntegrationTests.cs"
+        ],
+        "boundary": "Minimum duration/gap and blocked-neighbour fixtures."
+      }
     },
     {
       "id": "54-181",
@@ -1462,8 +2324,20 @@
       "item": "Use Silero VAD for CrispASR Granite by default (better accuracy)",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group vad; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "vad",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/SpeechToText/ClassicSpeechRunner.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Granite Silero default and generated command; no recognition inference."
+      }
     },
     {
       "id": "54-186",
@@ -1584,8 +2458,25 @@
       "item": "Update CrispASR to v0.8.48",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group runtime-pins; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "runtime-pins",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLlamaServer.cs",
+          "src/ui/Logic/ClassicLocalTtsCatalog.json",
+          "src/ui/Logic/ClassicVideoUrl.cs",
+          "src/ui/Logic/Ocr/ClassicBitmapOcr.cs",
+          "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs",
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Pinned Windows URLs/catalogs only. Later pinned release supersedes intermediate betas. Avalonia and Linux fixes excluded; downloads/inference not certified."
+      }
     },
     {
       "id": "54-201",
@@ -1595,8 +2486,24 @@
       "item": "Add full support for YouTube timed text (.ytt/srv3): pens, positions, preview + styles window",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ytt; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ytt",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicYttStyles.cs",
+          "src/ui/Forms/Main.Classic54.cs",
+          "src/ui/Logic/ClassicFormats/YouTubeTimedText.cs",
+          "src/ui/Logic/ClassicFormats/Ytt/YttToAssa.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/YouTubeTimedTextShadowingTest.cs",
+          "installer/classic54-tests/YouTubeTimedTextTest.cs"
+        ],
+        "boundary": "Parser/style round trips and conversion; YouTube website behavior is external."
+      }
     },
     {
       "id": "54-202",
@@ -1606,8 +2513,22 @@
       "item": "Add Opper auto-translate engine - thx Felixkw12",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group translator-settings; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "translator-settings",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicLlamaForm.cs",
+          "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+          "src/ui/Logic/ClassicNewTranslator.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/TranslationAsr54CompletionTests.cs"
+        ],
+        "boundary": "Opper/Bing request configuration and local synopsis route; paid provider execution excluded, Linux runtime builds excluded."
+      }
     },
     {
       "id": "54-203",
@@ -1617,8 +2538,21 @@
       "item": "Replace LFM2.5-VL 3B with LFM3-VL 2B in llama.cpp OCR models",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-models; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-models",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLlamaCatalog.cs",
+          "src/ui/Logic/ClassicLlamaServer.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/LlamaOcrProfile54Tests.cs"
+        ],
+        "boundary": "Catalog, model-specific prompt/frame/profile and CLI handoff; no model downloads or inference."
+      }
     },
     {
       "id": "54-204",
@@ -1663,8 +2597,23 @@
       "item": "Fix OCR layout squeezed when video preview is off - thx FunkyKnilch",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-video; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-video",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicVideoOcr.cs",
+          "src/ui/Forms/Ocr/VobSubOcr.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/VideoOcrTimeRangesTests.cs",
+          "installer/classic54-tests/fixtures/TestOcrVideo54.cs",
+          "installer/video-ocr-tests/TestClassic54OcrPreview.cs"
+        ],
+        "boundary": "Range merging/keep-lines and preview lifecycle; OCR model inference is a separate boundary."
+      }
     },
     {
       "id": "54-208",
@@ -1674,8 +2623,20 @@
       "item": "Fix right/middle click on video area toggling play/pause",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group video-click; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "video-click",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Controls/VideoPlayerContainer.cs"
+        ],
+        "tests": [
+          "installer/TestClassicPlayer54.cs"
+        ],
+        "boundary": "Mouse button routing source; physical native surfaces differ."
+      }
     },
     {
       "id": "54-209",
@@ -1770,8 +2731,25 @@
       "item": "Update llama.cpp to b11968",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group runtime-pins; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "runtime-pins",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLlamaServer.cs",
+          "src/ui/Logic/ClassicLocalTtsCatalog.json",
+          "src/ui/Logic/ClassicVideoUrl.cs",
+          "src/ui/Logic/Ocr/ClassicBitmapOcr.cs",
+          "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs",
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Pinned Windows URLs/catalogs only. Later pinned release supersedes intermediate betas. Avalonia and Linux fixes excluded; downloads/inference not certified."
+      }
     },
     {
       "id": "54-217",
@@ -1781,8 +2759,25 @@
       "item": "Update audio.cpp to v0.9.3",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group runtime-pins; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "runtime-pins",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLlamaServer.cs",
+          "src/ui/Logic/ClassicLocalTtsCatalog.json",
+          "src/ui/Logic/ClassicVideoUrl.cs",
+          "src/ui/Logic/Ocr/ClassicBitmapOcr.cs",
+          "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs",
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Pinned Windows URLs/catalogs only. Later pinned release supersedes intermediate betas. Avalonia and Linux fixes excluded; downloads/inference not certified."
+      }
     },
     {
       "id": "54-218",
@@ -1792,8 +2787,25 @@
       "item": "Update CrispASR to v0.8.46",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group runtime-pins; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "runtime-pins",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLlamaServer.cs",
+          "src/ui/Logic/ClassicLocalTtsCatalog.json",
+          "src/ui/Logic/ClassicVideoUrl.cs",
+          "src/ui/Logic/Ocr/ClassicBitmapOcr.cs",
+          "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs",
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Pinned Windows URLs/catalogs only. Later pinned release supersedes intermediate betas. Avalonia and Linux fixes excluded; downloads/inference not certified."
+      }
     },
     {
       "id": "54-219",
@@ -1803,8 +2815,25 @@
       "item": "Update yt-dlp to 2026.10.26",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group runtime-pins; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "runtime-pins",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLlamaServer.cs",
+          "src/ui/Logic/ClassicLocalTtsCatalog.json",
+          "src/ui/Logic/ClassicVideoUrl.cs",
+          "src/ui/Logic/Ocr/ClassicBitmapOcr.cs",
+          "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs",
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Pinned Windows URLs/catalogs only. Later pinned release supersedes intermediate betas. Avalonia and Linux fixes excluded; downloads/inference not certified."
+      }
     },
     {
       "id": "54-225",
@@ -1847,8 +2876,22 @@
       "item": "Improve Portuguese ansi encoding detection - thx Pemicope",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group encoding-language; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "encoding-language",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Common/LanguageAutoDetect.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/LanguageAutoDetectCyrillicTest.cs",
+          "installer/classic54-tests/LanguageAutoDetectLanguagesTest.cs",
+          "installer/classic54-tests/LanguageAutoDetectTest.cs"
+        ],
+        "boundary": "Language/encoding fixtures; heuristic results are not guaranteed for every short input."
+      }
     },
     {
       "id": "54-229",
@@ -1936,8 +2979,24 @@
       "item": "Add editing word list regex in Options > Word lists",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group word-lists; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "word-lists",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Options/ClassicOcrRegexRulesForm.cs",
+          "src/ui/Forms/Options/WordLists.cs",
+          "src/ui/Logic/SpellCheck/ClassicRemovedDictionaryWords.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/OcrRegexEditorTests.cs",
+          "installer/classic54-tests/SpellCheckRegexTests.cs"
+        ],
+        "boundary": "Isolated word files; no user dictionary deletion."
+      }
     },
     {
       "id": "54-241",
@@ -1947,8 +3006,20 @@
       "item": "Extend taskbar and Dock progress indicators to more tasks - thx pdjdev",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group power-taskbar; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "power-taskbar",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicMediaJobs.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/fixtures/TestPowerTaskbar54.cs"
+        ],
+        "boundary": "Windows request/taskbar lifecycle and native fixture jobs; no other-platform Dock port."
+      }
     },
     {
       "id": "54-242",
@@ -1958,8 +3029,20 @@
       "item": "Do not uppercase \"iFuera\" in \"Fix first letter to uppercase after paragraph\" - thx fraternl/Ironship",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group sentence-casing; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "sentence-casing",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Forms/FixCommonErrors/FixStartWithUppercaseLetterAfterParagraph.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/Complete54IntegrationTests.cs"
+        ],
+        "boundary": "iFuera/eBay/iPhone regression cases."
+      }
     },
     {
       "id": "54-243",
@@ -1969,8 +3052,22 @@
       "item": "Add some missing language tags - thx FunkyKnilch",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group encoding-language; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "encoding-language",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Common/LanguageAutoDetect.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/LanguageAutoDetectCyrillicTest.cs",
+          "installer/classic54-tests/LanguageAutoDetectLanguagesTest.cs",
+          "installer/classic54-tests/LanguageAutoDetectTest.cs"
+        ],
+        "boundary": "Language/encoding fixtures; heuristic results are not guaranteed for every short input."
+      }
     },
     {
       "id": "54-244",
@@ -1980,8 +3077,21 @@
       "item": "Fix audio-track for preview video player in \"Improve time codes\" - thx VaLvOnAuTa1981",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group timing-audio-track; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "timing-audio-track",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/BeautifyTimeCodes/BeautifyTimeCodes.LivePreview.cs",
+          "src/ui/Forms/Main.cs"
+        ],
+        "tests": [
+          "installer/TestClassicEditor54Completion.cs"
+        ],
+        "boundary": "Selected audio index is forwarded and extracted with -map 0:a:index; test fixtures do not certify every demuxer."
+      }
     },
     {
       "id": "54-245",
@@ -2004,8 +3114,23 @@
       "item": "Add option to keep existing line in video OCR - thx IvanaGyro",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-video; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-video",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicVideoOcr.cs",
+          "src/ui/Forms/Ocr/VobSubOcr.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/VideoOcrTimeRangesTests.cs",
+          "installer/classic54-tests/fixtures/TestOcrVideo54.cs",
+          "installer/video-ocr-tests/TestClassic54OcrPreview.cs"
+        ],
+        "boundary": "Range merging/keep-lines and preview lifecycle; OCR model inference is a separate boundary."
+      }
     },
     {
       "id": "54-252",
@@ -2015,8 +3140,23 @@
       "item": "Add optional video preview to OCR window",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-video; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-video",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicVideoOcr.cs",
+          "src/ui/Forms/Ocr/VobSubOcr.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/VideoOcrTimeRangesTests.cs",
+          "installer/classic54-tests/fixtures/TestOcrVideo54.cs",
+          "installer/video-ocr-tests/TestClassic54OcrPreview.cs"
+        ],
+        "boundary": "Range merging/keep-lines and preview lifecycle; OCR model inference is a separate boundary."
+      }
     },
     {
       "id": "54-253",
@@ -2039,8 +3179,24 @@
       "item": "Add ASSA draw loop animation \"shake horizontal\"",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group effects; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "effects",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicDraw/ClassicDrawDocument.cs",
+          "src/ui/Logic/ClassicDraw/ShapeLibrary.cs",
+          "src/ui/Logic/ClassicEffects/AdvancedEffectSmoothFill.cs"
+        ],
+        "tests": [
+          "installer/TestClassicAssa54.cs",
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/DrawShapeToAssaTests.cs"
+        ],
+        "boundary": "ASS output and drawing round trips; physical renderer appearance is separate."
+      }
     },
     {
       "id": "54-255",
@@ -2050,8 +3206,22 @@
       "item": "Improve language auto-detect - thx Makar8000",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group encoding-language; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "encoding-language",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Common/LanguageAutoDetect.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/LanguageAutoDetectCyrillicTest.cs",
+          "installer/classic54-tests/LanguageAutoDetectLanguagesTest.cs",
+          "installer/classic54-tests/LanguageAutoDetectTest.cs"
+        ],
+        "boundary": "Language/encoding fixtures; heuristic results are not guaranteed for every short input."
+      }
     },
     {
       "id": "54-256",
@@ -2061,8 +3231,24 @@
       "item": "Fix right-to-left text in the \"Smooth fill\" ASSA effect - thx ayouqi",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group effects; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "effects",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicDraw/ClassicDrawDocument.cs",
+          "src/ui/Logic/ClassicDraw/ShapeLibrary.cs",
+          "src/ui/Logic/ClassicEffects/AdvancedEffectSmoothFill.cs"
+        ],
+        "tests": [
+          "installer/TestClassicAssa54.cs",
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/DrawShapeToAssaTests.cs"
+        ],
+        "boundary": "ASS output and drawing round trips; physical renderer appearance is separate."
+      }
     },
     {
       "id": "54-257",
@@ -2083,8 +3269,21 @@
       "item": "Improve translation result split for Chinese/Japanese - thx a5768549",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group translation-cjk; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "translation-cjk",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Translate/MergeAndSplitHelper.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/SelectedTranslationTests.cs",
+          "installer/classic54-tests/TranslationShiftGuardTests.cs"
+        ],
+        "boundary": "Source split route and provider fixtures; no blanket translation-quality guarantee."
+      }
     },
     {
       "id": "54-259",
@@ -2157,8 +3356,22 @@
       "item": "Improve language auto-detect for Korean - thx minsk999",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group encoding-language; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "encoding-language",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Common/LanguageAutoDetect.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/LanguageAutoDetectCyrillicTest.cs",
+          "installer/classic54-tests/LanguageAutoDetectLanguagesTest.cs",
+          "installer/classic54-tests/LanguageAutoDetectTest.cs"
+        ],
+        "boundary": "Language/encoding fixtures; heuristic results are not guaranteed for every short input."
+      }
     },
     {
       "id": "54-270",
@@ -2168,8 +3381,20 @@
       "item": "Add --merge-continuation-lines to seconv - thx svarga91",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group cli-merge; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "cli-merge",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/CommandLineConvert/CommandLineConverter.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs"
+        ],
+        "boundary": "CLI option and conversion route."
+      }
     },
     {
       "id": "54-271",
@@ -2179,8 +3404,25 @@
       "item": "Add setting for subtitle file watcher",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group editor-rules-wrap-watch; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "editor-rules-wrap-watch",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicCustomErrorRulesForm.cs",
+          "src/ui/Forms/Main.ClassicExternalChanges.cs",
+          "src/ui/Logic/ClassicSubtitleFileStamp.cs",
+          "src/ui/Logic/ClassicTextAutoWrap.cs"
+        ],
+        "tests": [
+          "installer/TestClassicExternalChanges.cs",
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/CustomErrorRulesTests.cs"
+        ],
+        "boundary": "Real isolated files and editor routes, never personal subtitle files."
+      }
     },
     {
       "id": "54-272",
@@ -2229,8 +3471,25 @@
       "item": "Update yt-dlp to 2026.10.21",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group runtime-pins; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "runtime-pins",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLlamaServer.cs",
+          "src/ui/Logic/ClassicLocalTtsCatalog.json",
+          "src/ui/Logic/ClassicVideoUrl.cs",
+          "src/ui/Logic/Ocr/ClassicBitmapOcr.cs",
+          "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs",
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Pinned Windows URLs/catalogs only. Later pinned release supersedes intermediate betas. Avalonia and Linux fixes excluded; downloads/inference not certified."
+      }
     },
     {
       "id": "54-281",
@@ -2240,8 +3499,23 @@
       "item": "Add Video OCR: scan only chosen time ranges - thx kadrimarzouki",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-video; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-video",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicVideoOcr.cs",
+          "src/ui/Forms/Ocr/VobSubOcr.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/VideoOcrTimeRangesTests.cs",
+          "installer/classic54-tests/fixtures/TestOcrVideo54.cs",
+          "installer/video-ocr-tests/TestClassic54OcrPreview.cs"
+        ],
+        "boundary": "Range merging/keep-lines and preview lifecycle; OCR model inference is a separate boundary."
+      }
     },
     {
       "id": "54-282",
@@ -2251,8 +3525,24 @@
       "item": "Add Auto-translate: \"Translate rows\" context menu item for multiple selected rows",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group selected-translation; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "selected-translation",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.Classic54.cs",
+          "src/ui/Forms/Translate/AutoTranslate.Classic54.cs",
+          "src/ui/Logic/TranslationShiftGuard.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/SelectedTranslationTests.cs",
+          "installer/classic54-tests/TranslationSearch54Tests.cs",
+          "installer/classic54-tests/TranslationShiftGuardTests.cs"
+        ],
+        "boundary": "Offline provider fixtures and real selected-row UI tests; no paid calls."
+      }
     },
     {
       "id": "54-283",
@@ -2273,8 +3563,24 @@
       "item": "Add ASSA draw: \"Animated clip art\" section in Shapes",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group effects; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "effects",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicDraw/ClassicDrawDocument.cs",
+          "src/ui/Logic/ClassicDraw/ShapeLibrary.cs",
+          "src/ui/Logic/ClassicEffects/AdvancedEffectSmoothFill.cs"
+        ],
+        "tests": [
+          "installer/TestClassicAssa54.cs",
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/DrawShapeToAssaTests.cs"
+        ],
+        "boundary": "ASS output and drawing round trips; physical renderer appearance is separate."
+      }
     },
     {
       "id": "54-285",
@@ -2306,8 +3612,22 @@
       "item": "Full screen video: controls fade in over the video, bigger, also on native players - thx benshgit",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group fullscreen-player; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "fullscreen-player",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Controls/ClassicFullscreenControls.cs",
+          "src/ui/Controls/VideoPlayerContainer.cs",
+          "src/ui/Forms/Main.ClassicEditor54.cs"
+        ],
+        "tests": [
+          "installer/TestClassicPlayer54.cs"
+        ],
+        "boundary": "Native controls and keyboard routing; physical focus, all backends and screen-reader products are not certified."
+      }
     },
     {
       "id": "54-288",
@@ -2354,8 +3674,22 @@
       "item": "Language auto-detect: Persian with Arabic ye/kaf, Russian with hard sign",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group encoding-language; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "encoding-language",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Common/LanguageAutoDetect.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/LanguageAutoDetectCyrillicTest.cs",
+          "installer/classic54-tests/LanguageAutoDetectLanguagesTest.cs",
+          "installer/classic54-tests/LanguageAutoDetectTest.cs"
+        ],
+        "boundary": "Language/encoding fixtures; heuristic results are not guaranteed for every short input."
+      }
     },
     {
       "id": "54-292",
@@ -2365,8 +3699,21 @@
       "item": "Text to speech: audio.cpp model downloads pinned to a fixed revision - thx ProjectKTC",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group tts; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "tts",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLocalTts.cs",
+          "src/ui/Logic/ClassicLocalTtsCatalog.json"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs"
+        ],
+        "boundary": "Pinned audio.cpp/VibeVoice/Voxtral catalog and reference processing; no new model inference."
+      }
     },
     {
       "id": "54-293",
@@ -2376,8 +3723,21 @@
       "item": "Fix VibeVoice (CrispASR) Q8_0/Q4_K model integrity check failure - thx mh82",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group tts; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "tts",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLocalTts.cs",
+          "src/ui/Logic/ClassicLocalTtsCatalog.json"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs"
+        ],
+        "boundary": "Pinned audio.cpp/VibeVoice/Voxtral catalog and reference processing; no new model inference."
+      }
     },
     {
       "id": "54-294",
@@ -2400,8 +3760,25 @@
       "item": "Fix failed reload of a file changed outside SE letting the next save overwrite it",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group editor-rules-wrap-watch; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "editor-rules-wrap-watch",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicCustomErrorRulesForm.cs",
+          "src/ui/Forms/Main.ClassicExternalChanges.cs",
+          "src/ui/Logic/ClassicSubtitleFileStamp.cs",
+          "src/ui/Logic/ClassicTextAutoWrap.cs"
+        ],
+        "tests": [
+          "installer/TestClassicExternalChanges.cs",
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/CustomErrorRulesTests.cs"
+        ],
+        "boundary": "Real isolated files and editor routes, never personal subtitle files."
+      }
     },
     {
       "id": "54-296",
@@ -2435,8 +3812,27 @@
       "item": "Fix SubRip reader regressions and ITT header timing round trip",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group parser-timing; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "parser-timing",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/SubtitleFormats/ItunesTimedText.cs",
+          "src/libse/SubtitleFormats/ScenaristClosedCaptions.cs",
+          "src/libse/SubtitleFormats/SubRip.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/FuzzFindingsTest.cs",
+          "installer/classic54-tests/ItunesTimedTextTest.cs",
+          "installer/classic54-tests/Mp4CompactSampleSizeTest.cs",
+          "installer/classic54-tests/Mp4StblMalformedTest.cs",
+          "installer/classic54-tests/ScenaristClosedCaptionsTest.cs",
+          "installer/classic54-tests/SubRipTest.cs"
+        ],
+        "boundary": "Malformed inputs and round trips; fuzz regression tests do not constitute exhaustive fuzzing or a parser speed benchmark."
+      }
     },
     {
       "id": "54-299",
@@ -2446,8 +3842,26 @@
       "item": "Fix OCR fix removing space before French closing quote",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-repairs; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-repairs",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/NikseBitmapImageSplitter.cs",
+          "src/ui/Logic/Ocr/NOcrSpaceDetector.cs",
+          "src/ui/Logic/Ocr/OcrFixEngine.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/DutchOcrFixReplaceListTests.cs",
+          "installer/classic54-tests/ImageMatcherRepairs54Tests.cs",
+          "installer/classic54-tests/NOcrSpaceDetectorNumberSpaceTests.cs",
+          "installer/classic54-tests/NOcrSpaceDetectorTests.cs",
+          "installer/classic54-tests/SplitterCrumbPartTests.cs"
+        ],
+        "boundary": "Synthetic glyph/text cases and stored regressions, not every font/image."
+      }
     },
     {
       "id": "54-300",
@@ -2542,8 +3956,20 @@
       "item": "Add Syntax coloring: color the gap when it falls inside a user-defined range (ms or frames)",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group gap-colouring; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "gap-colouring",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicSyntaxGap.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/Complete54IntegrationTests.cs"
+        ],
+        "boundary": "Millisecond/frame range fixtures."
+      }
     },
     {
       "id": "54-312",
@@ -2566,8 +3992,22 @@
       "item": "Add Video player: optional playback speed button - thx benshgit",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group fullscreen-player; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "fullscreen-player",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Controls/ClassicFullscreenControls.cs",
+          "src/ui/Controls/VideoPlayerContainer.cs",
+          "src/ui/Forms/Main.ClassicEditor54.cs"
+        ],
+        "tests": [
+          "installer/TestClassicPlayer54.cs"
+        ],
+        "boundary": "Native controls and keyboard routing; physical focus, all backends and screen-reader products are not certified."
+      }
     },
     {
       "id": "54-314",
@@ -2577,8 +4017,24 @@
       "item": "Add Spell check: remove words from the dictionary (Word lists \"Removed from dictionary\") - thx fraternl",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group word-lists; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "word-lists",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Options/ClassicOcrRegexRulesForm.cs",
+          "src/ui/Forms/Options/WordLists.cs",
+          "src/ui/Logic/SpellCheck/ClassicRemovedDictionaryWords.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/OcrRegexEditorTests.cs",
+          "installer/classic54-tests/SpellCheckRegexTests.cs"
+        ],
+        "boundary": "Isolated word files; no user dictionary deletion."
+      }
     },
     {
       "id": "54-315",
@@ -2588,8 +4044,20 @@
       "item": "Add setting: split at video and text box position keeps text at caret end - thx kadrimarzouki",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group split-caret; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "split-caret",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocksNative.cs"
+        ],
+        "boundary": "Existing split command and retained caret preference."
+      }
     },
     {
       "id": "54-316",
@@ -2623,8 +4091,27 @@
       "item": "SubRip reader rewritten: tolerant of damaged files, 2.6-12x faster",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group parser-timing; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "parser-timing",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/SubtitleFormats/ItunesTimedText.cs",
+          "src/libse/SubtitleFormats/ScenaristClosedCaptions.cs",
+          "src/libse/SubtitleFormats/SubRip.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/FuzzFindingsTest.cs",
+          "installer/classic54-tests/ItunesTimedTextTest.cs",
+          "installer/classic54-tests/Mp4CompactSampleSizeTest.cs",
+          "installer/classic54-tests/Mp4StblMalformedTest.cs",
+          "installer/classic54-tests/ScenaristClosedCaptionsTest.cs",
+          "installer/classic54-tests/SubRipTest.cs"
+        ],
+        "boundary": "Malformed inputs and round trips; fuzz regression tests do not constitute exhaustive fuzzing or a parser speed benchmark."
+      }
     },
     {
       "id": "54-319",
@@ -2660,8 +4147,27 @@
       "item": "ITT: source header timing parameters follow the current frame rate - thx michi987654",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group parser-timing; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "parser-timing",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/SubtitleFormats/ItunesTimedText.cs",
+          "src/libse/SubtitleFormats/ScenaristClosedCaptions.cs",
+          "src/libse/SubtitleFormats/SubRip.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/FuzzFindingsTest.cs",
+          "installer/classic54-tests/ItunesTimedTextTest.cs",
+          "installer/classic54-tests/Mp4CompactSampleSizeTest.cs",
+          "installer/classic54-tests/Mp4StblMalformedTest.cs",
+          "installer/classic54-tests/ScenaristClosedCaptionsTest.cs",
+          "installer/classic54-tests/SubRipTest.cs"
+        ],
+        "boundary": "Malformed inputs and round trips; fuzz regression tests do not constitute exhaustive fuzzing or a parser speed benchmark."
+      }
     },
     {
       "id": "54-322",
@@ -2671,8 +4177,26 @@
       "item": "OCR replace lists: fix rules that damage correct text (10 languages), Dutch GLM-OCR word errors - thx fraternl",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-repairs; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-repairs",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/NikseBitmapImageSplitter.cs",
+          "src/ui/Logic/Ocr/NOcrSpaceDetector.cs",
+          "src/ui/Logic/Ocr/OcrFixEngine.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/DutchOcrFixReplaceListTests.cs",
+          "installer/classic54-tests/ImageMatcherRepairs54Tests.cs",
+          "installer/classic54-tests/NOcrSpaceDetectorNumberSpaceTests.cs",
+          "installer/classic54-tests/NOcrSpaceDetectorTests.cs",
+          "installer/classic54-tests/SplitterCrumbPartTests.cs"
+        ],
+        "boundary": "Synthetic glyph/text cases and stored regressions, not every font/image."
+      }
     },
     {
       "id": "54-323",
@@ -2682,8 +4206,26 @@
       "item": "OCR fix: keep Dutch \"Eén\" - thx fraternl",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-repairs; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-repairs",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/NikseBitmapImageSplitter.cs",
+          "src/ui/Logic/Ocr/NOcrSpaceDetector.cs",
+          "src/ui/Logic/Ocr/OcrFixEngine.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/DutchOcrFixReplaceListTests.cs",
+          "installer/classic54-tests/ImageMatcherRepairs54Tests.cs",
+          "installer/classic54-tests/NOcrSpaceDetectorNumberSpaceTests.cs",
+          "installer/classic54-tests/NOcrSpaceDetectorTests.cs",
+          "installer/classic54-tests/SplitterCrumbPartTests.cs"
+        ],
+        "boundary": "Synthetic glyph/text cases and stored regressions, not every font/image."
+      }
     },
     {
       "id": "54-324",
@@ -2693,8 +4235,21 @@
       "item": "Text to speech: context line on its own row, long video names trimmed",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group tts; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "tts",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLocalTts.cs",
+          "src/ui/Logic/ClassicLocalTtsCatalog.json"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs"
+        ],
+        "boundary": "Pinned audio.cpp/VibeVoice/Voxtral catalog and reference processing; no new model inference."
+      }
     },
     {
       "id": "54-325",
@@ -2704,8 +4259,21 @@
       "item": "Performance: name casing, speech to text names, teletext, OCR splitter",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group performance; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "performance",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/NikseBitmapImageSplitter.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/SplitterBaselineTests.cs",
+          "installer/classic54-tests/SplitterCrumbLineTests.cs"
+        ],
+        "boundary": "Functional source/test trace only; no throughput benchmark for all listed subsystems."
+      }
     },
     {
       "id": "54-326",
@@ -2715,8 +4283,27 @@
       "item": "Fix crashes and hangs found by fuzzing subtitle format parsers",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group parser-timing; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "parser-timing",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/SubtitleFormats/ItunesTimedText.cs",
+          "src/libse/SubtitleFormats/ScenaristClosedCaptions.cs",
+          "src/libse/SubtitleFormats/SubRip.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/FuzzFindingsTest.cs",
+          "installer/classic54-tests/ItunesTimedTextTest.cs",
+          "installer/classic54-tests/Mp4CompactSampleSizeTest.cs",
+          "installer/classic54-tests/Mp4StblMalformedTest.cs",
+          "installer/classic54-tests/ScenaristClosedCaptionsTest.cs",
+          "installer/classic54-tests/SubRipTest.cs"
+        ],
+        "boundary": "Malformed inputs and round trips; fuzz regression tests do not constitute exhaustive fuzzing or a parser speed benchmark."
+      }
     },
     {
       "id": "54-327",
@@ -2800,8 +4387,21 @@
       "item": "Add iTunes Timed Text: export presets, template-file header source and default color in File > Properties - thx michi987654",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group itt-presets; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "itt-presets",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/SubtitleFormats/ItunesTimedText.cs",
+          "src/ui/Forms/ClassicItunesExportDefaults.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/ItunesTimedTextPresetTest.cs"
+        ],
+        "boundary": "Preset/template/header round trips."
+      }
     },
     {
       "id": "54-338",
@@ -2811,8 +4411,23 @@
       "item": "Add Speech to text: Danish fine-tuned Qwen3 ASR 0.6B model",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group qwen; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "qwen",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs",
+          "src/ui/Logic/SpeechToText/ClassicSpeechRunner.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/GgufHeaderTests.cs",
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Catalog, GGUF header, selected language and old marker handling; no model inference."
+      }
     },
     {
       "id": "54-339",
@@ -2855,8 +4470,22 @@
       "item": "Language auto-detect: everyday words for 30 languages, letter rules for Cyrillic (incl. Macedonian/Serbian), Baltic, Afrikaans/Dutch and Arabic script",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group encoding-language; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "encoding-language",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Common/LanguageAutoDetect.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/LanguageAutoDetectCyrillicTest.cs",
+          "installer/classic54-tests/LanguageAutoDetectLanguagesTest.cs",
+          "installer/classic54-tests/LanguageAutoDetectTest.cs"
+        ],
+        "boundary": "Language/encoding fixtures; heuristic results are not guaranteed for every short input."
+      }
     },
     {
       "id": "54-343",
@@ -2866,8 +4495,23 @@
       "item": "Qwen3 ASR: update qwen3-asr.cpp to v0.1.10 (mel filterbank fix, beam search), pass the selected language",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group qwen; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "qwen",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs",
+          "src/ui/Logic/SpeechToText/ClassicSpeechRunner.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/GgufHeaderTests.cs",
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Catalog, GGUF header, selected language and old marker handling; no model inference."
+      }
     },
     {
       "id": "54-344",
@@ -2877,8 +4521,26 @@
       "item": "OCR fix engine: image-matcher I/l and spacing repairs, lone slash kept - thx fraternl",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-repairs; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-repairs",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/NikseBitmapImageSplitter.cs",
+          "src/ui/Logic/Ocr/NOcrSpaceDetector.cs",
+          "src/ui/Logic/Ocr/OcrFixEngine.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/DutchOcrFixReplaceListTests.cs",
+          "installer/classic54-tests/ImageMatcherRepairs54Tests.cs",
+          "installer/classic54-tests/NOcrSpaceDetectorNumberSpaceTests.cs",
+          "installer/classic54-tests/NOcrSpaceDetectorTests.cs",
+          "installer/classic54-tests/SplitterCrumbPartTests.cs"
+        ],
+        "boundary": "Synthetic glyph/text cases and stored regressions, not every font/image."
+      }
     },
     {
       "id": "54-345",
@@ -2899,8 +4561,23 @@
       "item": "Fix Qwen3 ASR \"<asr_text>\" marker in output with older engine builds",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group qwen; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "qwen",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs",
+          "src/ui/Logic/SpeechToText/ClassicSpeechRunner.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/GgufHeaderTests.cs",
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Catalog, GGUF header, selected language and old marker handling; no model inference."
+      }
     },
     {
       "id": "54-347",
@@ -2971,8 +4648,25 @@
       "item": "Add setting for what to do when the subtitle file is changed by another program: reload if nothing is unsaved, always ask, or do nothing - thx kadrimarzouki",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group editor-rules-wrap-watch; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "editor-rules-wrap-watch",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicCustomErrorRulesForm.cs",
+          "src/ui/Forms/Main.ClassicExternalChanges.cs",
+          "src/ui/Logic/ClassicSubtitleFileStamp.cs",
+          "src/ui/Logic/ClassicTextAutoWrap.cs"
+        ],
+        "tests": [
+          "installer/TestClassicExternalChanges.cs",
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/CustomErrorRulesTests.cs"
+        ],
+        "boundary": "Real isolated files and editor routes, never personal subtitle files."
+      }
     },
     {
       "id": "54-357",
@@ -2982,8 +4676,25 @@
       "item": "Add ask before saving over a subtitle file changed outside Subtitle Edit - thx kadrimarzouki",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group editor-rules-wrap-watch; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "editor-rules-wrap-watch",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicCustomErrorRulesForm.cs",
+          "src/ui/Forms/Main.ClassicExternalChanges.cs",
+          "src/ui/Logic/ClassicSubtitleFileStamp.cs",
+          "src/ui/Logic/ClassicTextAutoWrap.cs"
+        ],
+        "tests": [
+          "installer/TestClassicExternalChanges.cs",
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/CustomErrorRulesTests.cs"
+        ],
+        "boundary": "Real isolated files and editor routes, never personal subtitle files."
+      }
     },
     {
       "id": "54-358",
@@ -2993,8 +4704,22 @@
       "item": "Add waveform toolbar item \"Rule profile\" (hidden by default, enable in Configure toolbar items) - thx torvchen",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group rule-profile-custom-tags; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "rule-profile-custom-tags",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Common/TextLengthCalculator/CalcFactory.cs",
+          "src/ui/Forms/Main.ClassicEditor54.cs"
+        ],
+        "tests": [
+          "installer/TestClassicEditor54Completion.cs",
+          "installer/classic54-tests/IgnoreTagsPatternCountTest.cs"
+        ],
+        "boundary": "Profile-control wiring and typed length calculator tests."
+      }
     },
     {
       "id": "54-359",
@@ -3004,8 +4729,22 @@
       "item": "Add \"Ignore custom tags (regex)\" rule setting for character counts and CPS - thx chip00-dot",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group rule-profile-custom-tags; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "rule-profile-custom-tags",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Common/TextLengthCalculator/CalcFactory.cs",
+          "src/ui/Forms/Main.ClassicEditor54.cs"
+        ],
+        "tests": [
+          "installer/TestClassicEditor54Completion.cs",
+          "installer/classic54-tests/IgnoreTagsPatternCountTest.cs"
+        ],
+        "boundary": "Profile-control wiring and typed length calculator tests."
+      }
     },
     {
       "id": "54-360",
@@ -3015,8 +4754,23 @@
       "item": "Add Speech to text: custom GGUF models for Qwen3 ASR CPP with header validation - thx ScienceZone",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group qwen; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "qwen",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs",
+          "src/ui/Logic/SpeechToText/ClassicSpeechRunner.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/GgufHeaderTests.cs",
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Catalog, GGUF header, selected language and old marker handling; no model inference."
+      }
     },
     {
       "id": "54-361",
@@ -3026,8 +4780,21 @@
       "item": "Add Text box: record speech to text box button via microphone (off by default, Options > Appearance)",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group microphone; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "microphone",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.ClassicEditor54.cs",
+          "src/ui/Forms/Main.ClassicMicrophone.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/fixtures/TestComplete54Windows.cs"
+        ],
+        "boundary": "Control/lifecycle only; physical capture and model inference remain untested by agreement."
+      }
     },
     {
       "id": "54-362",
@@ -3037,8 +4804,23 @@
       "item": "Add Remux video: caption time offset for broadcast .scc/.mcc files (suggested from the first time code) - thx MaxBunny1786",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group captions; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "captions",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Cea608/ClosedCaptionBytes.cs",
+          "src/libse/ContainerFormats/Mp4/Mp4ClosedCaptionWriter.cs",
+          "src/libse/SubtitleFormats/MacCaption10.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/ClosedCaptionBytesShiftTest.cs",
+          "installer/classic54-tests/Mp4ClosedCaptionWriterTest.cs"
+        ],
+        "boundary": "Generated SEI/CDP packets and offsets, no broadcast-chain certification."
+      }
     },
     {
       "id": "54-363",
@@ -3048,8 +4830,22 @@
       "item": "Add Check for updates: settings gear for startup check and release channel - thx ivandrofly",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group updater; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "updater",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Forms/CheckForUpdatesHelper.cs",
+          "src/ui/Forms/CheckForUpdates.cs",
+          "src/ui/Logic/CheckForUpdatesHelper.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/ReleaseInstallerTests.cs"
+        ],
+        "boundary": "Fork-only release/checksum/download validation; production installer history is separate from fixture tests. Linux/macOS deployment excluded."
+      }
     },
     {
       "id": "54-364",
@@ -3059,8 +4855,22 @@
       "item": "Add Batch convert: search box for the functions, shorter rows, presets below the list",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group batch-plugins; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "batch-plugins",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/BatchConvert.Classic54.cs",
+          "src/ui/Logic/Plugins/ClassicBatchPlugin.cs"
+        ],
+        "tests": [
+          "installer/TestClassicEditor54Completion.cs",
+          "installer/classic54-tests/BatchPluginIntegrationTests.cs"
+        ],
+        "boundary": "Fixture processes, cancellation, settings and output; third-party plugins remain external."
+      }
     },
     {
       "id": "54-365",
@@ -3118,8 +4928,20 @@
       "item": "Prevent sleep during the remaining long video jobs (generate/re-encode/cut/remux video, embedded subtitles, transparent subtitles, shot changes, video OCR, sync audio, background music) - thx ArcherLegend",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group power-taskbar; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "power-taskbar",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicMediaJobs.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/fixtures/TestPowerTaskbar54.cs"
+        ],
+        "boundary": "Windows request/taskbar lifecycle and native fixture jobs; no other-platform Dock port."
+      }
     },
     {
       "id": "54-370",
@@ -3142,8 +4964,23 @@
       "item": "MCC/SMPTE 291M: parse CDP packets with an optional time code section - thx MaxBunny1786",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group captions; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "captions",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Cea608/ClosedCaptionBytes.cs",
+          "src/libse/ContainerFormats/Mp4/Mp4ClosedCaptionWriter.cs",
+          "src/libse/SubtitleFormats/MacCaption10.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/ClosedCaptionBytesShiftTest.cs",
+          "installer/classic54-tests/Mp4ClosedCaptionWriterTest.cs"
+        ],
+        "boundary": "Generated SEI/CDP packets and offsets, no broadcast-chain certification."
+      }
     },
     {
       "id": "54-372",
@@ -3153,8 +4990,26 @@
       "item": "nOCR: challenge a loose upright match with the straightened glyph, split touching italic letters, match baseline marks by baseline, italic word spacing, dashes beside quotes, false spaces inside numbers, lost spaces after overhanging f/r/t - thx fraternl, Codling",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-repairs; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-repairs",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/NikseBitmapImageSplitter.cs",
+          "src/ui/Logic/Ocr/NOcrSpaceDetector.cs",
+          "src/ui/Logic/Ocr/OcrFixEngine.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/DutchOcrFixReplaceListTests.cs",
+          "installer/classic54-tests/ImageMatcherRepairs54Tests.cs",
+          "installer/classic54-tests/NOcrSpaceDetectorNumberSpaceTests.cs",
+          "installer/classic54-tests/NOcrSpaceDetectorTests.cs",
+          "installer/classic54-tests/SplitterCrumbPartTests.cs"
+        ],
+        "boundary": "Synthetic glyph/text cases and stored regressions, not every font/image."
+      }
     },
     {
       "id": "54-373",
@@ -3164,8 +5019,26 @@
       "item": "OCR fix engine: slash as italic i/I/l, \"#\" between letters as apostrophe, closing tag slash, sans-serif capital I (\"lk\" -> \"Ik\"), wide-set ellipsis \". . .\" - thx fraternl",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-repairs; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-repairs",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/NikseBitmapImageSplitter.cs",
+          "src/ui/Logic/Ocr/NOcrSpaceDetector.cs",
+          "src/ui/Logic/Ocr/OcrFixEngine.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/DutchOcrFixReplaceListTests.cs",
+          "installer/classic54-tests/ImageMatcherRepairs54Tests.cs",
+          "installer/classic54-tests/NOcrSpaceDetectorNumberSpaceTests.cs",
+          "installer/classic54-tests/NOcrSpaceDetectorTests.cs",
+          "installer/classic54-tests/SplitterCrumbPartTests.cs"
+        ],
+        "boundary": "Synthetic glyph/text cases and stored regressions, not every font/image."
+      }
     },
     {
       "id": "54-374",
@@ -3175,8 +5048,25 @@
       "item": "Auto-wrap while typing: leave pre-existing long lines alone - thx kadrimarzouki",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group editor-rules-wrap-watch; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "editor-rules-wrap-watch",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicCustomErrorRulesForm.cs",
+          "src/ui/Forms/Main.ClassicExternalChanges.cs",
+          "src/ui/Logic/ClassicSubtitleFileStamp.cs",
+          "src/ui/Logic/ClassicTextAutoWrap.cs"
+        ],
+        "tests": [
+          "installer/TestClassicExternalChanges.cs",
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/CustomErrorRulesTests.cs"
+        ],
+        "boundary": "Real isolated files and editor routes, never personal subtitle files."
+      }
     },
     {
       "id": "54-375",
@@ -3197,8 +5087,25 @@
       "item": "Update audio.cpp runtime to v0.9.2-drama3 (2026-10-19)",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group runtime-pins; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "runtime-pins",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLlamaServer.cs",
+          "src/ui/Logic/ClassicLocalTtsCatalog.json",
+          "src/ui/Logic/ClassicVideoUrl.cs",
+          "src/ui/Logic/Ocr/ClassicBitmapOcr.cs",
+          "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs",
+          "installer/classic54-tests/SpeechVad54Tests.cs"
+        ],
+        "boundary": "Pinned Windows URLs/catalogs only. Later pinned release supersedes intermediate betas. Avalonia and Linux fixes excluded; downloads/inference not certified."
+      }
     },
     {
       "id": "54-377",
@@ -3260,8 +5167,26 @@
       "item": "Fix nOCR 2x2 \"character\" prompted for the foot cut off \"a\", \"R\", \"x\" - thx Codling",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-repairs; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-repairs",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/NikseBitmapImageSplitter.cs",
+          "src/ui/Logic/Ocr/NOcrSpaceDetector.cs",
+          "src/ui/Logic/Ocr/OcrFixEngine.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/DutchOcrFixReplaceListTests.cs",
+          "installer/classic54-tests/ImageMatcherRepairs54Tests.cs",
+          "installer/classic54-tests/NOcrSpaceDetectorNumberSpaceTests.cs",
+          "installer/classic54-tests/NOcrSpaceDetectorTests.cs",
+          "installer/classic54-tests/SplitterCrumbPartTests.cs"
+        ],
+        "boundary": "Synthetic glyph/text cases and stored regressions, not every font/image."
+      }
     },
     {
       "id": "54-382",
@@ -3271,8 +5196,26 @@
       "item": "Fix nOCR \"Number of pixels is space\" combo not showing the selected value - thx Codling",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-repairs; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-repairs",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/NikseBitmapImageSplitter.cs",
+          "src/ui/Logic/Ocr/NOcrSpaceDetector.cs",
+          "src/ui/Logic/Ocr/OcrFixEngine.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/DutchOcrFixReplaceListTests.cs",
+          "installer/classic54-tests/ImageMatcherRepairs54Tests.cs",
+          "installer/classic54-tests/NOcrSpaceDetectorNumberSpaceTests.cs",
+          "installer/classic54-tests/NOcrSpaceDetectorTests.cs",
+          "installer/classic54-tests/SplitterCrumbPartTests.cs"
+        ],
+        "boundary": "Synthetic glyph/text cases and stored regressions, not every font/image."
+      }
     },
     {
       "id": "54-383",
@@ -3321,8 +5264,24 @@
       "item": "Add \"Sync subtitle to audio\" (Video > More): ffsubsync-style offset and frame rate detection",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group audio-sync; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "audio-sync",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicSyncAudioTrack.cs",
+          "src/ui/Forms/ClassicSyncToAudio.cs",
+          "src/ui/Forms/Main.Classic54.cs",
+          "src/ui/Logic/AudioSubtitleSync.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/AudioSubtitleSyncTests.cs",
+          "installer/classic54-tests/AudioTrackShiftTests.cs"
+        ],
+        "boundary": "Synthetic speech envelopes and generated media; not a guarantee for every recording."
+      }
     },
     {
       "id": "54-392",
@@ -3332,8 +5291,24 @@
       "item": "Add \"Sync audio track\" (Video > More): shift one audio track with live preview",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group audio-sync; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "audio-sync",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicSyncAudioTrack.cs",
+          "src/ui/Forms/ClassicSyncToAudio.cs",
+          "src/ui/Forms/Main.Classic54.cs",
+          "src/ui/Logic/AudioSubtitleSync.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/AudioSubtitleSyncTests.cs",
+          "installer/classic54-tests/AudioTrackShiftTests.cs"
+        ],
+        "boundary": "Synthetic speech envelopes and generated media; not a guarantee for every recording."
+      }
     },
     {
       "id": "54-393",
@@ -3343,8 +5318,25 @@
       "item": "Add export of D-Cinema SMPTE 2014 as MXF track file (SMPTE ST 429-5), text and image subtitles, also in seconv",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group cinema-xlsx; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "cinema-xlsx",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/ContainerFormats/MaterialExchangeFormat/TimedTextMxfWriter.cs",
+          "src/ui/Forms/Main.Classic54.cs",
+          "src/ui/Logic/ClassicXlsxWriter.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocksNative.cs",
+          "installer/classic54-tests/CinemaMxfExportTests.cs",
+          "installer/classic54-tests/ImageCinemaExportTests.cs",
+          "installer/classic54-tests/TimedTextMxfWriterTest.cs"
+        ],
+        "boundary": "Generated container/workbook structure; no physical cinema server certification."
+      }
     },
     {
       "id": "54-394",
@@ -3354,8 +5346,25 @@
       "item": "Add \"Export Excel dialogue list\" (.xlsx) with chosen columns",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group cinema-xlsx; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "cinema-xlsx",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/ContainerFormats/MaterialExchangeFormat/TimedTextMxfWriter.cs",
+          "src/ui/Forms/Main.Classic54.cs",
+          "src/ui/Logic/ClassicXlsxWriter.cs"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocksNative.cs",
+          "installer/classic54-tests/CinemaMxfExportTests.cs",
+          "installer/classic54-tests/ImageCinemaExportTests.cs",
+          "installer/classic54-tests/TimedTextMxfWriterTest.cs"
+        ],
+        "boundary": "Generated container/workbook structure; no physical cinema server certification."
+      }
     },
     {
       "id": "54-395",
@@ -3365,8 +5374,23 @@
       "item": "Add Remux video: CEA-608/708 as SEI captions in .mp4 - thx MaxBunny1786",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group captions; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "captions",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Cea608/ClosedCaptionBytes.cs",
+          "src/libse/ContainerFormats/Mp4/Mp4ClosedCaptionWriter.cs",
+          "src/libse/SubtitleFormats/MacCaption10.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/ClosedCaptionBytesShiftTest.cs",
+          "installer/classic54-tests/Mp4ClosedCaptionWriterTest.cs"
+        ],
+        "boundary": "Generated SEI/CDP packets and offsets, no broadcast-chain certification."
+      }
     },
     {
       "id": "54-396",
@@ -3376,8 +5400,22 @@
       "item": "Add \"Check for updates\": install and restart (Windows installer, Linux tarball, macOS)",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group updater; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "updater",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/Forms/CheckForUpdatesHelper.cs",
+          "src/ui/Forms/CheckForUpdates.cs",
+          "src/ui/Logic/CheckForUpdatesHelper.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/ReleaseInstallerTests.cs"
+        ],
+        "boundary": "Fork-only release/checksum/download validation; production installer history is separate from fixture tests. Linux/macOS deployment excluded."
+      }
     },
     {
       "id": "54-397",
@@ -3387,8 +5425,21 @@
       "item": "Add Voxtral TTS (audio.cpp) engine, audio.cpp runtime 2026-10-16 (v0.9.2)",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group tts; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "tts",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLocalTts.cs",
+          "src/ui/Logic/ClassicLocalTtsCatalog.json"
+        ],
+        "tests": [
+          "installer/TestClassicFiveBlocks.cs"
+        ],
+        "boundary": "Pinned audio.cpp/VibeVoice/Voxtral catalog and reference processing; no new model inference."
+      }
     },
     {
       "id": "54-398",
@@ -3398,8 +5449,25 @@
       "item": "Add \"Custom error rules\": regex rules that color lines as errors - thx JohnLawes",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group editor-rules-wrap-watch; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "editor-rules-wrap-watch",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicCustomErrorRulesForm.cs",
+          "src/ui/Forms/Main.ClassicExternalChanges.cs",
+          "src/ui/Logic/ClassicSubtitleFileStamp.cs",
+          "src/ui/Logic/ClassicTextAutoWrap.cs"
+        ],
+        "tests": [
+          "installer/TestClassicExternalChanges.cs",
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/CustomErrorRulesTests.cs"
+        ],
+        "boundary": "Real isolated files and editor routes, never personal subtitle files."
+      }
     },
     {
       "id": "54-399",
@@ -3409,8 +5477,25 @@
       "item": "Add \"Auto-wrap while typing\" setting (Options > General) - thx kadrimarzouki",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group editor-rules-wrap-watch; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "editor-rules-wrap-watch",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/ClassicCustomErrorRulesForm.cs",
+          "src/ui/Forms/Main.ClassicExternalChanges.cs",
+          "src/ui/Logic/ClassicSubtitleFileStamp.cs",
+          "src/ui/Logic/ClassicTextAutoWrap.cs"
+        ],
+        "tests": [
+          "installer/TestClassicExternalChanges.cs",
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/CustomErrorRulesTests.cs"
+        ],
+        "boundary": "Real isolated files and editor routes, never personal subtitle files."
+      }
     },
     {
       "id": "54-400",
@@ -3420,8 +5505,24 @@
       "item": "Add \"Apply advanced effect\": CapCut-style gallery and six new caption effects",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group effects; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "effects",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicDraw/ClassicDrawDocument.cs",
+          "src/ui/Logic/ClassicDraw/ShapeLibrary.cs",
+          "src/ui/Logic/ClassicEffects/AdvancedEffectSmoothFill.cs"
+        ],
+        "tests": [
+          "installer/TestClassicAssa54.cs",
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/DrawShapeToAssaTests.cs"
+        ],
+        "boundary": "ASS output and drawing round trips; physical renderer appearance is separate."
+      }
     },
     {
       "id": "54-401",
@@ -3431,8 +5532,22 @@
       "item": "Add Batch convert: plain text options - thx vivadavid",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group batch-plugins; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "batch-plugins",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/BatchConvert.Classic54.cs",
+          "src/ui/Logic/Plugins/ClassicBatchPlugin.cs"
+        ],
+        "tests": [
+          "installer/TestClassicEditor54Completion.cs",
+          "installer/classic54-tests/BatchPluginIntegrationTests.cs"
+        ],
+        "boundary": "Fixture processes, cancellation, settings and output; third-party plugins remain external."
+      }
     },
     {
       "id": "54-402",
@@ -3442,8 +5557,22 @@
       "item": "Add Batch convert: run batch-capable plugins",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group batch-plugins; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "batch-plugins",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/BatchConvert.Classic54.cs",
+          "src/ui/Logic/Plugins/ClassicBatchPlugin.cs"
+        ],
+        "tests": [
+          "installer/TestClassicEditor54Completion.cs",
+          "installer/classic54-tests/BatchPluginIntegrationTests.cs"
+        ],
+        "boundary": "Fixture processes, cancellation, settings and output; third-party plugins remain external."
+      }
     },
     {
       "id": "54-403",
@@ -3466,8 +5595,22 @@
       "item": "Add video player: optional previous/next subtitle and toggle subtitles buttons - thx benshgit",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group fullscreen-player; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "fullscreen-player",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Controls/ClassicFullscreenControls.cs",
+          "src/ui/Controls/VideoPlayerContainer.cs",
+          "src/ui/Forms/Main.ClassicEditor54.cs"
+        ],
+        "tests": [
+          "installer/TestClassicPlayer54.cs"
+        ],
+        "boundary": "Native controls and keyboard routing; physical focus, all backends and screen-reader products are not certified."
+      }
     },
     {
       "id": "54-405",
@@ -3477,8 +5620,21 @@
       "item": "Add llama.cpp OCR models QARI-OCR 0.2.2.1 (Arabic), LightOnOCR-3 4B and 0.8B; thin border instead of square for HunyuanOCR and QARI - thx fraternl",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group ocr-models; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "ocr-models",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicLlamaCatalog.cs",
+          "src/ui/Logic/ClassicLlamaServer.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/LlamaOcrProfile54Tests.cs"
+        ],
+        "boundary": "Catalog, model-specific prompt/frame/profile and CLI handoff; no model downloads or inference."
+      }
     },
     {
       "id": "54-406",
@@ -3632,8 +5788,20 @@
       "item": "Add seconv: --burn-in-video, --burn-in-ffmpeg-args and --burn-in-effects - thx zbcoding",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group cli-burn-in; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "cli-burn-in",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/ClassicBurnInRunner.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/Complete54IntegrationTests.cs"
+        ],
+        "boundary": "Argument/effect validation plus prior generated MP4/WebM media tests; no arbitrary FFmpeg options certification."
+      }
     },
     {
       "id": "54-419",
@@ -3694,8 +5862,22 @@
       "item": "Waveform: ASSA lines with the same times move and resize together",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group waveform-frame; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "waveform-frame",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.ClassicEditor54.cs",
+          "src/ui/Forms/Main.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/fixtures/TestWaveform54Review.cs"
+        ],
+        "boundary": "Same-time stacks, native selection and frame stepping; excludes arbitrary decoder timing."
+      }
     },
     {
       "id": "54-424",
@@ -3705,8 +5887,22 @@
       "item": "Select line at play-head while paused without requiring \"center\" - thx jojorne",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group waveform-frame; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "waveform-frame",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Forms/Main.ClassicEditor54.cs",
+          "src/ui/Forms/Main.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/Complete54IntegrationTests.cs",
+          "installer/classic54-tests/fixtures/TestWaveform54Review.cs"
+        ],
+        "boundary": "Same-time stacks, native selection and frame stepping; excludes arbitrary decoder timing."
+      }
     },
     {
       "id": "54-425",
@@ -3789,8 +5985,27 @@
       "item": "Fix SCC save: monotonic timeline, load after previous display - thx tmwiscon",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group parser-timing; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "parser-timing",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/libse/SubtitleFormats/ItunesTimedText.cs",
+          "src/libse/SubtitleFormats/ScenaristClosedCaptions.cs",
+          "src/libse/SubtitleFormats/SubRip.cs"
+        ],
+        "tests": [
+          "installer/classic54-tests/FuzzFindingsTest.cs",
+          "installer/classic54-tests/ItunesTimedTextTest.cs",
+          "installer/classic54-tests/Mp4CompactSampleSizeTest.cs",
+          "installer/classic54-tests/Mp4StblMalformedTest.cs",
+          "installer/classic54-tests/ScenaristClosedCaptionsTest.cs",
+          "installer/classic54-tests/SubRipTest.cs"
+        ],
+        "boundary": "Malformed inputs and round trips; fuzz regression tests do not constitute exhaustive fuzzing or a parser speed benchmark."
+      }
     },
     {
       "id": "54-432",
@@ -3826,8 +6041,20 @@
       "item": "Fix crash on close with libmpv (destroy the core after the render context)",
       "status": "implementation_recorded",
       "evidence": [
-        "UPSTREAM_5_4_STATUS.md coverage and prior validation; not a new per-entry runtime certification"
-      ]
+        "Source/test trace: CLASSIC_54_TRACE_REVIEW.md, group mpv-lifecycle; explicit paths and verification limits are in review.source, review.tests and review.boundary."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "mpv-lifecycle",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs"
+        ],
+        "tests": [
+          "installer/TestClassicPlayer54.cs"
+        ],
+        "boundary": "Native bounded startup/close; all driver/native-library versions excluded."
+      }
     },
     {
       "id": "54-435",
@@ -3848,10 +6075,23 @@
       "version": "v5.4.0-beta1",
       "area": "",
       "item": "Fix Word lists Language combo changes not announced to screen readers - thx Shaima-Almarzooqi",
-      "status": "classic_scope_exclusion",
+      "status": "audit_finding_addressed",
       "evidence": [
-        "Windows Forms presentation/platform boundary; not a missing command"
-      ]
+        "NikseComboBox MSAA role/value and ValueChange notification; localized WordLists accessible label; TestComboBoxAccessibility: 10 passed."
+      ],
+      "review": {
+        "date": "2026-11-08",
+        "group": "word-list-accessibility",
+        "level": "source_and_test_trace",
+        "source": [
+          "src/ui/Controls/NikseComboBox.cs",
+          "src/ui/Forms/Options/WordLists.cs"
+        ],
+        "tests": [
+          "installer/TestComboBoxAccessibility.cs"
+        ],
+        "boundary": "Actual MSAA role/value/value-change event verified locally. Listening with NVDA/Narrator remains a product-specific manual check."
+      }
     },
     {
       "id": "54-437",
@@ -3917,5 +6157,7 @@
       "resolution_record": "CLASSIC_54_COMPLETION.md"
     }
   ],
-  "completion_date": "2026-11-08"
+  "completion_date": "2026-11-08",
+  "trace_review_date": "2026-11-08",
+  "trace_local_build": "4.0.29.1"
 }

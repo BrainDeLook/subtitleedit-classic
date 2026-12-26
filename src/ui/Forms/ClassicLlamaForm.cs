@@ -20,7 +20,11 @@ namespace Nikse.SubtitleEdit.Forms
             var variants=new ComboBox{Name="llamaVariant",Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList};variants.Items.AddRange(new object[]{"cpu","vulkan","cuda","cuda13"});variants.SelectedItem=s.Variant;
             AddControl(ClassicSpeechSettings.L("Вычисления", "Compute"),variants);
             var models=new ComboBox{Name="llamaModel",Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList,DropDownWidth=650};
-            foreach(var model in (ocrOnly ? ClassicLlamaCatalog.OcrModels : ClassicLlamaCatalog.ReviewModels.Concat(ClassicLlamaCatalog.TranslateModels)).GroupBy(m=>m.FileName).Select(g=>g.First()))models.Items.Add(model);
+            foreach (var model in (ocrOnly ? ClassicLlamaCatalog.OcrModels : ClassicLlamaCatalog.TranslateModels.Concat(ClassicLlamaCatalog.ReviewModels))
+                .GroupBy(m => m.FileName, StringComparer.OrdinalIgnoreCase).Select(g => g.First()))
+            {
+                models.Items.Add(model);
+            }
             AddControl(ClassicSpeechSettings.L("Модель", "Model"),models);
             Add("file",ClassicSpeechSettings.L("Файл модели", "Model file"),s.Model);Fields["file"].ReadOnly=true;
             models.SelectedIndexChanged+=(o,e)=>{if(models.SelectedItem is LlamaCppModel model)Fields["file"].Text=model.FileName;};
@@ -37,7 +41,40 @@ namespace Nikse.SubtitleEdit.Forms
             _footer.Height=82;_footer.WrapContents=true;
             var stop=new Button{Name="llamaStop",Text=ClassicSpeechSettings.L("Остановить", "Stop"),AutoSize=true};_footer.Controls.Add(stop);stop.Click+=(o,e)=>{ClassicLlamaServer.Stop();Fields["status"].Text=ClassicSpeechSettings.L("Остановлено", "Stopped");};
             var import=new Button{Text=ClassicSpeechSettings.L("Импорт GGUF…", "Import GGUF…"),AutoSize=true};AddControl("",import);
-            import.Click+=(o,e)=>{using(var picker=new OpenFileDialog{Filter="GGUF model|*.gguf"})if(picker.ShowDialog(this)==DialogResult.OK){try{read();Directory.CreateDirectory(ClassicLlamaServer.Models(s));var dest=Path.Combine(ClassicLlamaServer.Models(s),Path.GetFileName(picker.FileName));if(!File.Exists(dest))File.Copy(picker.FileName,dest);Fields["file"].Text=Path.GetFileName(dest);models.SelectedIndex=-1;}catch(Exception error){MessageBox.Show(this,error.Message,Text);}}};
+            import.Click += (o, e) =>
+            {
+                using (var picker = new OpenFileDialog { Filter = "GGUF model|*.gguf" })
+                {
+                    if (picker.ShowDialog(this) != DialogResult.OK)
+                    {
+                        return;
+                    }
+
+                    if (!ocrOnly && ClassicLlamaCatalog.IsOcrOrProjector(picker.FileName))
+                    {
+                        MessageBox.Show(this, ClassicSpeechSettings.L("Выберите текстовую модель GGUF.", "Choose a text GGUF model."), Text);
+                        return;
+                    }
+
+                    try
+                    {
+                        read();
+                        Directory.CreateDirectory(ClassicLlamaServer.Models(s));
+                        var dest = Path.Combine(ClassicLlamaServer.Models(s), Path.GetFileName(picker.FileName));
+                        if (!File.Exists(dest))
+                        {
+                            File.Copy(picker.FileName, dest);
+                        }
+
+                        Fields["file"].Text = Path.GetFileName(dest);
+                        models.SelectedIndex = -1;
+                    }
+                    catch (Exception error)
+                    {
+                        MessageBox.Show(this, error.Message, Text);
+                    }
+                }
+            };
         }
         private void AddControl(string label,Control control){var row=_table.RowCount++;_table.RowStyles.Add(new RowStyle(SizeType.AutoSize));_table.Controls.Add(new Label{Text=label,AutoSize=true,Margin=new Padding(3,7,3,8)},0,row);_table.Controls.Add(control,1,row);}
     }

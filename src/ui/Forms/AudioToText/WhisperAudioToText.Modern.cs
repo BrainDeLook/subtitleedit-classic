@@ -27,6 +27,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
         private ComboBox _modernBackend;
         private Label _modernBackendLabel;
         private Label _modernStatus;
+        private Button _modernModelsButton;
         private Button _qualityButton;
         private SpeechToTextQualityReport _qualityReport;
         private long _modernLastProgress;
@@ -68,9 +69,24 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             foreach (var engine in ClassicSpeechCatalog.Engines.Where(e => e.Family == "crisp")) _modernBackend.Items.Add(engine);
             _modernBackend.SelectedItem = _modernBackend.Items.Cast<SpeechEngine>().FirstOrDefault(e => e.Backend == _modernOptions.Backend) ?? _modernBackend.Items[0];
             _modernBackend.SelectedIndexChanged += (s, e) => { if (!_modernUpdating && IsModernSpeech) RefreshModernSpeech(); };
-            _modernStatus = new Label { Name = "classicSpeechRuntimeStatus", Left = 320, Top = 79, Width = groupBoxModels.Width - 330,
+            _modernModelsButton = new Button
+            {
+                Name = "classicManageSpeechModels", Text = ClassicSpeechSettings.L("Скачанные модели…", "Downloaded models…"),
+                Left = groupBoxModels.ClientSize.Width - 174, Top = 74, Width = 160, Height = buttonDownload.Height,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            };
+            _modernModelsButton.Click += (sender, args) =>
+            {
+                using (var models = new ClassicSpeechModelsForm(ModernEngine, comboBoxModels.SelectedItem as SpeechModel))
+                {
+                    models.ShowDialog(this);
+                }
+
+                UpdateModernRuntimeStatus();
+            };
+            _modernStatus = new Label { Name = "classicSpeechRuntimeStatus", Left = 320, Top = 79, Width = _modernModelsButton.Left - 330,
                 Height = 18, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, AutoEllipsis = true };
-            groupBoxModels.Controls.AddRange(new Control[] { _modernBackendLabel, _modernBackend, _modernStatus });
+            groupBoxModels.Controls.AddRange(new Control[] { _modernBackendLabel, _modernBackend, _modernStatus, _modernModelsButton });
             _qualityButton = new Button { Text = ClassicSpeechSettings.L("Качество…", "Quality…"), Width = 145, Height = buttonAdvanced.Height,
                 Left = ClientSize.Width - 160, Top = buttonAdvanced.Top, Anchor = AnchorStyles.Top | AnchorStyles.Right, Enabled = _subtitle?.Paragraphs.Count > 0 };
             _qualityButton.Click += (s, e) =>
@@ -83,11 +99,41 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             labelAdvanced.Width = Math.Max(100, _qualityButton.Left - labelAdvanced.Left - 10);
             labelProgress.AutoSize = false; labelProgress.Width = ClientSize.Width - 24; labelProgress.Height = 18;
             MinimumSize = new Size(Math.Max(800, MinimumSize.Width), Math.Max(380, MinimumSize.Height));
-            foreach (var name in new[] { ClassicSpeechCatalog.Crisp, ClassicSpeechCatalog.Qwen, ClassicSpeechCatalog.CppVulkan, ClassicSpeechCatalog.CompatibleApi }.Concat(ClassicSpeechCatalog.CloudNames)) comboBoxWhisperEngine.Items.Add(name);
+            var previousEngine = comboBoxWhisperEngine.SelectedItem;
+            comboBoxWhisperEngine.SelectedIndexChanged -= comboBoxWhisperEngine_SelectedIndexChanged;
+            comboBoxWhisperEngine.Items.Insert(0, ClassicSpeechCatalog.Crisp);
+            if (previousEngine != null) comboBoxWhisperEngine.SelectedItem = previousEngine;
+            comboBoxWhisperEngine.SelectedIndexChanged += comboBoxWhisperEngine_SelectedIndexChanged;
+            foreach (var name in new[] { ClassicSpeechCatalog.Qwen, ClassicSpeechCatalog.CppVulkan, ClassicSpeechCatalog.CompatibleApi }.Concat(ClassicSpeechCatalog.CloudNames)) comboBoxWhisperEngine.Items.Add(name);
             _modernReady = true;
-            comboBoxModels.SelectedIndexChanged += (s, e) => SaveModernSelection();
-            if (File.Exists(Path.Combine(ClassicSpeechCatalog.Root, "settings.json")) && comboBoxWhisperEngine.Items.Contains(_modernOptions.Engine))
-                comboBoxWhisperEngine.SelectedItem = _modernOptions.Engine;
+            listViewInputFiles.KeyDown += (sender, args) =>
+            {
+                if (args.KeyData == Keys.Delete && buttonRemoveFile.Enabled && _modernCancellation == null)
+                { buttonRemoveFile_Click(sender, args); args.SuppressKeyPress = true; }
+            };
+            comboBoxModels.SelectedIndexChanged += (s, e) =>
+            {
+                if (_modernUpdating) return;
+                var engine = ModernEngine;
+                if (engine?.Backend == "gigaam" && comboBoxModels.SelectedItem is SpeechModel model)
+                {
+                    _modernUpdating = true;
+                    RefreshModernSpeechLanguages(engine, model, _modernOptions.PreferredLanguage ?? _modernOptions.Language);
+                    _modernUpdating = false;
+                }
+
+                SaveModernSelection();
+            };
+            var initial = File.Exists(ClassicSpeechCatalog.OptionsFile)
+                ? _modernOptions.Engine
+                : !Configuration.Settings.Tools.HasSavedWhisperChoice ? ClassicSpeechCatalog.Crisp : null;
+            if (initial != null && comboBoxWhisperEngine.Items.Contains(initial))
+            {
+                comboBoxWhisperEngine.SelectedIndexChanged -= comboBoxWhisperEngine_SelectedIndexChanged;
+                comboBoxWhisperEngine.SelectedItem = initial;
+                comboBoxWhisperEngine.SelectedIndexChanged += comboBoxWhisperEngine_SelectedIndexChanged;
+            }
+
             HandleModernEngineChanged();
             _initialWidth = Width;
             ResumeLayout(true);
@@ -111,6 +157,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             {
                 linkLabelOpenModelsFolder.Visible = true;
                 _modernBackend.Visible = _modernBackendLabel.Visible = false;
+                _modernModelsButton.Visible = false;
                 _modernStatus.Text = "";
                 labelInfo.Text = LanguageSettings.Current.AudioToText.WhisperInfo;
                 linkLabeWhisperWebSite.Text = LanguageSettings.Current.AudioToText.WhisperWebsite;
@@ -130,17 +177,14 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                 linkLabelOpenModelsFolder.Visible = engine.Family != "compatible-api";
                 labelInfo.Text = ClassicSpeechSettings.L("Распознавание речи: ", "Speech recognition: ") + engine.Name;
                 linkLabeWhisperWebSite.Text = ClassicSpeechSettings.L("Сайт движка", "Engine website");
+                _modernOptions.PreferredLanguage ??= _modernOptions.Language;
+                var language = _modernOptions.PreferredLanguage;
                 _modernOptions.Engine = comboBoxWhisperEngine.Text;
-                _modernOptions.Backend = engine.Backend;
+                if (engine.Family == "crisp") _modernOptions.Backend = engine.Backend;
                 if (engine.Family == "cpp") _modernOptions.Variant = "vulkan";
                 else if (engine.Family == "whisperx") _modernOptions.Variant = "cpu";
                 else if (engine.Family == "qwen" && _modernOptions.Variant != "vulkan") _modernOptions.Variant = "cpu";
                 _modernBackend.Visible = _modernBackendLabel.Visible = engine.Family == "crisp";
-                var language = (comboBoxLanguages.SelectedItem as SpeechLanguage)?.Code ?? _modernOptions.Language;
-                comboBoxLanguages.Items.Clear();
-                foreach (var item in engine.Languages) comboBoxLanguages.Items.Add(item);
-                comboBoxLanguages.SelectedItem = engine.Languages.FirstOrDefault(l => l.Code == language) ??
-                    engine.Languages.FirstOrDefault(l => l.Code == "auto") ?? engine.Languages.First();
                 comboBoxModels.Items.Clear();
                 var models = engine.Models.Where(m => !m.Aligner).ToList();
                 foreach (var item in models) comboBoxModels.Items.Add(item);
@@ -148,12 +192,22 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                 comboBoxModels.SelectedItem = models.FirstOrDefault(m => m.Name == selected) ??
                     (engine.Family == "whisperx" ? models.FirstOrDefault(m => m.Name == "base") : null) ??
                     models.FirstOrDefault(m => !EnglishOnly(m)) ?? models.First();
+                RefreshModernSpeechLanguages(engine, (SpeechModel)comboBoxModels.SelectedItem, language);
                 checkBoxTranslateToEnglish.Enabled = engine.Family == "cpp" || engine.Family == "whisperx";
                 checkBoxTranslateToEnglish.Checked = checkBoxTranslateToEnglish.Enabled && _modernOptions.TranslateToEnglish;
                 buttonGenerate.Enabled = true;
                 UpdateModernRuntimeStatus();
             }
             finally { _modernUpdating = false; }
+        }
+
+        private void RefreshModernSpeechLanguages(SpeechEngine engine, SpeechModel model, string language)
+        {
+            var languages = ClassicSpeechCatalog.ModelLanguages(engine, model).ToArray();
+            comboBoxLanguages.Items.Clear();
+            comboBoxLanguages.Items.AddRange(languages);
+            comboBoxLanguages.SelectedItem = languages.FirstOrDefault(l => l.Code == language) ??
+                languages.FirstOrDefault(l => l.Code == (engine.Backend == "jais-asr" ? "ar" : "auto")) ?? languages[0];
         }
 
         private void SaveModernSelection()
@@ -174,6 +228,8 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
         {
             var engine = ModernEngine;
             if (engine == null) return;
+            _modernModelsButton.Visible = engine.Family != "compatible-api";
+            _modernModelsButton.Enabled = _modernCancellation == null;
             if(engine.Family=="compatible-api"){
                 _modernStatus.Text=ClassicSpeechSettings.L("Настройки сервера — кнопка «Дополнительно»","Server settings — Advanced button");
                 labelAdvanced.Text=ClassicSpeechSettings.L("Аудио отправляется указанному серверу. Без таймингов сервера время оценивается.","Audio is sent to the configured server. Missing timestamps are estimated.");return;
@@ -182,15 +238,15 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             var model = comboBoxModels.SelectedItem as SpeechModel;
             var custom=engine.Family=="qwen" && !string.IsNullOrEmpty(_modernOptions.CustomQwenModel);
             comboBoxModels.Enabled=!custom;
-            var modelInstalled = custom?File.Exists(_modernOptions.CustomQwenModel):model != null && File.Exists(ClassicSpeechCatalog.ModelPath(engine, model));
+            var modelInstalled = custom ? File.Exists(_modernOptions.CustomQwenModel) : model != null && (engine.Family == "whisperx" ? ClassicSpeechCatalog.InstalledWhisperXModel(model) != null : File.Exists(ClassicSpeechCatalog.ModelPath(engine, model)));
             _modernStatus.Text = "v" + ClassicSpeechCatalog.PinnedVersion(engine) + " · " + _modernOptions.Variant + " · " + ClassicSpeechSettings.L(installed ? "движок установлен" : "движок не скачан", installed ? "engine installed" : "engine not downloaded") +
-                " · " + (engine.Family == "whisperx" ? ClassicSpeechSettings.L("модель загружается при запуске", "model loads on first use") :
-                    ClassicSpeechSettings.L(modelInstalled ? "модель установлена" : "модель не скачана", modelInstalled ? "model installed" : "model not downloaded"));
+                " · " + ClassicSpeechSettings.L(modelInstalled ? "модель установлена" : "модель не скачана", modelInstalled ? "model installed" : "model not downloaded");
             labelAdvanced.Text = _modernOptions.ExtraArguments.TryGetValue(engine.Name, out var extra) ? extra : "";
         }
 
         private SpeechModel ModernAligner(SpeechEngine engine)
         {
+            if (engine.Backend == "jais-asr") return null;
             if(engine.Family=="compatible-api")return null;
             if (engine.NativeTimings && string.IsNullOrEmpty(_modernOptions.Aligner)) return null;
             var models = engine.Family == "crisp" ? ClassicSpeechExtras.RankedAligners(_modernOptions.Language).Where(a=>ClassicSpeechExtras.SupportsAligner(a,_modernOptions.Language)).Select(a => a.Model).ToList() : engine.Models.Where(m => m.Aligner).ToList();
@@ -199,7 +255,34 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
 
         private async Task EnsureModernDependencies(SpeechEngine engine, SpeechModel model, CancellationToken cancel, IProgress<SpeechProgress> progress)
         {
-            if(engine.Family=="compatible-api"){(engine.Backend=="api"?ClassicCompatibleAsrSettings.Load():ClassicCloudAsrSettings.Load(engine.Backend).Api).Validate();return;}
+            if (engine.Family == "compatible-api")
+            {
+                if (engine.Backend == ClassicAzureAsr.Backend)
+                {
+                    var azure = ClassicCloudAsrSettings.Load(ClassicAzureAsr.Backend);
+                    ClassicAzureAsr.Validate(azure);
+                    if (string.IsNullOrWhiteSpace(ClassicAzureAsr.ResolveKey(azure)))
+                    {
+                        throw new ArgumentException(ClassicSpeechSettings.L(
+                            "Введите ключ Azure Speech в дополнительных настройках.",
+                            "Enter an Azure Speech resource key in the advanced settings."));
+                    }
+                }
+                else
+                {
+                    (engine.Backend == "api" ? ClassicCompatibleAsrSettings.Load() : ClassicCloudAsrSettings.Load(engine.Backend).Api).Validate();
+                }
+
+                return;
+            }
+            if (!File.Exists(ClassicSpeechCatalog.Executable(engine,_modernOptions.Variant)))
+            {
+                var gpu = await GpuCapabilityHelper.DetectWithCudaAsync();
+                cancel.ThrowIfCancellationRequested();
+                var offered = engine.Family=="crisp" ? new[]{GpuBuild.Cpu,GpuBuild.Vulkan,GpuBuild.Cuda12,GpuBuild.Cuda13} : engine.Family=="whisperx" ? new[]{GpuBuild.Cpu} : new[]{GpuBuild.Cpu,GpuBuild.Vulkan};
+                var recommended = GpuBuildHint.Recommend(gpu,offered);
+                progress?.Report(new SpeechProgress {Message=GpuBuildHint.GetHintText(gpu,recommended,offered)+Environment.NewLine+ClassicSpeechSettings.L("Выбранная сборка: ","Selected build: ")+_modernOptions.Variant});
+            }
             await ClassicSpeechDownload.EnsureRuntimeAsync(engine, _modernOptions.Variant, cancel, progress);
             if(engine.Family=="qwen" && !string.IsNullOrEmpty(_modernOptions.CustomQwenModel))
             {
@@ -237,6 +320,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             _modernWatch = Stopwatch.StartNew(); _modernClock.Start();
             SetEnabledState(false); EnableGroupBoxInputFiles(false);
             comboBoxWhisperEngine.Enabled = false; _modernBackend.Enabled = false; _qualityButton.Enabled = false;
+            _modernModelsButton.Enabled = false;
             progressBar1.Style = ProgressBarStyle.Marquee; progressBar1.Visible = true; textBoxLog.Clear();
         }
 
@@ -305,6 +389,9 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                         var transcript = await ClassicSpeechRunner.TranscribeAsync(engine, model, _modernOptions, wave, job, alignerPath, cancel, progress);
                         if (transcript.Paragraphs.Count == 0) throw new InvalidDataException(ClassicSpeechSettings.L("Движок не обнаружил речь. Проверь язык, модель и VAD.", "No speech detected. Check language, model and VAD."));
                         _qualityReport = new SpeechToTextQualityReport();
+                        var wordTimings = ClassicSpeechRunner.HighlightWordsRequested(engine, _modernOptions) ||
+                            ClassicSpeechRunner.SingleWordsRequested(engine, _modernOptions);
+                        transcript.AddTimeToAllParagraphs(TimeSpan.FromMilliseconds(MediaTimeline.ForFile(input).OffsetMilliseconds));
                         var previous = "";
                         var previousActor = "";
                         for (var i = 0; i < transcript.Paragraphs.Count; i++)
@@ -312,7 +399,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                             var p = transcript.Paragraphs[i];
                             var sound = SpeechToTextQualityReport.IsNonSpeechLine(p.Text);
                             var repeated = (p.Actor ?? "") == previousActor && SpeechToTextQualityReport.IsRepeatOf(p.Text, previous);
-                            if (_modernOptions.RemoveNonSpeech && sound || _modernOptions.RemoveRepeats && repeated)
+                            if (_modernOptions.RemoveNonSpeech && sound || !wordTimings && _modernOptions.RemoveRepeats && repeated)
                             {
                                 _qualityReport.Removed.Add(SpeechToTextQualityReport.MakeIssue(sound ? SpeechToTextQualityIssueType.NonSpeech : SpeechToTextQualityIssueType.Repeated, p, i + 1, "Removed"));
                                 transcript.Paragraphs.RemoveAt(i--); continue;
@@ -321,18 +408,22 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                             previousActor = p.Actor ?? "";
                         }
                         var post = new AudioToTextPostProcessor(_modernOptions.TranslateToEnglish ? "en" : _modernOptions.Language);
-                        TranscribedSubtitle = ClassicSpeechExtras.ProcessByActor(transcript, actorGroup => post.Fix(AudioToTextPostProcessor.Engine.Whisper, actorGroup, checkBoxUsePostProcessing.Checked,
+                        TranscribedSubtitle = wordTimings ? transcript : ClassicSpeechExtras.ProcessByActor(transcript, actorGroup => post.Fix(AudioToTextPostProcessor.Engine.Whisper, actorGroup, checkBoxUsePostProcessing.Checked,
                             Configuration.Settings.Tools.WhisperPostProcessingAddPeriods, Configuration.Settings.Tools.WhisperPostProcessingMergeLines,
                             Configuration.Settings.Tools.WhisperPostProcessingFixCasing, Configuration.Settings.Tools.WhisperPostProcessingFixShortDuration,
                             Configuration.Settings.Tools.WhisperPostProcessingSplitLines));
-                        if (checkBoxAutoAdjustTimings.Checked && _wavePeaks != null && !_batchMode)
+                        if (!wordTimings && checkBoxAutoAdjustTimings.Checked && _wavePeaks != null && !_batchMode)
                             TranscribedSubtitle = WhisperTimingFixer.ShortenViaWavePeaks(TranscribedSubtitle, _wavePeaks);
+                        if (!wordTimings)
+                            TranscribedSubtitle = FixSpeechCommonErrors(TranscribedSubtitle, checkBoxUsePostProcessing.Checked,
+                                _modernOptions.TranslateToEnglish ? "en" : _modernOptions.Language);
                         var settings = Configuration.Settings.General;
                         _qualityReport.Analyze(TranscribedSubtitle, settings.SubtitleMinimumDisplayMilliseconds, settings.SubtitleMaximumDisplayMilliseconds, settings.SubtitleMaximumCharactersPerSeconds);
                         if (_batchMode)
                         {
                             var suffix = string.IsNullOrEmpty(engine.Backend) ? engine.Family : engine.Backend;
-                            var stem = Path.Combine(Path.GetDirectoryName(input), Path.GetFileNameWithoutExtension(input) + ".asr." + suffix);
+                            var languageSuffix = SpeechToTextFileNameLanguage.Suffix(_modernOptions.TranslateToEnglish, _modernOptions.Language, TranscribedSubtitle);
+                            var stem = Path.Combine(Path.GetDirectoryName(input), Path.GetFileNameWithoutExtension(input) + ".asr." + suffix + languageSuffix);
                             SubtitleFormat outputFormat = TranscribedSubtitle.Paragraphs.Any(p => !string.IsNullOrEmpty(p.Actor)) ? (SubtitleFormat)new AdvancedSubStationAlpha() : new SubRip();
                             var output = stem + outputFormat.Extension;
                             for (var number = 2; File.Exists(output); number++) output = stem + "." + number + outputFormat.Extension;
@@ -341,7 +432,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                     }
                     finally { if (Directory.Exists(job)) Directory.Delete(job, true); }
                 }
-                if (_batchMode) MessageBox.Show(this, ClassicSpeechSettings.L("Сохранено файлов: ", "Files saved: ") + completed.Count + Environment.NewLine + string.Join(Environment.NewLine, completed), Text);
+                if (_batchMode) { using (var files = new ClassicGeneratedFilesForm(completed)) files.ShowDialog(this); }
                 else
                 {
                     if (_qualityReport.HasIssues) using (var report = new ClassicSpeechQualityForm(_qualityReport)) report.ShowDialog(this);
@@ -378,7 +469,11 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
 
         private bool ModernClosing(FormClosingEventArgs args)
         {
-            if (_modernCancellation == null) return false;
+            if (_modernCancellation == null)
+            {
+                SaveModernSelection();
+                return false;
+            }
             _modernCloseRequested = true; CancelModernSpeech(); args.Cancel = true; return true;
         }
     }

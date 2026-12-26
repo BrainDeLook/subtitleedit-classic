@@ -477,6 +477,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void MakeWaveformAndSpectrogram(string videoFileName, string targetFile, int delayInMilliseconds)
         {
+            delayInMilliseconds += MediaTimeline.ForFile(videoFileName).OffsetMilliseconds;
             using (var waveFile = new WavePeakGenerator(targetFile))
             {
                 waveFile.GeneratePeaks(delayInMilliseconds, WavePeakGenerator.GetPeakWaveFileName(videoFileName));

@@ -1,5 +1,6 @@
 ﻿using Nikse.SubtitleEdit.Core.Translate;
 using Nikse.SubtitleEdit.Logic;
+using Nikse.SubtitleEdit.Forms.AudioToText;
 using System;
 using System.Drawing;
 using System.Windows.Forms;
@@ -11,9 +12,10 @@ namespace Nikse.SubtitleEdit.Forms.Translate
     public sealed partial class TranslateBlock : Form
     {
         private readonly CopyPasteBlock _sourceBlock;
+        private readonly string _previousTranslation;
         public string TargetText { get; set; }
 
-        public TranslateBlock(CopyPasteBlock source, string title, bool autoCopy)
+        public TranslateBlock(CopyPasteBlock source, string title, bool autoCopy, string previousTranslation = "")
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
@@ -25,6 +27,7 @@ namespace Nikse.SubtitleEdit.Forms.Translate
             buttonCancel.Text = LanguageSettings.Current.General.Cancel;
 
             _sourceBlock = source;
+            _previousTranslation = previousTranslation;
             Text = title;
             if (autoCopy)
             {
@@ -44,20 +47,35 @@ namespace Nikse.SubtitleEdit.Forms.Translate
 
         private void buttonGetTargetGet_Click(object sender, EventArgs e)
         {
-            if (Clipboard.ContainsText(TextDataFormat.Text))
+            var text = Clipboard.GetText(TextDataFormat.UnicodeText);
+            if (string.IsNullOrWhiteSpace(text))
             {
-                var x = Clipboard.GetData(DataFormats.UnicodeText);
-                var text = x.ToString();
-                if (text.Trim() == _sourceBlock.TargetText.Trim())
-                {
-                    MessageBox.Show(LanguageSettings.Current.GoogleTranslate.TranslateBlockClipboardError1 + Environment.NewLine +
-                        Environment.NewLine +
-                        LanguageSettings.Current.GoogleTranslate.TranslateBlockClipboardError2);
-                    return;
-                }
-                TargetText = text;
+                MessageBox.Show(ClassicSpeechSettings.L("Скопируйте перевод текущего блока в буфер обмена.", "Copy the current block's translation to the clipboard."));
+                return;
             }
+
+            if (IsSameClipboardText(text, _sourceBlock.TargetText))
+            {
+                MessageBox.Show(LanguageSettings.Current.GoogleTranslate.TranslateBlockClipboardError1 + Environment.NewLine +
+                    Environment.NewLine + LanguageSettings.Current.GoogleTranslate.TranslateBlockClipboardError2);
+                return;
+            }
+
+            if (_previousTranslation.Length > 0 && IsSameClipboardText(text, _previousTranslation))
+            {
+                MessageBox.Show(ClassicSpeechSettings.L("В буфере обмена перевод предыдущего блока. Скопируйте перевод текущего блока.",
+                    "The clipboard holds the previous block's translation. Copy the translation of the current block."));
+                return;
+            }
+
+            TargetText = text;
             DialogResult = DialogResult.OK;
+        }
+
+        internal static bool IsSameClipboardText(string first, string second)
+        {
+            return string.Equals(first.Trim().Replace("\r\n", "\n").Replace('\r', '\n'),
+                second.Trim().Replace("\r\n", "\n").Replace('\r', '\n'), StringComparison.Ordinal);
         }
 
         private void buttonCopySourceTextToClipboard_Click(object sender, EventArgs e)

@@ -1,11 +1,9 @@
-﻿using System;
-using System.IO;
-using System.Linq;
+using System;
 using System.Threading;
 using System.Windows.Forms;
 using Nikse.SubtitleEdit.Core.Common;
-using Nikse.SubtitleEdit.Core.Http;
 using Nikse.SubtitleEdit.Logic;
+using Nikse.SubtitleEdit.Logic.SpeechToText;
 using MessageBox = Nikse.SubtitleEdit.Forms.SeMsgBox.MessageBox;
 
 namespace Nikse.SubtitleEdit.Forms.Tts
@@ -17,7 +15,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
         public string ModelFileName { get; internal set; }
         public string PiperPath { get; set; }
 
-        private readonly CancellationTokenSource _cancellationTokenSource;
+        private CancellationTokenSource _download;
         private readonly string _title;
 
         public PiperDownload(string title)
@@ -27,141 +25,85 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             UiUtil.FixFonts(this);
             _title = title;
             Text = string.Format(LanguageSettings.Current.Settings.DownloadX, title);
+            buttonCancel.DialogResult = DialogResult.None;
             buttonCancel.Text = LanguageSettings.Current.General.Cancel;
             UiUtil.FixLargeFonts(this, buttonCancel);
-            _cancellationTokenSource = new CancellationTokenSource();
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (_download != null)
+            {
+                e.Cancel = true;
+                _download.Cancel();
+            }
+
+            base.OnFormClosing(e);
         }
 
         private void DownloadFfmpeg_KeyDown(object sender, KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Escape)
             {
-                DialogResult = DialogResult.Cancel;
+                buttonCancel.PerformClick();
             }
         }
 
         private void buttonCancel_Click(object sender, EventArgs e)
         {
-            if (buttonCancel.Text == LanguageSettings.Current.General.Ok)
+            if (_download != null)
             {
-                DialogResult = DialogResult.OK;
-                return;
-            }
-
-            _cancellationTokenSource.Cancel();
-            DialogResult = DialogResult.Cancel;
-        }
-
-        private void DownloadFfmpeg_Shown(object sender, EventArgs e)
-        {
-            var url = "https://github.com/SubtitleEdit/support-files/releases/download/piper-2023.11.14-2/piper2023.11.14-2.zip";
-            if (!string.IsNullOrEmpty(ModelUrl))
-            {
-                url = ModelUrl;
-            }
-
-            try
-            {
-                labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait;
-                Cursor = Cursors.WaitCursor;
-                using (var httpClient = DownloaderFactory.MakeHttpClient())
-                using (var downloadStream = new MemoryStream())
-                {
-                    var downloadTask = httpClient.DownloadAsync(url, downloadStream, new Progress<float>((progress) =>
-                    {
-                        var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
-                        labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + "  " + pct + "%";
-                    }), _cancellationTokenSource.Token);
-
-                    while (!downloadTask.IsCompleted && !downloadTask.IsCanceled)
-                    {
-                        Application.DoEvents();
-                    }
-
-                    if (downloadTask.IsCanceled)
-                    {
-                        DialogResult = DialogResult.Cancel;
-                        labelPleaseWait.Refresh();
-                        return;
-                    }
-
-                    CompleteDownload(downloadStream);
-                }
-            }
-            catch (Exception exception)
-            {
-                labelPleaseWait.Text = string.Empty;
-                Cursor = Cursors.Default;
-                MessageBox.Show($"Unable to download {url}!" + Environment.NewLine + Environment.NewLine +
-                    exception.Message + Environment.NewLine + Environment.NewLine + exception.StackTrace);
-                DialogResult = DialogResult.Cancel;
-            }
-        }
-
-        private void CompleteDownload(MemoryStream downloadStream)
-        {
-            if (downloadStream.Length == 0)
-            {
-                throw new Exception("No content downloaded - missing file or no internet connection!");
-            }
-
-            var sha512Hashes = new[]
-            {
-                "b09e87706e5194b320f28a13298e92e7c2e9acd6eecc8f22ba268d93b554e5c83373e8648b88dcb53756271a71571fd2ae689b3a09596c5313ad955bcea6bbfb", // Piper2023.11.14-2
-            };
-            var hash = Utilities.GetSha512Hash(downloadStream.ToArray());
-            if (string.IsNullOrEmpty(ModelUrl) && !sha512Hashes.Contains(hash))
-            {
-                MessageBox.Show("piper SHA 512 hash does not match - download aborted!"); ;
-                DialogResult = DialogResult.Cancel;
-                return;
-            }
-
-            if (!Directory.Exists(PiperPath))
-            {
-                Directory.CreateDirectory(PiperPath);
-            }
-
-            downloadStream.Position = 0;
-            if (!string.IsNullOrEmpty(ModelFileName))
-            {
-                using (var fileStream = File.Create(ModelFileName))
-                {
-                    downloadStream.CopyTo(fileStream);
-                }
+                _download.Cancel();
             }
             else
             {
-                using (var zip = ZipExtractor.Open(downloadStream))
+                DialogResult = buttonCancel.Text == LanguageSettings.Current.General.Ok ? DialogResult.OK : DialogResult.Cancel;
+            }
+        }
+
+        private async void DownloadFfmpeg_Shown(object sender, EventArgs e)
+        {
+            using var cancellation = new CancellationTokenSource();
+            _download = cancellation;
+            labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait;
+            Cursor = Cursors.WaitCursor;
+            var progress = new Progress<SpeechProgress>(value =>
+            {
+                if (_download == cancellation)
                 {
-                    var dir = zip.ReadCentralDir();
-                    foreach (var entry in dir)
-                    {
-                        var fileName = Path.GetFileName(entry.FilenameInZip);
-                        if (!string.IsNullOrEmpty(fileName))
-                        {
-                            var name = entry.FilenameInZip;
-                            var path = Path.Combine(PiperPath, name.Replace('/', Path.DirectorySeparatorChar));
-                            zip.ExtractFile(entry, path);
-                        }
-                        else
-                        {
-                            var p = Path.Combine(PiperPath, entry.FilenameInZip.TrimEnd('/'));
-                            if (!Directory.Exists(p))
-                            {
-                                Directory.CreateDirectory(p);
-                            }
-                        }
-                    }
+                    labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + (value.Percent < 0 ? string.Empty : "  " + value.Percent + "%");
+                }
+            });
+            var result = DialogResult.OK;
+            try
+            {
+                if (string.IsNullOrEmpty(ModelUrl))
+                {
+                    await ClassicPiperRuntime.DownloadAsync(PiperPath, cancellation.Token, progress);
+                }
+                else
+                {
+                    await ClassicSpeechDownload.DownloadFileAsync(ModelUrl, ModelFileName, false, cancellation.Token, progress);
                 }
             }
-
-            Cursor = Cursors.Default;
-            labelPleaseWait.Text = string.Empty;
-
-            if (AutoClose)
+            catch (OperationCanceledException)
             {
-                DialogResult = DialogResult.OK;
+                result = DialogResult.Cancel;
+            }
+            catch (Exception error)
+            {
+                result = DialogResult.Cancel;
+                MessageBox.Show(this, error.Message, Text);
+            }
+            finally
+            {
+                _download = null;
+                Cursor = Cursors.Default;
+            }
+
+            if (result == DialogResult.Cancel || AutoClose || cancellation.IsCancellationRequested)
+            {
+                DialogResult = cancellation.IsCancellationRequested ? DialogResult.Cancel : result;
                 return;
             }
 

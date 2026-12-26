@@ -39,7 +39,14 @@ namespace Nikse.SubtitleEdit.Forms
         {
             if (radioButtonDisc.Checked)
             {
-                string s = comboBoxDrive.Items[comboBoxDrive.SelectedIndex].ToString();
+                if (comboBoxDrive.SelectedIndex < 0)
+                {
+                    radioButtonFolder.Checked = true;
+                    textBoxFolder.Focus();
+                    return;
+                }
+
+                string s = comboBoxDrive.SelectedItem.ToString();
                 if (s.Contains(' '))
                 {
                     s = s.Substring(0, s.IndexOf(' '));
@@ -98,6 +105,7 @@ namespace Nikse.SubtitleEdit.Forms
             }
             else
             {
+                radioButtonDisc.Enabled = false;
                 radioButtonFolder.Checked = true;
             }
 

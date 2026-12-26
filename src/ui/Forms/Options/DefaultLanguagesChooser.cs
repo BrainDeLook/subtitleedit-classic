@@ -75,6 +75,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
 
             textBoxSearch.Left = labelSearch.Right + 2;
             buttonSearchClear.Left = textBoxSearch.Right + 2;
+            ClassicPickerUi.FilterInPlace(listView1, textBoxSearch, () => listView1.Items.Count);
         }
 
         private void buttonOK_Click(object sender, EventArgs e)
@@ -91,6 +92,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
         {
             BringToFront();
             Activate();
+            textBoxSearch.Focus();
         }
 
         private void buttonShortcutsClear_Click(object sender, EventArgs e)

@@ -97,12 +97,24 @@ namespace Nikse.SubtitleEdit.Core.Dictionaries
         public static string[] LoadWordSplitList(string threeLetterIsoLanguageName, NameList nameList)
         {
             var fileName = $"{Configuration.DictionariesDirectory}{threeLetterIsoLanguageName}_WordSplitList.txt";
-            if (!File.Exists(fileName))
+            var fileExists = File.Exists(fileName);
+            var wordList = fileExists
+                ? File.ReadAllText(fileName).SplitToLines().Where(p => p.Trim().Length > 0).ToList()
+                : new List<string>();
+            using (var additions = new StreamReader(typeof(StringWithoutSpaceSplitToWords).Assembly.GetManifestResourceStream("WordSplitAdditions55.txt")))
             {
-                return Array.Empty<string>();
+                var prefix = threeLetterIsoLanguageName + "\t";
+                string line;
+                while ((line = additions.ReadLine()) != null)
+                {
+                    if (line.StartsWith(prefix, StringComparison.Ordinal))
+                    {
+                        wordList.Add(line.Substring(prefix.Length));
+                    }
+                }
             }
 
-            var wordList = File.ReadAllText(fileName).SplitToLines().Where(p => p.Trim().Length > 0).ToList();
+            if (!fileExists && wordList.Count == 0) return Array.Empty<string>();
 
             if (threeLetterIsoLanguageName == "eng")
             {
@@ -120,7 +132,7 @@ namespace Nikse.SubtitleEdit.Core.Dictionaries
                 wordList.AddRange(nameList.GetNames().Where(p => p.Length > 4));
             }
 
-            return wordList.OrderByDescending(p => p.Length).ToArray();
+            return wordList.Distinct(StringComparer.Ordinal).OrderByDescending(p => p.Length).ToArray();
         }
     }
 }

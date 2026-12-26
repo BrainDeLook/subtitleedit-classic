@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.BluRaySup;
+using Nikse.SubtitleEdit.Core.BluRaySup;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.ContainerFormats.Matroska;
 using Nikse.SubtitleEdit.Core.ContainerFormats.TransportStream;
@@ -276,6 +276,18 @@ namespace Nikse.SubtitleEdit.Forms.BinaryEdit
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            var baseline = new ToolStripMenuItem(ClassicLocalization.Text("Выровнять выбранные по базовой линии", "Bottom align selected lines (baseline)"));
+            baseline.Click += (sender, args) => BottomAlignBaseline(subtitleListView1.SelectedIndices.Cast<int>());
+            contextMenuStripListView.Items.Insert(contextMenuStripListView.Items.IndexOf(bottomAlignSelectedLinesToolStripMenuItem) + 1, baseline);
+            var baselineAll = new ToolStripMenuItem(ClassicLocalization.Text("Выровнять все по базовой линии", "Bottom align all lines (baseline)"));
+            baselineAll.Click += (sender, args) => BottomAlignBaseline(Enumerable.Range(0, _extra.Count));
+            contextMenuStripListView.Items.Insert(contextMenuStripListView.Items.IndexOf(baseline) + 1, baselineAll);
+            var moveCaptions = new ToolStripMenuItem(ClassicLocalization.Text("Переместить реплики…", "Move captions…")) { Name = "MoveCaptions" };
+            moveCaptions.Click += (sender, args) => MoveCaptions(Enumerable.Range(0, _extra.Count).ToArray());
+            toolStripMenuItemTools.DropDownItems.Insert(toolStripMenuItemTools.DropDownItems.IndexOf(resizeBitmapsToolStripMenuItem) + 1, moveCaptions);
+            var moveSelected = new ToolStripMenuItem(ClassicLocalization.Text("Переместить выбранные реплики…", "Move selected captions…")) { Name = "MoveSelectedCaptions" };
+            moveSelected.Click += (sender, args) => MoveCaptions(subtitleListView1.SelectedIndices.Cast<int>().ToArray());
+            contextMenuStripListView.Items.Insert(contextMenuStripListView.Items.IndexOf(baselineAll) + 1, moveSelected);
             UiUtil.FixFonts(this);
             UiUtil.FixLargeFonts(this, buttonExportImage);
             UiUtil.InitializeSubtitleFont(subtitleListView1);
@@ -1420,7 +1432,7 @@ namespace Nikse.SubtitleEdit.Forms.BinaryEdit
         {
             using (var goToLine = new GoToLine())
             {
-                goToLine.Initialize(1, subtitleListView1.Items.Count);
+                goToLine.Initialize(subtitleListView1);
                 if (goToLine.ShowDialog(this) == DialogResult.OK)
                 {
                     subtitleListView1.SelectedIndices.Clear();
@@ -2295,7 +2307,7 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
                 {
                     var oldFrameRate = changeFrameRate.OldFrameRate;
                     var newFrameRate = changeFrameRate.NewFrameRate;
-                    _subtitle.ChangeFrameRate(oldFrameRate, newFrameRate);
+                    _subtitle.ChangeFrameRateWholeMilliseconds(oldFrameRate, newFrameRate);
                     MessageBox.Show(string.Format(LanguageSettings.Current.Main.FrameRateChangedFromXToY, oldFrameRate, newFrameRate));
                     var idx = subtitleListView1.SelectedItems[0].Index;
                     FillListView(_subtitle);
@@ -2314,7 +2326,8 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
 
             using (var form = new ChangeSpeedInPercent(subtitleListView1.SelectedItems.Count))
             {
-                if (form.ShowDialog(this) == DialogResult.OK)
+                var selected = subtitleListView1.SelectedIndices.Cast<int>().ToArray();
+                form.SpeedApplied += (dialog, args) =>
                 {
                     if (form.AdjustAllLines)
                     {
@@ -2322,7 +2335,7 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
                     }
                     else
                     {
-                        foreach (var index in subtitleListView1.SelectedIndices)
+                        foreach (var index in form.SelectedIndices(selected, _subtitle.Paragraphs.Count))
                         {
                             var p = _subtitle.GetParagraphOrDefault((int)index);
                             if (p != null)
@@ -2332,10 +2345,11 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
                         }
                     }
 
-                    var idx = subtitleListView1.SelectedItems[0].Index;
+                    var idx = selected[0];
                     FillListView(_subtitle);
                     SelectIndexAndEnsureVisible(idx);
-                }
+                };
+                form.ShowDialog(this);
             }
         }
 
@@ -2819,7 +2833,9 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
 
             if (_extra != null && HasChanges())
             {
-                var result = MessageBox.Show(this, "Close and lose changes?", "SE", MessageBoxButtons.YesNoCancel);
+                var result = MessageBox.Show(this,
+                    ClassicLocalization.Text("Есть неэкспортированные изменения. Закрыть и отбросить их?", "You have unexported changes. Close and discard them?"),
+                    ClassicLocalization.Text("Неэкспортированные изменения", "Unexported changes"), MessageBoxButtons.YesNoCancel);
                 if (result != DialogResult.Yes)
                 {
                     e.Cancel = true;
@@ -3038,7 +3054,7 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
 
         private void subtitleListView1_Click(object sender, EventArgs e)
         {
-            if (subtitleListView1.SelectedItems.Count < 1 && string.IsNullOrEmpty(_videoFileName))
+            if (subtitleListView1.SelectedItems.Count < 1 || string.IsNullOrEmpty(_videoFileName))
             {
                 return;
             }
@@ -3119,6 +3135,53 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
                     var bmp = extra.Bitmap != null ? (Bitmap)extra.Bitmap.Clone() : GetBitmap(_binSubtitles[index]);
                     ShowCurrentScaledImage(bmp, extra);
                     numericUpDownY.Value = extra.Y;
+                }
+            }
+        }
+
+        private void MoveCaptions(int[] indices)
+        {
+            if (indices.Length == 0) return;
+            var positions = new List<BinaryCaptionPosition>();
+            foreach (var index in indices)
+            {
+                using (var bitmap = _extra[index].Bitmap != null ? (Bitmap)_extra[index].Bitmap.Clone() : GetBitmap(_binSubtitles[index]))
+                    positions.Add(new BinaryCaptionPosition(_extra[index].Y, bitmap?.Height ?? 0));
+            }
+            using (var form = new ClassicBinaryMoveCaptions(positions, (int)numericUpDownScreenWidth.Value, (int)numericUpDownScreenHeight.Value, () =>
+            {
+                var descents = new int[indices.Length];
+                for (var i = 0; i < indices.Length; i++)
+                    using (var bitmap = _extra[indices[i]].Bitmap != null ? (Bitmap)_extra[indices[i]].Bitmap.Clone() : GetBitmap(_binSubtitles[indices[i]]))
+                        if (bitmap != null) descents[i] = ImageBaselineFinder.GetDescent(bitmap, numericUpDownScreenHeight.Value >= 1080 ? 25 : 12);
+                return descents;
+            }))
+            {
+                if (form.ShowDialog(this) != DialogResult.OK) return;
+                for (var i = 0; i < indices.Length; i++) _extra[indices[i]].Y = form.NewYs[i];
+                if (subtitleListView1.SelectedItems.Count > 0)
+                {
+                    var index = subtitleListView1.SelectedItems[0].Index;
+                    var bitmap = _extra[index].Bitmap != null ? (Bitmap)_extra[index].Bitmap.Clone() : GetBitmap(_binSubtitles[index]);
+                    ShowCurrentScaledImage(bitmap, _extra[index]); numericUpDownY.Value = _extra[index].Y;
+                }
+            }
+        }
+
+        private void BottomAlignBaseline(IEnumerable<int> indices)
+        {
+            foreach (var index in indices)
+            {
+                var extra = _extra[index];
+                using (var bitmap = extra.Bitmap != null ? (Bitmap)extra.Bitmap.Clone() : GetBitmap(_binSubtitles[index]))
+                {
+                    var descent = ImageBaselineFinder.GetDescent(bitmap, numericUpDownScreenHeight.Value >= 1080 ? 25 : 12);
+                    extra.Y = (int)Math.Round(numericUpDownScreenHeight.Value - bitmap.Height - Configuration.Settings.Tools.BinEditBottomMargin + descent);
+                    if (subtitleListView1.SelectedItems.Count > 0 && index == subtitleListView1.SelectedItems[0].Index)
+                    {
+                        ShowCurrentScaledImage(bitmap, extra);
+                        numericUpDownY.Value = extra.Y;
+                    }
                 }
             }
         }
@@ -3306,32 +3369,23 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
             var idx = subtitleListView1.SelectedItems[0].Index;
             using (var applyDurationLimits = new ApplyDurationLimits())
             {
-                var selectedIndices = new List<int>();
+                var selectedIndices = new HashSet<int>();
                 if (onlySelectedLines)
                 {
-                    var selectedLines = new Subtitle();
-                    foreach (int index in subtitleListView1.SelectedIndices)
-                    {
-                        selectedLines.Paragraphs.Add(_subtitle.Paragraphs[index]);
-                        selectedIndices.Add(index);
-                    }
-
-                    applyDurationLimits.Initialize(selectedLines);
+                    foreach (int index in subtitleListView1.SelectedIndices) selectedIndices.Add(index);
+                    applyDurationLimits.SelectedRows = selectedIndices;
                 }
-                else
-                {
-                    applyDurationLimits.Initialize(_subtitle);
-                }
+                applyDurationLimits.Initialize(_subtitle);
 
                 if (applyDurationLimits.ShowDialog(this) == DialogResult.OK)
                 {
                     if (onlySelectedLines)
-                    { // we only update selected lines
-                        int i = 0;
-                        foreach (int index in subtitleListView1.SelectedIndices)
+                    {
+                        foreach (int index in selectedIndices)
                         {
-                            _subtitle.Paragraphs[index] = applyDurationLimits.FixedSubtitle.Paragraphs[i];
-                            i++;
+                            var row = _subtitle.Paragraphs[index];
+                            row.EndTime.TotalMilliseconds = applyDurationLimits.FixedSubtitle.Paragraphs[index].EndTime.TotalMilliseconds;
+                            SetStartTimeAndDuration(index, row);
                         }
                     }
                     else

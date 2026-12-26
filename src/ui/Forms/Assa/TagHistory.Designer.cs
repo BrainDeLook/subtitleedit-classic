@@ -52,7 +52,7 @@ namespace Nikse.SubtitleEdit.Forms.Assa
             this.listBoxHistory.Size = new System.Drawing.Size(776, 368);
             this.listBoxHistory.TabIndex = 1;
             this.listBoxHistory.SelectedIndexChanged += new System.EventHandler(this.listBoxHistory_SelectedIndexChanged);
-            this.listBoxHistory.DoubleClick += new System.EventHandler(this.listBoxHistory_DoubleClick);
+            this.listBoxHistory.MouseDoubleClick += new System.Windows.Forms.MouseEventHandler(this.listBoxHistory_DoubleClick);
             // 
             // buttonCancel
             // 

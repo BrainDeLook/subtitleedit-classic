@@ -8,6 +8,9 @@ namespace Nikse.SubtitleEdit.Core.Forms
     public static class DurationsBridgeGaps
     {
         public static int BridgeGaps(Subtitle subtitle, int minMsBetweenLines, bool divideEven, double maxMs, List<int> fixedIndexes, Dictionary<string, string> dic, bool useFrames)
+            => BridgeGaps(subtitle, minMsBetweenLines, divideEven ? 50 : 100, maxMs, fixedIndexes, dic, useFrames);
+
+        public static int BridgeGaps(Subtitle subtitle, int minMsBetweenLines, int percentForPrevious, double maxMs, List<int> fixedIndexes, Dictionary<string, string> dic, bool useFrames)
         {
             int fixedCount = 0;
             if (minMsBetweenLines > maxMs)
@@ -31,13 +34,10 @@ namespace Nikse.SubtitleEdit.Core.Forms
                     continue;
                 }
 
-                // next paragraph start-time will be pull to try to meet the current paragraph
-                if (divideEven)
-                {
-                    next.StartTime.TotalMilliseconds -= currentGap / 2.0;
-                }
-
-                cur.EndTime.TotalMilliseconds = next.StartTime.TotalMilliseconds - minMsBetweenLines;
+                var available = currentGap - minMsBetweenLines;
+                var extension = available * percentForPrevious / 100.0;
+                cur.EndTime.TotalMilliseconds = Math.Round(cur.EndTime.TotalMilliseconds + extension, MidpointRounding.AwayFromZero);
+                next.StartTime.TotalMilliseconds = Math.Round(next.StartTime.TotalMilliseconds - (available - extension), MidpointRounding.AwayFromZero);
                 if (fixedIndexes != null)
                 {
                     fixedIndexes.Add(i);

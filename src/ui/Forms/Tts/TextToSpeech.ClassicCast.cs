@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.ClassicCast;
 using Nikse.SubtitleEdit.Logic.SpeechToText;
@@ -65,9 +65,9 @@ namespace Nikse.SubtitleEdit.Forms.Tts
     var note=new Label{Dock=DockStyle.Top,Height=48,Text=CL("Global — текущий движок. Qwen3: CustomVoice, Clone или VoiceDesign. Supertonic: M1–M5 / F1–F5. API использует ключ и адрес из настроек провайдера. Для Clone выбери импортированный голос.","Global uses the current engine. Qwen3 models: CustomVoice, Clone or VoiceDesign. Supertonic: M1–M5 / F1–F5. API uses your provider settings. Clone requires an imported reference.")};
     var bar=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=40,FlowDirection=FlowDirection.RightToLeft};var cancel=new Button{Text=CL("Отмена","Cancel"),DialogResult=DialogResult.Cancel};var ok=new Button{Text="OK",DialogResult=DialogResult.OK};var detect=new Button{Text=CL("Имена из текста…","Detect names…"),AutoSize=true};var choose=new Button{Text=CL("Выбрать голос…","Pick voice…"),AutoSize=true};bar.Controls.AddRange(new Control[]{cancel,ok,choose,detect});
     choose.Click+=(s,e)=>{if(grid.CurrentRow==null)return;var row=grid.CurrentRow;var isClone=Convert.ToString(row.Cells["model"].Value).IndexOf("Clone",StringComparison.OrdinalIgnoreCase)>=0;var engineName=Convert.ToString(row.Cells["engine"].Value);
-     var choices=CastVoiceChoices(engineName,Convert.ToString(row.Cells["model"].Value));using(var pick=new Form{Text=CL("Голос","Voice"),ClientSize=new Size(380,85),StartPosition=FormStartPosition.CenterParent}){var combo=new ComboBox{Location=new Point(12,12),Width=356,DropDownStyle=ComboBoxStyle.DropDownList};combo.Items.AddRange(choices);if(combo.Items.Count>0)combo.SelectedIndex=0;var accept=new Button{Text="OK",Location=new Point(280,48),DialogResult=DialogResult.OK};pick.Controls.AddRange(new Control[]{combo,accept});pick.AcceptButton=accept;if(pick.ShowDialog(f)==DialogResult.OK && combo.SelectedItem!=null)row.Cells["voice"].Value=(combo.SelectedItem as ClassicQwenReference)?.Id ?? combo.Text;}};
+     var choices=CastVoiceChoices(engineName,Convert.ToString(row.Cells["model"].Value));using(var pick=new Form{Text=CL("Голос","Voice"),ClientSize=new Size(380,85),StartPosition=FormStartPosition.CenterParent}){var combo=new ComboBox{Location=new Point(12,12),Width=356,DropDownStyle=ComboBoxStyle.DropDownList};combo.Items.AddRange(choices);if(combo.Items.Count>0)combo.SelectedIndex=0;var accept=new Button{Text="OK",Location=new Point(280,48),DialogResult=DialogResult.OK};pick.Controls.AddRange(new Control[]{combo,accept});pick.AcceptButton=accept;pick.ActiveControl=combo;if(pick.ShowDialog(f)==DialogResult.OK && combo.SelectedItem!=null)row.Cells["voice"].Value=(combo.SelectedItem as ClassicQwenReference)?.Id ?? combo.Text;}};
     detect.Click+=(s,e)=>{if(DetectClassicSpeakerNames(f)){f.DialogResult=DialogResult.Retry;f.Close();}};
-    f.Controls.Add(grid);f.Controls.Add(note);f.Controls.Add(bar);f.AcceptButton=ok;f.CancelButton=cancel;
+    f.Controls.Add(grid);f.Controls.Add(note);f.Controls.Add(bar);f.AcceptButton=ok;f.CancelButton=cancel;f.ActiveControl=grid;
     var result=f.ShowDialog(this);if(result==DialogResult.Retry){RefreshClassicActors();EditClassicCast();return;}if(result!=DialogResult.OK)return;grid.EndEdit();
     foreach(DataGridViewRow item in grid.Rows){var row=(ClassicCastRow)item.Tag;row.Selected=(bool?)item.Cells["selected"].Value==true;row.Engine=Convert.ToString(item.Cells["engine"].Value);if(row.Engine=="Global")row.Engine="";row.Model=Convert.ToString(item.Cells["model"].Value).Trim();row.Voice=Convert.ToString(item.Cells["voice"].Value).Trim();row.Language=Convert.ToString(item.Cells["language"].Value).Trim();row.Instructions=Convert.ToString(item.Cells["instructions"].Value);}
     var previousCast=_castSettings.Rows;_castSettings.Rows=working;UpdateSessionCastBindings(previousCast);SaveClassicCastSettings();_checkedSpeechActors.Clear();foreach(var r in working.Where(r=>r.Selected))_checkedSpeechActors.Add(r.Actor);RefreshClassicActors();
@@ -79,7 +79,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
    using(var f=new Form{Text=CL("Имена говорящих","Speaker names"),Size=new Size(520,420),StartPosition=FormStartPosition.CenterParent})
    {
     var list=new CheckedListBox{Dock=DockStyle.Fill};var names=candidates.Select(c=>c.Speaker).Distinct().ToArray();foreach(var name in names)list.Items.Add(name,TextSpeakerDetector.IsConfidentSpeakerName(name));
-    var sticky=new CheckBox{Text=CL("Без имени — продолжение предыдущего актёра","Unnamed lines continue the previous speaker"),Dock=DockStyle.Top,Height=35,Checked=true};var ok=new Button{Text="OK",Dock=DockStyle.Bottom,DialogResult=DialogResult.OK};f.Controls.AddRange(new Control[]{list,sticky,ok});f.AcceptButton=ok;if(f.ShowDialog(owner)!=DialogResult.OK)return false;
+    var sticky=new CheckBox{Text=CL("Без имени — продолжение предыдущего актёра","Unnamed lines continue the previous speaker"),Dock=DockStyle.Top,Height=35,Checked=true};var ok=new Button{Text="OK",Dock=DockStyle.Bottom,DialogResult=DialogResult.OK};f.Controls.AddRange(new Control[]{list,sticky,ok});f.AcceptButton=ok;f.ActiveControl=list;if(f.ShowDialog(owner)!=DialogResult.OK)return false;
     var confirmed=new HashSet<string>(list.CheckedItems.Cast<string>());var speech=new Subtitle(_subtitle);TextSpeakerDetector.Apply(speech,TextSpeakerDetector.Detect(speech).Where(c=>confirmed.Contains(c.Speaker)).ToList(),sticky.Checked);for(int i=0;i<_subtitle.Paragraphs.Count;i++)_subtitle.Paragraphs[i].Actor=speech.Paragraphs[i].Actor;_castSpeakerNames.UnionWith(confirmed);return confirmed.Count>0;
    }
   }
@@ -91,15 +91,40 @@ namespace Nikse.SubtitleEdit.Forms.Tts
   }
   public void SetCurrentVoices(Nikse.SubtitleEdit.Controls.NikseComboBox combo,Paragraph p)
   {
-   var row=SpeechCastRow(p);if(row==null){SetCurrentVoices(combo);return;}
-   var engine=GetParagraphEngine(p);var name=engine.Id==TextToSpeechEngineId.Qwen3Crisp ? "Qwen3" : engine.Id==TextToSpeechEngineId.SupertonicCrisp ? "Supertonic" : engine.Id==TextToSpeechEngineId.OpenAiCompatible ? "API" : engine.Name;
-   combo.Items.Clear();combo.Items.AddRange(CastVoiceChoices(name,row.Model));combo.Text=GetParagraphAudio(p);
+   var row = SpeechCastRow(p);
+   if (row == null) SetCurrentVoices(combo);
+   else
+   {
+    var engine = GetParagraphEngine(p);
+    var name = engine.Id == TextToSpeechEngineId.Qwen3Crisp ? "Qwen3" : engine.Id == TextToSpeechEngineId.SupertonicCrisp ? "Supertonic" : engine.Id == TextToSpeechEngineId.OpenAiCompatible ? "API" : engine.Name;
+    combo.Items.Clear();
+    combo.Items.AddRange(CastVoiceChoices(name, row.Model));
+    combo.SelectedItem = combo.Items.Cast<object>().FirstOrDefault(v => (v as ClassicQwenReference)?.Id == row.Voice || v.ToString() == row.Voice);
+    if (combo.SelectedIndex < 0) combo.Text = GetParagraphAudio(p);
+   }
+   var current = GetParagraphEngine(p);
+   var definition = ClassicLocalTts.Catalog.FirstOrDefault(d => d.Id == LocalId(current.Id));
+   var supportsClone = current.Id == TextToSpeechEngineId.Qwen3Crisp || definition?.SupportsCloning == true;
+   var savedClone = _speechSessionRows.TryGetValue(p.Id, out var saved) && saved.PerLineVoice;
+   if (supportsClone && (_perLineOriginal != null || savedClone))
+   {
+    var clone = new CloneFromVideoVoice();
+    combo.Items.Add(clone);
+    if (savedClone || (!_speechSessionRows.ContainsKey(p.Id) && _perLineOriginal != null)) combo.SelectedItem = clone;
+   }
   }
   private object[] CastVoiceChoices(string engineName,string model)
   {
    if(engineName=="Supertonic")return ClassicQwenTts.SupertonicVoices.Cast<object>().ToArray();
    if(engineName=="Qwen3")return (model.IndexOf("clone",StringComparison.OrdinalIgnoreCase)>=0 || (string.IsNullOrEmpty(model) && ClassicQwenTtsSettings.Load().Clone)) ? ClassicQwenReference.List().Cast<object>().ToArray() : ClassicQwenTts.Voices.Cast<object>().ToArray();
-   if(engineName=="API"){var settings=ClassicCompatibleTtsSettings.Load();return ClassicCompatibleTts.Voices(settings.Provider,string.IsNullOrEmpty(model) ? settings.Selected().Model : model).Cast<object>().ToArray();}
+   if (engineName == "API")
+   {
+    var config = ClassicCompatibleTtsSettings.Load().Selected();
+    var selectedModel = string.IsNullOrEmpty(model) ? config.Model : model;
+    var official = config.UsesOpenAiService;
+    if (official) selectedModel = ClassicCompatibleTts.MigrateOpenAiModel(selectedModel, DateTime.UtcNow);
+    return ClassicCompatibleTts.Voices(config.Provider, selectedModel, official).Cast<object>().ToArray();
+   }
    if(engineName=="Global")return nikseComboBoxVoice.Items.Cast<object>().ToArray();
    var localDefinition=ClassicLocalTts.Catalog.FirstOrDefault(d=>d.Name==engineName);if(localDefinition!=null)return ClassicLocalTts.Voices(localDefinition.Id);
    var selected=_engines.FirstOrDefault(e=>e.Name==engineName);if(selected==null)return new object[0];
@@ -157,7 +182,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
      if(localDefinition!=null)
      {
       var config=ClassicLocalTtsSettings.Load(localDefinition.Id);if(!string.IsNullOrWhiteSpace(row.Model))config.Model=row.Model;if(!string.IsNullOrWhiteSpace(row.Language))config.Language=row.Language;if(!string.IsNullOrWhiteSpace(row.Instructions))config.Instructions=row.Instructions;if(!AcceptAudioLicense(localDefinition.Id,config))return false;
-      using(var engine=new ClassicLocalTts(localDefinition.Id,config))foreach(var i in group){cancel.ThrowIfCancellationRequested();var p=subtitle.Paragraphs[i];var actor=SpeechCastRow(p) ?? new ClassicCastRow();var voice=_castRegenerationVoice ?? (string.IsNullOrWhiteSpace(actor.Voice) ? config.Voice : actor.Voice);if(_perLineOriginal!=null && localDefinition.SupportsCloning)voice=await PerLineReferenceAsync(p,cancel,localDefinition.Id) ?? voice;labelProgress.Text=CL("Озвучка актёра: ","Speaking actor: ")+p.Actor;await engine.SpeakAsync(Utilities.UnbreakLine(HtmlUtil.RemoveHtmlTags(p.Text)),voice,Path.Combine(_waveFolder,outputOverride ?? i+".wav"),cancel,new Progress<SpeechProgress>(x=>labelProgress.Text=x.Message));}continue;
+      using(var engine=new ClassicLocalTts(localDefinition.Id,config))foreach(var i in group){cancel.ThrowIfCancellationRequested();var p=subtitle.Paragraphs[i];var actor=SpeechCastRow(p) ?? new ClassicCastRow();var voice=_castRegenerationVoice ?? (string.IsNullOrWhiteSpace(actor.Voice) ? config.Voice : actor.Voice);if((_perLineOriginal!=null || _castRegenerationVoice==CloneFromVideoVoiceId) && localDefinition.SupportsCloning)voice=await PerLineReferenceAsync(p,cancel,localDefinition.Id) ?? voice;labelProgress.Text=CL("Озвучка актёра: ","Speaking actor: ")+p.Actor;await engine.SpeakAsync(Utilities.UnbreakLine(HtmlUtil.RemoveHtmlTags(p.Text)),voice,Path.Combine(_waveFolder,outputOverride ?? i+".wav"),cancel,new Progress<SpeechProgress>(x=>labelProgress.Text=x.Message));}continue;
      }
      var onlineId=_engines.Where(e=>e.Name==choice).Select(e=>FinalOnlineId(e.Id)).FirstOrDefault();
      if(onlineId!=null) {
@@ -171,7 +196,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
      }
      if(choice=="API")
      {
-      var all=ClassicCompatibleTtsSettings.Load();var config=Newtonsoft.Json.JsonConvert.DeserializeObject<ClassicCompatibleProvider>(Newtonsoft.Json.JsonConvert.SerializeObject(all.Selected()));if(!string.IsNullOrEmpty(row.Model))config.Model=row.Model;
+      var config=ClassicCompatibleTtsSettings.Load().Selected();if(!string.IsNullOrEmpty(row.Model))config.Model=row.Model;
       using(var engine=new ClassicCompatibleTts(config))foreach(var i in group){cancel.ThrowIfCancellationRequested();var p=subtitle.Paragraphs[i];var actor=SpeechCastRow(p) ?? new ClassicCastRow();await engine.SpeakAsync(Utilities.UnbreakLine(HtmlUtil.RemoveHtmlTags(p.Text)),_castRegenerationVoice ?? (string.IsNullOrEmpty(actor.Voice) ? config.Voice : actor.Voice),Path.Combine(_waveFolder,outputOverride ?? i+".wav"),cancel,string.IsNullOrWhiteSpace(actor.Instructions) ? null : actor.Instructions);}
      }
      else
@@ -179,8 +204,8 @@ namespace Nikse.SubtitleEdit.Forms.Tts
       var config=ClassicQwenTtsSettings.Load(choice=="Supertonic");if(choice=="Qwen3" && !string.IsNullOrWhiteSpace(row.Model)){
        if(!new[]{"CustomVoice","Clone","VoiceDesign"}.Contains(row.Model,StringComparer.OrdinalIgnoreCase))throw new ArgumentException("Qwen3 model must be CustomVoice, Clone or VoiceDesign");
        config.Design=row.Model.Equals("VoiceDesign",StringComparison.OrdinalIgnoreCase);config.Clone=row.Model.Equals("Clone",StringComparison.OrdinalIgnoreCase);
-      }if(!string.IsNullOrEmpty(row.Language))config.Language=row.Language;if(!string.IsNullOrWhiteSpace(row.Instructions))config.Instructions=row.Instructions;if(_perLineOriginal!=null && choice=="Qwen3"){config.Clone=true;config.Design=false;}
-      using(var engine=new ClassicQwenTts(config)){await engine.StartAsync(cancel,new Progress<SpeechProgress>(p=>labelProgress.Text=p.Message));foreach(var i in group){cancel.ThrowIfCancellationRequested();var p=subtitle.Paragraphs[i];var actor=SpeechCastRow(p) ?? new ClassicCastRow();var voice=_castRegenerationVoice ?? (string.IsNullOrEmpty(actor.Voice) ? config.Voice : actor.Voice);if(config.Clone && _perLineOriginal!=null)voice=await PerLineReferenceAsync(p,cancel) ?? voice;if(config.Clone)voice=ClassicQwenReference.List().FirstOrDefault(v=>v.Id==voice || v.Name==voice)?.Id ?? voice;labelProgress.Text=CL("Озвучка актёра: ","Speaking actor: ")+p.Actor;await engine.SpeakAsync(Utilities.UnbreakLine(HtmlUtil.RemoveHtmlTags(p.Text)),voice,Path.Combine(_waveFolder,outputOverride ?? i+".wav"),cancel,string.IsNullOrWhiteSpace(actor.Instructions) ? null : actor.Instructions);}}
+      }if(!string.IsNullOrEmpty(row.Language))config.Language=row.Language;if(!string.IsNullOrWhiteSpace(row.Instructions))config.Instructions=row.Instructions;if((_perLineOriginal!=null || _castRegenerationVoice==CloneFromVideoVoiceId) && choice=="Qwen3"){config.Clone=true;config.Design=false;}
+      using(var engine=new ClassicQwenTts(config)){await engine.StartAsync(cancel,new Progress<SpeechProgress>(p=>labelProgress.Text=p.Message));foreach(var i in group){cancel.ThrowIfCancellationRequested();var p=subtitle.Paragraphs[i];var actor=SpeechCastRow(p) ?? new ClassicCastRow();var voice=_castRegenerationVoice ?? (string.IsNullOrEmpty(actor.Voice) ? config.Voice : actor.Voice);if(config.Clone && (_perLineOriginal!=null || _castRegenerationVoice==CloneFromVideoVoiceId))voice=await PerLineReferenceAsync(p,cancel) ?? voice;if(config.Clone)voice=ClassicQwenReference.List().FirstOrDefault(v=>v.Id==voice || v.Name==voice)?.Id ?? voice;labelProgress.Text=CL("Озвучка актёра: ","Speaking actor: ")+p.Actor;await engine.SpeakAsync(Utilities.UnbreakLine(HtmlUtil.RemoveHtmlTags(p.Text)),voice,Path.Combine(_waveFolder,outputOverride ?? i+".wav"),cancel,string.IsNullOrWhiteSpace(actor.Instructions) ? null : actor.Instructions);}}
      }
     }
     return true;

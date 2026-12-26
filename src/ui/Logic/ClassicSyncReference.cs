@@ -25,15 +25,33 @@ namespace Nikse.SubtitleEdit.Logic
         private readonly List<Action> _dispose = new List<Action>();
         public void Dispose() { foreach (var dispose in _dispose) dispose(); _dispose.Clear(); Images.Clear(); }
         public bool IsImageBased => Images.Count > 0;
-        public static string Filter => UiUtil.SubtitleExtensionFilter.Value + "|Subtitle containers and images|*.mkv;*.mks;*.mp4;*.m4v;*.mov;*.sup";
+        public static string Filter => UiUtil.SubtitleExtensionFilter.Value + "|" +
+            ClassicEditor55Settings.L("Видео и графические субтитры", "Video and image subtitles") +
+            "|*.mkv;*.mks;*.webm;*.mp4;*.m4v;*.mov;*.3gp;*.ts;*.mts;*.m2ts;*.sup;*.idx;*.sub";
         private void AddImage(double start, double end, Func<Bitmap> image)
         {
             Subtitle.Paragraphs.Add(new Paragraph(string.Empty, start, end) { Number = Subtitle.Paragraphs.Count + 1 }); Images.Add(image);
         }
         public static async Task<ClassicSyncReference> LoadAsync(IWin32Window owner, string file, CancellationToken cancel, int? selectedTrack = null)
         {
+            var container = await TryLoadContainerAsync(owner, file, cancel, selectedTrack);
+            if (container.Handled) return container.Reference;
+
+            return await Task.Run(() =>
+            {
+                var result = new ClassicSyncReference();
+                if (result.Subtitle.LoadSubtitle(file, out _, null) == null) throw new InvalidDataException("Unknown subtitle format: " + Path.GetFileName(file));
+                cancel.ThrowIfCancellationRequested(); return result;
+            }, cancel);
+        }
+
+        public static async Task<(bool Handled, ClassicSyncReference Reference)> TryLoadContainerAsync(
+            IWin32Window owner, string file, CancellationToken cancel, int? selectedTrack = null)
+        {
             cancel.ThrowIfCancellationRequested();
-            if (FileUtil.IsBluRaySup(file)) return await Task.Run(() => LoadSup(file, cancel), cancel);
+            var ext = Path.GetExtension(file).ToLowerInvariant();
+            if (ext == ".sup" ? FileUtil.IsBluRaySup(file) : FileUtil.IsBluRaySupByContent(file))
+                return (true, await Task.Run(() => LoadSup(file, cancel), cancel));
             if (FileUtil.IsMatroskaFileFast(file))
             {
                 using (var mkv = new MatroskaFile(file))
@@ -41,27 +59,114 @@ namespace Nikse.SubtitleEdit.Logic
                     var tracks = await Task.Run(() => mkv.GetTracks(true), cancel);
                     if (tracks.Count == 0) throw new InvalidDataException(LanguageSettings.Current.Main.NoSubtitlesFound);
                     var at = selectedTrack ?? 0;
-                    if (!selectedTrack.HasValue && tracks.Count > 1) using (var chooser = new MatroskaSubtitleChooser("mkv")) { chooser.Initialize(tracks); if (chooser.ShowDialog(owner) != DialogResult.OK) return null; at = chooser.SelectedIndex; }
+                    if (!selectedTrack.HasValue && tracks.Count > 1) using (var chooser = new MatroskaSubtitleChooser("mkv")) { chooser.Initialize(tracks); if (chooser.ShowDialog(owner) != DialogResult.OK) return (true, null); at = chooser.SelectedIndex; }
                     if (at < 0 || at >= tracks.Count) throw new ArgumentOutOfRangeException(nameof(selectedTrack));
-                    return await Task.Run(() => LoadMatroska(mkv, tracks[at], cancel), cancel);
+                    return (true, await Task.Run(() => LoadMatroska(mkv, tracks[at], cancel), cancel));
                 }
             }
-            var ext = Path.GetExtension(file).ToLowerInvariant();
             if (new[] { ".mp4", ".mov", ".m4v", ".3gp" }.Contains(ext))
             {
                 var parser = await Task.Run(() => new MP4Parser(file), cancel); var tracks = parser.GetSubtitleTracks();
-                if (tracks.Count == 0 || parser.Moov?.Tracks?.Any(t => t.Mdia?.IsVobSubSubtitle == true || t.Mdia?.HandlerType == "subt") == true) return await ClassicSyncMp4Reference.LoadAsync(owner, file, cancel, selectedTrack);
+                if (tracks.Count == 0 || parser.Moov?.Tracks?.Any(t => t.Mdia?.IsVobSubSubtitle == true || t.Mdia?.HandlerType == "subt") == true)
+                    return (true, await ClassicSyncMp4Reference.LoadAsync(owner, file, cancel, selectedTrack));
                 var at = selectedTrack ?? 0;
-                if (!selectedTrack.HasValue && tracks.Count > 1) using (var chooser = new MatroskaSubtitleChooser("mp4")) { chooser.Initialize(tracks); if (chooser.ShowDialog(owner) != DialogResult.OK) return null; at = chooser.SelectedIndex; }
+                if (!selectedTrack.HasValue && tracks.Count > 1) using (var chooser = new MatroskaSubtitleChooser("mp4")) { chooser.Initialize(tracks); if (chooser.ShowDialog(owner) != DialogResult.OK) return (true, null); at = chooser.SelectedIndex; }
                 if (at < 0 || at >= tracks.Count) throw new ArgumentOutOfRangeException(nameof(selectedTrack));
-                return await Task.Run(() => LoadMp4(tracks[at], cancel), cancel);
+                return (true, await Task.Run(() => LoadMp4(tracks[at], cancel), cancel));
             }
-            return await Task.Run(() =>
+            if (ext == ".idx" || ext == ".sub")
             {
-                var result = new ClassicSyncReference();
-                if (result.Subtitle.LoadSubtitle(file, out _, null) == null) throw new InvalidDataException("Unknown subtitle format: " + Path.GetFileName(file));
-                cancel.ThrowIfCancellationRequested(); return result;
+                var subFile = ext == ".idx" ? Path.ChangeExtension(file, ".sub") : file;
+                if (File.Exists(subFile) && FileUtil.IsVobSub(subFile))
+                    return (true, await LoadVobSubAsync(owner, subFile, cancel, selectedTrack));
+            }
+
+            if ((ext == ".ts" || ext == ".mts" || ext == ".m2ts" || ext == ".rec") &&
+                (FileUtil.IsTransportStream(file) || FileUtil.IsM2TransportStream(file)))
+                return (true, await LoadTransportStreamAsync(owner, file, cancel, selectedTrack));
+
+            return (false, null);
+        }
+
+        private static async Task<ClassicSyncReference> LoadVobSubAsync(IWin32Window owner, string file, CancellationToken cancel, int? selectedTrack)
+        {
+            var parser = new VobSubParser(true);
+            var packs = await Task.Run(() =>
+            {
+                parser.OpenSubIdx(file, Path.ChangeExtension(file, ".idx"));
+                var merged = parser.MergeVobSubPacks();
+                parser.VobSubPacks.Clear();
+                cancel.ThrowIfCancellationRequested();
+                return merged;
             }, cancel);
+
+            var tracks = packs.Where(p => p.EndTime > p.StartTime).Select(p => p.StreamId).Distinct().ToArray();
+            if (tracks.Length == 0) throw new InvalidDataException(LanguageSettings.Current.Main.NoSubtitlesFound);
+            if (!selectedTrack.HasValue && tracks.Length > 1)
+            {
+                using (var chooser = new DvdSubRipChooseLanguage())
+                {
+                    chooser.Initialize(packs, parser.IdxPalette, parser.IdxLanguages, string.Empty);
+                    if (chooser.ShowDialog(owner) != DialogResult.OK) return null;
+                    packs = chooser.SelectedVobSubMergedPacks;
+                }
+            }
+            else
+            {
+                var index = selectedTrack ?? 0;
+                if (index < 0 || index >= tracks.Length) throw new ArgumentOutOfRangeException(nameof(selectedTrack));
+                packs = packs.Where(p => p.StreamId == tracks[index]).ToList();
+            }
+
+            var result = new ClassicSyncReference();
+            foreach (var pack in packs.Where(p => p.EndTime > p.StartTime))
+                result.AddImage(pack.StartTime.TotalMilliseconds, pack.EndTime.TotalMilliseconds, pack.GetBitmap);
+            return result;
+        }
+
+        private static async Task<ClassicSyncReference> LoadTransportStreamAsync(IWin32Window owner, string file, CancellationToken cancel, int? selectedTrack)
+        {
+            var parser = new TransportStreamParser();
+            await Task.Run(() => parser.Parse(file, (pos, total) => cancel.ThrowIfCancellationRequested()), cancel);
+            var tracks = new List<(MatroskaTrackInfo Info, List<Paragraph> Text, List<TransportStreamSubtitle> Images)>();
+            foreach (var pid in parser.SubtitlePacketIds)
+            {
+                var images = parser.GetDvbSubtitles(pid);
+                if (images?.Count > 0)
+                    tracks.Add((new MatroskaTrackInfo { TrackNumber = pid, CodecId = images[0].IsBluRaySup ? "PGS" : "DVB" }, null, images));
+            }
+            foreach (var pid in parser.TeletextSubtitlesLookup)
+            {
+                foreach (var page in pid.Value.Where(page => page.Value.Count > 0))
+                    tracks.Add((new MatroskaTrackInfo { TrackNumber = pid.Key, Name = page.Key.ToString(), CodecId = "Teletext" }, page.Value, null));
+            }
+
+            if (tracks.Count == 0) throw new InvalidDataException(LanguageSettings.Current.Main.NoSubtitlesFound);
+            var index = selectedTrack ?? 0;
+            if (!selectedTrack.HasValue && tracks.Count > 1)
+            {
+                using (var chooser = new MatroskaSubtitleChooser("ts"))
+                {
+                    chooser.Initialize(tracks.Select(track => track.Info).ToList());
+                    if (chooser.ShowDialog(owner) != DialogResult.OK) return null;
+                    index = chooser.SelectedIndex;
+                }
+            }
+            if (index < 0 || index >= tracks.Count) throw new ArgumentOutOfRangeException(nameof(selectedTrack));
+
+            var selected = tracks[index];
+            var result = new ClassicSyncReference();
+            if (selected.Text != null)
+            {
+                result.Subtitle.Paragraphs.AddRange(selected.Text);
+                result.Subtitle.Renumber();
+            }
+            else
+            {
+                foreach (var image in selected.Images)
+                    result.AddImage(image.StartMilliseconds, image.EndMilliseconds, image.GetBitmap);
+            }
+            return result;
         }
         private static ClassicSyncReference LoadSup(string file, CancellationToken cancel)
         {

@@ -8,6 +8,14 @@ namespace Nikse.SubtitleEdit.Core.Settings
     public class RecentFilesSettings
     {
         private const int MaxRecentFiles = 25;
+        public List<string> Videos { get; } = new List<string>();
+
+        public void RememberVideo(string path)
+        {
+            Videos.RemoveAll(item => string.Equals(item, path, StringComparison.OrdinalIgnoreCase));
+            Videos.Insert(0, path);
+            if (Videos.Count > MaxRecentFiles) Videos.RemoveRange(MaxRecentFiles, Videos.Count - MaxRecentFiles);
+        }
 
         [XmlArrayItem("FileName")]
         public List<RecentFileEntry> Files { get; set; }
@@ -18,6 +26,10 @@ namespace Nikse.SubtitleEdit.Core.Settings
         }
 
         public void Add(string fileName, int firstVisibleIndex, int firstSelectedIndex, string videoFileName, int audioTrack, string originalFileName, long videoOffset, bool isSmpte)
+            => Add(fileName, firstVisibleIndex, firstSelectedIndex, videoFileName, audioTrack, originalFileName, videoOffset, isSmpte, false);
+
+        public void Add(string fileName, int firstVisibleIndex, int firstSelectedIndex, string videoFileName,
+            int audioTrack, string originalFileName, long videoOffset, bool isSmpte, bool preserveMedia)
         {
             Files = Files.Where(p => !string.IsNullOrEmpty(p.FileName)).ToList();
 
@@ -43,11 +55,14 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 Files.Remove(existingEntry);
                 existingEntry.FirstSelectedIndex = firstSelectedIndex;
                 existingEntry.FirstVisibleIndex = firstVisibleIndex;
-                existingEntry.VideoFileName = videoFileName;
-                existingEntry.AudioTrack = audioTrack;
                 existingEntry.OriginalFileName = originalFileName;
-                existingEntry.VideoOffsetInMs = videoOffset;
-                existingEntry.VideoIsSmpte = isSmpte;
+                if (!preserveMedia)
+                {
+                    existingEntry.VideoFileName = videoFileName;
+                    existingEntry.AudioTrack = audioTrack;
+                    existingEntry.VideoOffsetInMs = videoOffset;
+                    existingEntry.VideoIsSmpte = isSmpte;
+                }
                 Files.Insert(0, existingEntry);
             }
             Files = Files.Take(MaxRecentFiles).ToList();

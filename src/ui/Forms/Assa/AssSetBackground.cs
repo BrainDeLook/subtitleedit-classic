@@ -212,7 +212,16 @@ namespace Nikse.SubtitleEdit.Forms.Assa
             if (savedBoxStyle >= 0) comboBoxBoxStyle.SelectedIndex = savedBoxStyle;
             comboBoxBoxStyle_SelectedIndexChanged(null, null);
             SetPosition_ResizeEnd(null, null);
-            buttonAssaDraw.Visible = File.Exists(Path.Combine(Configuration.PluginsDirectory, "AssaDraw.dll"));
+            var hasDrawingPlugin = File.Exists(Path.Combine(Configuration.PluginsDirectory, "AssaDraw.dll"));
+            buttonAssaDraw.Visible = hasDrawingPlugin;
+            var lastDrawingButton = hasDrawingPlugin
+                ? buttonAssaDraw : buttonDrawingClear;
+            var requiredWidth = Width - groupBoxDrawing.ClientSize.Width + lastDrawingButton.Right + 10;
+            MinimumSize = new Size(Math.Max(MinimumSize.Width, requiredWidth), MinimumSize.Height);
+            if (hasDrawingPlugin && buttonAssaDraw.Right + 10 > groupBoxDrawing.ClientSize.Width)
+            {
+                Width += buttonAssaDraw.Right + 10 - groupBoxDrawing.ClientSize.Width;
+            }
             progressBar1.Visible = false;
             labelProgress.Text = string.Empty;
 
@@ -1465,15 +1474,22 @@ namespace Nikse.SubtitleEdit.Forms.Assa
 
         private void ColorPickerClick(object sender, EventArgs e)
         {
+            if (!File.Exists(_videoFileName))
+            {
+                return;
+            }
+
+            string bmpFileName = null;
             try
             {
                 Cursor = Cursors.WaitCursor;
-                var timeCode = new TimeCode(_mpv.CurrentPosition * 1000.0 + 1000).ToHHMMSS();
+                var position = TimeSpan.FromSeconds(Math.Max(0, _mpv?.CurrentPosition ?? _videoPositionSeconds));
+                bmpFileName = VideoPreviewGenerator.GetScreenShot(_videoFileName, position.ToString("c", CultureInfo.InvariantCulture));
+                if (!File.Exists(bmpFileName))
+                {
+                    return;
+                }
 
-                var colorMatrix = string.Empty;
-                //    colorMatrix = "bt601:bt709";
-
-                var bmpFileName = VideoPreviewGenerator.GetScreenShot(_videoFileName, timeCode, colorMatrix);
                 using (var bmp = new Bitmap(bmpFileName))
                 {
                     Cursor = Cursors.Default;
@@ -1494,18 +1510,21 @@ namespace Nikse.SubtitleEdit.Forms.Assa
                     }
                 }
 
-                try
-                {
-                    File.Delete(bmpFileName);
-                }
-                catch
-                {
-                    // ignore
-                }
             }
             finally
             {
                 Cursor = Cursors.Default;
+                if (bmpFileName != null)
+                {
+                    try
+                    {
+                        File.Delete(bmpFileName);
+                    }
+                    catch (IOException)
+                    {
+                        // The preview file may still be locked by the decoder.
+                    }
+                }
             }
         }
     }

@@ -1,7 +1,6 @@
 ﻿using Nikse.SubtitleEdit.Core.Common;
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 {
@@ -29,13 +28,12 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         public override void LoadSubtitle(Subtitle subtitle, List<string> lines, string fileName)
         {
             _errorCount = 0;
-            var sb = new StringBuilder();
-            foreach (string line in lines)
+            if (!StartsWithRtfHeader(lines))
             {
-                sb.AppendLine(line);
+                return;
             }
 
-            string rtf = sb.ToString().Trim();
+            string rtf = JoinLinesTrimmed(lines);
             if (!rtf.StartsWith("{\\rtf", StringComparison.Ordinal))
             {
                 return;

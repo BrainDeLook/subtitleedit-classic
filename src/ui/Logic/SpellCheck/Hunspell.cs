@@ -30,11 +30,45 @@ namespace Nikse.SubtitleEdit.Logic.SpellCheck
 
         private sealed class RemovedWordHunspell : Hunspell
         {
-            private readonly Hunspell _inner;private readonly string _dictionary;
-            public RemovedWordHunspell(Hunspell inner,string dictionary){_inner=inner;_dictionary=dictionary;}
-            public override bool Spell(string word)=>!ClassicRemovedDictionaryWords.Contains(_dictionary,word) && _inner.Spell(word);
-            public override List<string> Suggest(string word)=>_inner.Suggest(word).Where(x=>!ClassicRemovedDictionaryWords.Contains(_dictionary,x)).ToList();
-            public override void Dispose()=>_inner.Dispose();
+            private const char TypographicApostrophe = '\u2019';
+            private readonly Hunspell _inner;
+            private readonly string _dictionary;
+
+            public RemovedWordHunspell(Hunspell inner, string dictionary)
+            {
+                _inner = inner;
+                _dictionary = dictionary;
+            }
+
+            public override bool Spell(string word)
+            {
+                if (ClassicRemovedDictionaryWords.Contains(_dictionary, word))
+                {
+                    return false;
+                }
+
+                if (word.IndexOf(TypographicApostrophe) < 0)
+                {
+                    return _inner.Spell(word);
+                }
+
+                var normalized = word.Replace(TypographicApostrophe, '\'');
+                return !ClassicRemovedDictionaryWords.Contains(_dictionary, normalized) &&
+                    (_inner.Spell(word) || _inner.Spell(normalized));
+            }
+
+            public override List<string> Suggest(string word)
+            {
+                var typographic = word.IndexOf(TypographicApostrophe) >= 0;
+                var lookup = typographic ? word.Replace(TypographicApostrophe, '\'') : word;
+                var suggestions = _inner.Suggest(lookup).Where(s => !ClassicRemovedDictionaryWords.Contains(_dictionary, s));
+                return typographic
+                    ? suggestions.Select(s => s.Replace('\'', TypographicApostrophe)).Distinct()
+                        .Where(s => !ClassicRemovedDictionaryWords.Contains(_dictionary, s)).ToList()
+                    : suggestions.ToList();
+            }
+
+            public override void Dispose() => _inner.Dispose();
         }
 
         public abstract bool Spell(string word);

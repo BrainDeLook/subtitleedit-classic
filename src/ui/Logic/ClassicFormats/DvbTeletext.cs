@@ -35,18 +35,22 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         /// The teletext page the subtitles ride on - kept from the loaded file (or the save
         /// options dialog) via the subtitle header, see <see cref="CreateHeader(int, string, bool)"/>.
         /// </summary>
-        public int PageNumber { get; set; } = 888;
+        private int? _page;
+        private string _language;
+        private bool? _impaired;
+
+        public int PageNumber { get => _page ?? Configuration.Settings.SubtitleSettings.DvbTeletextPage; set => _page = value; }
 
         /// <summary>
         /// Three letter ISO 639-2 language code for the teletext descriptor.
         /// </summary>
-        public string LanguageCode { get; set; } = "eng";
+        public string LanguageCode { get => _language ?? Configuration.Settings.SubtitleSettings.DvbTeletextLanguage; set => _language = value; }
 
         /// <summary>
         /// Announce the page as subtitles for the hearing impaired (DVB teletext_type 0x05)
         /// rather than plain subtitles (0x02) in the file's teletext descriptor.
         /// </summary>
-        public bool HearingImpaired { get; set; }
+        public bool HearingImpaired { get => _impaired ?? Configuration.Settings.SubtitleSettings.DvbTeletextHearingImpaired; set => _impaired = value; }
 
         /// <summary>
         /// Drops what only teletext can carry when converting away: the teletext row in MarginV,
@@ -98,28 +102,24 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             subtitle.Header = CreateHeader(page.Key, descriptor?.LanguageCode ?? string.Empty, descriptor?.IsHearingImpaired ?? false);
         }
 
+        internal (int Page, string Language, bool HearingImpaired) ResolveOptions(string header)
+        {
+            if (TryParseHeader(header, out var page, out var language, out var impaired))
+            {
+                return (page, language, impaired);
+            }
+
+            if (EbuTt.TryGetTeletextPageAndLanguage(header, out page, out language, out impaired))
+            {
+                return (page, string.IsNullOrEmpty(language) ? LanguageCode : language, impaired);
+            }
+
+            return (PageNumber, LanguageCode, HearingImpaired);
+        }
+
         public bool Save(string fileName, Stream stream, Subtitle subtitle, bool batchMode)
         {
-            var pageNumber = PageNumber;
-            var languageCode = LanguageCode;
-            var hearingImpaired = HearingImpaired;
-            if (TryParseHeader(subtitle.Header, out var headerPage, out var headerLanguage, out var headerHearingImpaired))
-            {
-                pageNumber = headerPage;
-                languageCode = headerLanguage;
-                hearingImpaired = headerHearingImpaired;
-            }
-            else if (EbuTt.TryGetTeletextPageAndLanguage(subtitle.Header, out var ebuTtPage, out var ebuTtLanguage, out var ebuTtHearingImpaired))
-            {
-                // An EBU-TT document written from a .dvbttx source carries the page, language and
-                // subtitle type in its metadata - the trip through EBU-TT must not reset them.
-                pageNumber = ebuTtPage;
-                hearingImpaired = ebuTtHearingImpaired;
-                if (!string.IsNullOrEmpty(ebuTtLanguage))
-                {
-                    languageCode = ebuTtLanguage;
-                }
-            }
+            var (pageNumber, languageCode, hearingImpaired) = ResolveOptions(subtitle.Header);
 
             var writer = new ManzanitaTeletextWriter
             {

@@ -89,12 +89,8 @@ public class ClassicAssistedSplitManager : IClassicAssistedSplitManager
 
         if (hasUserVideoPosition)
         {
-            // User picked a video frame — that frame becomes the start of the new
-            // line; the old line ends one full MinGap earlier. Mirrors SE 4's
-            // SplitBehavior == 0 path in SetSplitTime.
-            var divideMs = videoPositionSeconds * 1000.0;
-            newSubtitleStartMs = divideMs;
-            subtitleEndMs = divideMs - minGapMs;
+            (subtitleEndMs, newSubtitleStartMs) = GetVideoSplitBounds(
+                originalStartMs, originalEndMs, videoPositionSeconds * TimeCode.BaseUnit);
         }
         else
         {
@@ -157,6 +153,27 @@ public class ClassicAssistedSplitManager : IClassicAssistedSplitManager
         subtitles.Insert(idx + 1, newSubtitle);
     }
 
+    internal static (double FirstEnd, double SecondStart) GetVideoSplitBounds(double start, double end, double point)
+    {
+        var duration = end - start;
+        if (duration <= 2)
+        {
+            var middle = start + duration / 2;
+            return (middle, middle);
+        }
+
+        var gap = Math.Max(0, Configuration.Settings.General.MinimumMillisecondsBetweenLines);
+        var left = Configuration.Settings.General.SplitBehavior switch
+        {
+            0 => gap,
+            2 => 0,
+            _ => (int)Math.Round(gap / 2.0),
+        };
+        var firstEnd = Math.Max(start + 1, Math.Min(end - 1, point - left));
+        var secondStart = Math.Max(start + 1, Math.Min(end - 1, point + gap - left));
+        return (firstEnd, secondStart);
+    }
+
     /// <summary>
     /// Splits one text into two halves: at <paramref name="textIndex"/> when it is inside the
     /// text, otherwise on the line break (two lines), a weighted line count (more), or an
@@ -175,6 +192,7 @@ public class ClassicAssistedSplitManager : IClassicAssistedSplitManager
             !string.IsNullOrWhiteSpace(text.Substring(0, textIndex)) &&
             !string.IsNullOrWhiteSpace(text.Substring(textIndex)))
         {
+            bool reflow = false;
             first = text.Substring(0, textIndex).Trim();
             second = text.Substring(textIndex).Trim();
 
@@ -186,13 +204,14 @@ public class ClassicAssistedSplitManager : IClassicAssistedSplitManager
                     first = DialogSplitMerge.RemoveStartDash(first);
                     second = DialogSplitMerge.RemoveStartDash(second);
                 }
+                else reflow = true;
             }
 
             // SE 4 parity (#11245 follow-up): if either half ends up with a single line
             // longer than the configured max, auto-break it. Cursor-split at the middle
             // of a long single-line subtitle would otherwise leave a too-wide line.
-            first = AutoBreakIfTooLong(first, languageCode);
-            second = AutoBreakIfTooLong(second, languageCode);
+            first = AutoBreakIfTooLong(first, languageCode, reflow);
+            second = AutoBreakIfTooLong(second, languageCode, reflow);
         }
         else if (lines.Count == 2)
         {
@@ -314,7 +333,7 @@ public class ClassicAssistedSplitManager : IClassicAssistedSplitManager
     // (after stripping HTML/ASSA tags for measurement) is over the configured
     // single-line max length, fold it via Utilities.AutoBreakLine. Otherwise the user
     // keeps the line breaks they intentionally chose.
-    private static string AutoBreakIfTooLong(string text, string languageCode)
+    private static string AutoBreakIfTooLong(string text, string languageCode, bool reflow)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -327,11 +346,9 @@ public class ClassicAssistedSplitManager : IClassicAssistedSplitManager
             return text;
         }
 
-        var anyLineTooLong = HtmlUtil.RemoveHtmlTags(text, true)
-            .SplitToLines()
-            .Any(line => line.Length > maxLen);
-
-        return anyLineTooLong ? Utilities.AutoBreakLine(text, languageCode) : text;
+        var lines = HtmlUtil.RemoveHtmlTags(text, true).SplitToLines();
+        return reflow && lines.Count == 2 || lines.Any(line => line.Length > maxLen)
+            ? Utilities.AutoBreakLine(text, languageCode) : text;
     }
 
     private static readonly (string Open, string Close)[] SimpleHtmlTags =
@@ -381,6 +398,7 @@ public class ClassicAssistedSplitManager : IClassicAssistedSplitManager
         if (!string.IsNullOrEmpty(text2))
         {
             text2 = PropagateAssaTags(text1, text2);
+            (text1, text2) = PreserveAssaPlacement(text1, text2);
         }
 
         return (text1, text2);
@@ -535,6 +553,53 @@ public class ClassicAssistedSplitManager : IClassicAssistedSplitManager
     }
 
     /// <summary>Returns the inner text of every "{\...}" block in order (without the braces).</summary>
+    internal static (string First, string Second) PreserveAssaPlacement(string first, string second)
+    {
+        static bool IsPlacement(string tag)
+        {
+            var move = tag.StartsWith("move(", StringComparison.Ordinal);
+            if ((!move && !tag.StartsWith("pos(", StringComparison.Ordinal)) || !tag.EndsWith(")", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            var args = tag.Substring(move ? 5 : 4, tag.Length - (move ? 6 : 5)).Split(',');
+            return (move ? args.Length is 4 or 6 : args.Length == 2) &&
+                   args.All(arg => double.TryParse(arg, System.Globalization.NumberStyles.Float,
+                       System.Globalization.CultureInfo.InvariantCulture, out var value) && !double.IsNaN(value) && !double.IsInfinity(value));
+        }
+
+        static (string? Alignment, string? Position) ReadPlacement(string text)
+        {
+            string? alignment = null;
+            string? position = null;
+            foreach (var tag in GetAssaBlocks(text).SelectMany(SplitAssaBlock))
+            {
+                if (tag.Length == 3 && tag.StartsWith("an", StringComparison.Ordinal) && tag[2] is >= '1' and <= '9' )
+                {
+                    alignment ??= tag;
+                }
+                else if (position == null && IsPlacement(tag))
+                {
+                    position = tag;
+                }
+            }
+
+            return (alignment, position);
+        }
+
+        static string Missing(string? tag, string? existing) =>
+            tag == null || tag == existing || tag.StartsWith("move(", StringComparison.Ordinal) ? "" : "{\\" + tag + "}";
+
+        var left = ReadPlacement(first);
+        var right = ReadPlacement(second);
+        var alignment = left.Alignment ?? right.Alignment;
+        var position = left.Position ?? right.Position;
+        return (Missing(alignment, left.Alignment) + Missing(position, left.Position) + first,
+                Missing(alignment, right.Alignment) + Missing(position, right.Position) + second);
+    }
+
+    /// <summary>Returns the inner text of every "{\...}" block in order (without the braces).</summary>
     private static IEnumerable<string> GetAssaBlocks(string text)
     {
         var idx = 0;
@@ -557,14 +622,29 @@ public class ClassicAssistedSplitManager : IClassicAssistedSplitManager
         }
     }
 
-    /// <summary>Splits the inner text of an override block into its tags, e.g. "\i1\c&H00ff00&" → ["i1", "c&H00ff00&"].</summary>
+    // Only top-level tags describe static state. Skip a whole transform, including
+    // nested arguments such as \clip(...), without interpreting parentheses in font names.
     private static IEnumerable<string> SplitAssaBlock(string block)
     {
-        var parts = block.Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries);
-        foreach (var part in parts)
+        var transformDepth = 0;
+        foreach (var part in block.Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries))
         {
             var tag = part.Trim();
-            if (tag.Length > 0)
+            if (transformDepth > 0 || tag.StartsWith("t(", StringComparison.Ordinal))
+            {
+                foreach (var c in tag)
+                {
+                    if (c == '(')
+                    {
+                        transformDepth++;
+                    }
+                    else if (c == ')' && transformDepth > 0)
+                    {
+                        transformDepth--;
+                    }
+                }
+            }
+            else if (tag.Length > 0)
             {
                 yield return tag;
             }

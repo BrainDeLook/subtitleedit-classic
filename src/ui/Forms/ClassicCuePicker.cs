@@ -30,10 +30,10 @@ namespace Nikse.SubtitleEdit.Forms
             ClientSize=new Size(860,530);MinimumSize=new Size(760,490);StartPosition=FormStartPosition.CenterParent;ShowInTaskbar=false;MinimizeBox=false;KeyPreview=true;
             var root=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(10),ColumnCount=1,RowCount=5};
             root.RowStyles.Add(new RowStyle(SizeType.Absolute,28));root.RowStyles.Add(new RowStyle(SizeType.Absolute,32));root.RowStyles.Add(new RowStyle(SizeType.Percent,100));root.RowStyles.Add(new RowStyle(SizeType.Absolute,44));root.RowStyles.Add(new RowStyle(SizeType.Absolute,72));
-            root.Controls.Add(new Label{Dock=DockStyle.Fill,Text=L("Выбрано реплик: ","Selected lines: ")+selectedCount},0,0);root.Controls.Add(_filter,0,1);
+            root.Controls.Add(new Label{Dock=DockStyle.Fill,Text=L("Выбрано реплик: ","Selected lines: ")+selectedCount},0,0);root.Controls.Add(ClassicFilterBox55.Wrap(_filter),0,1);
             _filter.AccessibleName=L("Поиск или новое имя","Search or new name");
             var body=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1};body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,65));body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,35));
-            _list.Columns.Add("#",28);_list.Columns.Add(styles?L("Стиль","Style"):L("Актёр","Actor"),230);_list.Columns.Add(L("Реплик","Lines"),55);_list.Columns.Add(L("Клавиши","Shortcut"),110);body.Controls.Add(_list,0,0);
+            _list.Columns.Add("#",28);_list.Columns.Add(styles?L("Стиль","Style"):L("Актёр","Actor"),230);_list.Columns.Add(L("Реплик","Lines"),55);_list.Columns.Add(L("Клавиши","Shortcut"),110);body.Controls.Add(ClassicPickerUi.FilteredList(_list,_filter,()=>_list.Items.Count),0,0);
             var right=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2};right.RowStyles.Add(new RowStyle(SizeType.Absolute,105));right.RowStyles.Add(new RowStyle(SizeType.Percent,100));right.Controls.Add(_preview,0,0);right.Controls.Add(_details,0,1);body.Controls.Add(right,1,0);root.Controls.Add(body,0,2);
             root.Controls.Add(new Label{Dock=DockStyle.Fill,Text=styles?L("1–9 / 0 — выбрать; Enter — применить; Esc — отменить. Предпросмотр шрифта и цветов.","1–9 / 0 to pick; Enter to apply; Esc to cancel. Font and color preview."):L("1–9 / 0 — выбрать; Alt+↑/↓ — порядок; Delete — убрать актёра. Поиск отключает цифровой выбор.","1–9 / 0 to pick; Alt+Up/Down to reorder; Delete to remove actor. Filtering disables number keys.")},0,3);
             var footer=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoScroll=true,WrapContents=true};
@@ -42,7 +42,7 @@ namespace Nikse.SubtitleEdit.Forms
             if(styles)AddButton(footer,L("Управление стилями…","Manage styles…"),()=>{OpenManager=true;DialogResult=DialogResult.Cancel;Close();});
             else{AddButton(footer,"↑",()=>Move(-1));AddButton(footer,"↓",()=>Move(1));AddButton(footer,L("Убрать актёра","Remove actor"),()=>{ResultName=string.Empty;DialogResult=DialogResult.OK;Close();});}
             AddButton(footer,L("Горячие клавиши…","Shortcuts…"),()=>{shortcuts?.Invoke();});root.Controls.Add(footer,0,4);Controls.Add(root);
-            _filter.TextChanged+=(s,e)=>Reload();_list.SelectedIndexChanged+=(s,e)=>ShowDetails();_list.DoubleClick+=(s,e)=>Pick(Selected);_preview.Paint+=(s,e)=>PaintPreview(e.Graphics);
+            _filter.TextChanged+=(s,e)=>Reload();_list.SelectedIndexChanged+=(s,e)=>ShowDetails();_list.MouseDoubleClick+=(s,e)=>{if(e.Button==MouseButtons.Left && _list.GetItemAt(e.X,e.Y)!=null)Pick(Selected);};_preview.Paint+=(s,e)=>PaintPreview(e.Graphics);
             Shown+=(s,e)=>_filter.Focus();FormClosed+=(s,e)=>{foreach(var font in _fonts)font.Dispose();};
             UiUtil.FixFonts(this);Reload();var current=_list.Items.Cast<ListViewItem>().FirstOrDefault(i=>((ClassicCueChoice)i.Tag).Current);if(current!=null)current.Selected=true;
         }

@@ -18,7 +18,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         {
             const string paragraphWriteFormat = "{0},{1}, {2}\r\n";
             const string timeFormat = "{0:00}:{1:00}:{2:00};{3:00}";
-            var header = Configuration.Settings.SubtitleSettings.DvdStudioProHeader.TrimEnd() + Environment.NewLine;
+            var header = Configuration.Settings.SubtitleSettings.DvdStudioProHeader;
 
             var lastVerticalAlign = "$VertAlign = Bottom";
             var lastHorizontalcalAlign = "$HorzAlign = Center";

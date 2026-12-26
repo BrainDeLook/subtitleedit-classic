@@ -351,6 +351,7 @@ Source: {#bindir}\SubtitleEdit.exe;                DestDir: {app};              
 Source: {#bindir}\*.dll;                          DestDir: {app};                                    Flags: ignoreversion recursesubdirs createallsubdirs; Components: main
 Source: {#bindir}\SubtitleEdit.exe.config;         DestDir: {app};                                    Flags: ignoreversion skipifsourcedoesntexist; Components: main
 Source: {#bindir}\seconv.exe;                     DestDir: {app};                                    Flags: ignoreversion; Components: main
+Source: {#bindir}\seconv55.exe;                     DestDir: {app};                                    Flags: ignoreversion; Components: main
 Source: {#bindir}\seconv.exe.config;              DestDir: {app};                                    Flags: ignoreversion; Components: main
 Source: ..\LOCAL_53_INTEGRATION.md;               DestDir: {app};                                    Flags: ignoreversion; Components: main
 Source: ..\LOCAL_53_CHECK.ru.md;                  DestDir: {app};                                    Flags: ignoreversion; Components: main
@@ -369,6 +370,7 @@ Source: {#bindir}\System.Formats.Nrbf.dll;          DestDir: {app};             
 Source: {#bindir}\System.Collections.Immutable.dll; DestDir: {app};                                   Flags: ignoreversion; Components: main
 Source: {#bindir}\System.Reflection.Metadata.dll;  DestDir: {app};                                    Flags: ignoreversion; Components: main
 Source: {#bindir}\Microsoft.Bcl.HashCode.dll;       DestDir: {app};                                    Flags: ignoreversion; Components: main
+Source: {#bindir}\WeCantSpell.Hunspell.dll;       DestDir: {app};                                    Flags: ignoreversion; Components: main
 Source: {#bindir}\zlib.net.dll;                    DestDir: {app};                                    Flags: ignoreversion; Components: main
 Source: {#bindir}\NHunspell.dll;                   DestDir: {app};                                    Flags: ignoreversion; Components: main
 Source: {#bindir}\UtfUnknown.dll;                  DestDir: {app};                                    Flags: ignoreversion; Components: main
@@ -376,6 +378,7 @@ Source: {#bindir}\Vosk.dll;                        DestDir: {app};              
 Source: {#bindir}\NCalc.dll;                       DestDir: {app};                                    Flags: ignoreversion; Components: main
 Source: {#bindir}\x86\7zxa.dll;                    DestDir: {app}\x86;                                Flags: ignoreversion; Components: main
 Source: ..\licenses\classic-rendering\*.txt;         DestDir: {app}\licenses\classic-rendering;          Flags: ignoreversion; Components: main
+Source: ..\licenses\WeCantSpell.Hunspell.txt;       DestDir: {app}\licenses;                           Flags: ignoreversion; Components: main
 Source: {#bindir}\x64\libSkiaSharp.dll;             DestDir: {app}\x64;                                Flags: ignoreversion; Components: main
 Source: {#bindir}\x86\libSkiaSharp.dll;             DestDir: {app}\x86;                                Flags: ignoreversion; Components: main
 Source: {#bindir}\x64\libHarfBuzzSharp.dll;         DestDir: {app}\x64;                                Flags: ignoreversion; Components: main

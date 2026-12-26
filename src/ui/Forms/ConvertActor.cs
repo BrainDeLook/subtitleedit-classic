@@ -18,6 +18,8 @@ namespace Nikse.SubtitleEdit.Forms
         private ClassicActorOptions _options;
         private HashSet<int> _selectedIndices;
         private CheckBox _onlySelected;
+        private ComboBox _actorSelection;
+        private readonly Dictionary<int, string[]> _actorNamesByLine = new Dictionary<int, string[]>();
         public ClassicActorOptions Options => ReadOptions();
         public void SetSelectedIndices(IEnumerable<int> indices) { _selectedIndices = new HashSet<int>(indices); }
 
@@ -113,7 +115,21 @@ namespace Nikse.SubtitleEdit.Forms
                 checkBoxOnlyNames.Checked=_options.OnlyNames; checkBoxColor.Checked=_options.UseColor; panelColor.BackColor=Color.FromArgb(_options.ColorArgb);
             }
             if (_onlySelected==null) { _onlySelected=new CheckBox { AutoSize=true, Left=18, Top=checkBoxOnlyNames.Top, Text=ClassicTextTools.L("Только выбранные реплики", "Selected subtitles only"), Enabled=_selectedIndices!=null && _selectedIndices.Count>0 }; Controls.Add(_onlySelected); _onlySelected.CheckedChanged+=(s,e)=>GeneratePreview(); }
+            var selectBar = new FlowLayoutPanel { Left = 6, Top = 18, Width = groupBoxLinesFound.ClientSize.Width - 12, Height = 30, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, WrapContents = false, AutoScroll = true };
+            var all = new Button { Name = "classicActorSelectAll", AutoSize = true, Text = ClassicTextTools.L("Все", "All") }; all.Click += (sender, e) => SetActorSelection(item => true);
+            var none = new Button { Name = "classicActorSelectNone", AutoSize = true, Text = ClassicTextTools.L("Ничего", "None") }; none.Click += (sender, e) => SetActorSelection(item => false);
+            var invert = new Button { Name = "classicActorSelectInvert", AutoSize = true, Text = ClassicTextTools.L("Инвертировать", "Invert") }; invert.Click += (sender, e) => SetActorSelection(item => !item.Checked);
+            _actorSelection = new ComboBox { Name = "classicActorSelection", DropDownStyle = ComboBoxStyle.DropDownList, Width = 175 };
+            var byActor = new Button { Name = "classicActorSelectName", AutoSize = true, Text = ClassicTextTools.L("Выбрать актёра", "Select actor") }; byActor.Click += (sender, e) => { if (_actorSelection.SelectedItem != null) SetActorSelection(item => _actorNamesByLine[int.Parse(item.SubItems[1].Text) - 1].Contains(_actorSelection.SelectedItem.ToString())); };
+            selectBar.Controls.AddRange(new Control[] { all, none, invert, _actorSelection, byActor }); groupBoxLinesFound.Controls.Add(selectBar);
+            listViewFixes.Top += 32; listViewFixes.Height -= 32;
 
+
+        }
+
+        private void SetActorSelection(Func<ListViewItem, bool> select)
+        {
+            foreach (ListViewItem item in listViewFixes.Items) item.Checked = select(item);
         }
 
         private ListViewItem MakeListViewItem(Paragraph p, bool selected, int lineNumber, string newText, string oldText, bool isNext)
@@ -148,18 +164,30 @@ namespace Nikse.SubtitleEdit.Forms
             listViewFixes.ItemChecked -= listViewFixes_ItemChecked;
             try
             {
-                listViewFixes.Items.Clear(); _fixItems.Clear(); var options=ReadOptions();
+                listViewFixes.Items.Clear(); _fixItems.Clear(); _actorNamesByLine.Clear(); var options=ReadOptions();
                 var converter=ClassicTextTools.ActorConverter(subtitle,_subtitleFormat,options);
+                var actorOptions = new ClassicActorOptions { From = options.From, To = 3 };
+                var actorConverter = ClassicTextTools.ActorConverter(subtitle, _subtitleFormat, actorOptions);
                 for(int i=0;i<subtitle.Paragraphs.Count;i++)
                 {
                     if (_onlySelected!=null && _onlySelected.Checked && !_selectedIndices.Contains(i)) continue;
                     var old=subtitle.Paragraphs[i]; var fix=ClassicTextTools.ConvertActor(converter,old,options);
                     if (fix==null || fix.Skip || (fix.Paragraph.Text==old.Text && fix.Paragraph.Actor==old.Actor && fix.NextParagraph==null)) continue;
+                    var actorFix = options.From == 3 ? null : ClassicTextTools.ConvertActor(actorConverter, old, actorOptions);
+                    var names = options.From == 3 ? new[] { old.Actor } : new[] { actorFix?.Paragraph.Actor, actorFix?.NextParagraph?.Actor };
+                    _actorNamesByLine[i] = names.Where(name => !string.IsNullOrWhiteSpace(name)).Distinct().ToArray();
                     var selected=!options.OnlyNames || fix.Selected;
                     _fixItems.Add(new FixListItem { Paragraph=fix.Paragraph, NextParagraph=fix.NextParagraph, Checked=selected });
                     // A split is one atomic conversion: either keep both speakers or keep the source cue.
                     var after=ActorPreview(fix.Paragraph)+(fix.NextParagraph==null?"":" | "+ActorPreview(fix.NextParagraph));
                     var item=new ListViewItem("") { Checked=selected }; item.SubItems.Add((i+1).ToString()); item.SubItems.Add(UiUtil.GetListViewTextFromString(ActorPreview(old))); item.SubItems.Add(UiUtil.GetListViewTextFromString(after)); listViewFixes.Items.Add(item);
+                }
+                if (_actorSelection != null)
+                {
+                    var selectedActor = _actorSelection.SelectedItem as string;
+                    _actorSelection.Items.Clear(); _actorSelection.Items.AddRange(_actorNamesByLine.Values.SelectMany(names => names).Distinct().OrderBy(name => name).Cast<object>().ToArray());
+                    if (selectedActor != null && _actorSelection.Items.Contains(selectedActor)) _actorSelection.SelectedItem = selectedActor;
+                    else if (_actorSelection.Items.Count > 0) _actorSelection.SelectedIndex = 0;
                 }
                 numberOfConversions=_fixItems.Count(p=>p.Checked); return ClassicTextTools.ConvertActors(subtitle,_subtitleFormat,options,new HashSet<int>(_fixItems.Where(f=>f.Checked).Select(f=>subtitle.Paragraphs.FindIndex(p=>p.Id==f.Paragraph.Id))));
             }

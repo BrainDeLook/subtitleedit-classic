@@ -5,13 +5,15 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Windows.Forms;
+using MessageBox = Nikse.SubtitleEdit.Forms.SeMsgBox.MessageBox;
 
 namespace Nikse.SubtitleEdit.Forms
 {
-    public sealed partial class BookmarksGoTo : Form
+    public sealed partial class BookmarksGoTo : PositionAndSizeForm
     {
         private readonly Subtitle _subtitle;
         private readonly Action _beforeChange;
+        private TextBox _filter;
 
         public BookmarksGoTo(Subtitle subtitle, Action beforeChange = null)
         {
@@ -36,18 +38,31 @@ namespace Nikse.SubtitleEdit.Forms
             import.Click += (sender, args) => ImportBookmarks(); Controls.Add(import);
             var importMenu = new ToolStripMenuItem(import.Text); importMenu.Click += (sender, args) => ImportBookmarks(); contextMenuStripBookmarks.Items.Add(importMenu);
 
-            foreach (var p in subtitle.Paragraphs)
-            {
-                if (p.Bookmark != null)
-                {
-                    ListViewItem item = new ListViewItem("#" + p.Number) { Tag = p };
-                    item.SubItems.Add(p.StartTime.ToShortDisplayString());
-                    item.SubItems.Add(p.Bookmark.Replace(Environment.NewLine, "  "));
-                    listViewBookmarks.Items.Add(item);
-                }
-            }
+            _filter = new TextBox { AccessibleName = ClassicEditor55Settings.L("Фильтр по заметке и тексту", "Filter note and cue text") };
+            var filterRow = ClassicFilterBox55.Wrap(_filter);
+            filterRow.Dock = DockStyle.None; filterRow.Left = listViewBookmarks.Left; filterRow.Top = listViewBookmarks.Top; filterRow.Width = listViewBookmarks.Width; filterRow.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
+            Controls.Add(filterRow); listViewBookmarks.Top += filterRow.Height + 6; listViewBookmarks.Height -= filterRow.Height + 6;
+            listViewBookmarks.Columns.Add(LanguageSettings.Current.General.Text, 220);
+            listViewBookmarks.ShowItemToolTips = true;
+            _filter.TextChanged += (sender, args) => RefreshBookmarks();
+            RefreshBookmarks();
 
             UpdateCount();
+        }
+
+        private void RefreshBookmarks()
+        {
+            var selected = listViewBookmarks.SelectedItems.Count == 0 ? null : listViewBookmarks.SelectedItems[0].Tag;
+            var query = _filter.Text.Trim();
+            var colors = ClassicEditor55Settings.Load().BookmarkColors;
+            listViewBookmarks.BeginUpdate(); listViewBookmarks.Items.Clear();
+            foreach (var p in _subtitle.Paragraphs.Where(p => p.Bookmark != null && (query.Length == 0 || p.Bookmark.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0 || (p.Text ?? "").IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0)))
+            {
+                var item = new ListViewItem("#" + p.Number) { Tag = p, ToolTipText = p.Bookmark + Environment.NewLine + p.Text, BackColor = System.Drawing.Color.FromArgb(colors[p.BookmarkColor]), ForeColor = System.Drawing.Color.Black };
+                item.SubItems.Add(p.StartTime.ToShortDisplayString()); item.SubItems.Add(p.Bookmark.Replace(Environment.NewLine, "  ")); item.SubItems.Add(UiUtil.GetListViewTextFromString(p.Text)); listViewBookmarks.Items.Add(item);
+                if (ReferenceEquals(selected, p)) item.Selected = true;
+            }
+            listViewBookmarks.EndUpdate(); UpdateCount();
         }
 
         private void UpdateCount()
@@ -57,8 +72,9 @@ namespace Nikse.SubtitleEdit.Forms
 
         public int BookmarkIndex { get; private set; }
 
-        private void listViewBookmarks_DoubleClick(object sender, EventArgs e)
+        private void listViewBookmarks_DoubleClick(object sender, System.Windows.Forms.MouseEventArgs e)
         {
+            if (e.Button != MouseButtons.Left || listViewBookmarks.GetItemAt(e.X, e.Y) == null) return;
             if (listViewBookmarks.SelectedItems.Count > 0)
             {
                 var p = (Paragraph)listViewBookmarks.SelectedItems[0].Tag;
@@ -131,12 +147,8 @@ namespace Nikse.SubtitleEdit.Forms
                     var staged = new Subtitle(_subtitle); var count = ClassicBookmarksFile.Apply(File.ReadAllText(open.FileName), staged.Paragraphs);
                     if (count == 0) { MessageBox.Show(this, Nikse.SubtitleEdit.Logic.AssistedEditing.ClassicAssistedText.L("Подходящие закладки не найдены.", "No matching bookmarks found."), Text); return; }
                     _beforeChange?.Invoke();
-                    for (int i = 0; i < staged.Paragraphs.Count; i++) _subtitle.Paragraphs[i].Bookmark = staged.Paragraphs[i].Bookmark;
-                    listViewBookmarks.Items.Clear();
-                    foreach (var p in _subtitle.Paragraphs.Where(p => p.Bookmark != null))
-                    {
-                        var item = new ListViewItem("#" + p.Number) { Tag = p }; item.SubItems.Add(p.StartTime.ToShortDisplayString()); item.SubItems.Add(p.Bookmark.Replace(Environment.NewLine, "  ")); listViewBookmarks.Items.Add(item);
-                    }
+                    for (int i = 0; i < staged.Paragraphs.Count; i++) { _subtitle.Paragraphs[i].Bookmark = staged.Paragraphs[i].Bookmark; _subtitle.Paragraphs[i].BookmarkColor = staged.Paragraphs[i].BookmarkColor; }
+                    RefreshBookmarks();
                     UpdateCount();
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { MessageBox.Show(this, ex.Message, Text); }
@@ -214,8 +226,8 @@ namespace Nikse.SubtitleEdit.Forms
                 {
                     if (form.ShowDialog() == DialogResult.OK)
                     {
-                        _beforeChange?.Invoke(); p.Bookmark = form.Comment;
-                        listViewBookmarks.SelectedItems[0].SubItems[2].Text = p.Bookmark.Replace(Environment.NewLine, "  ");
+                        _beforeChange?.Invoke(); p.Bookmark = form.Comment; p.BookmarkColor = form.BookmarkColor;
+                        RefreshBookmarks();
                     }
                 }
             }
@@ -227,6 +239,11 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 return;
             }
+
+            if (Configuration.Settings.General.PromptDeleteLines && MessageBox.Show(this,
+                    ClassicEditor55Settings.L("Удалить выбранную закладку?", "Delete the selected bookmark?"),
+                    ClassicEditor55Settings.L("Удалить", "Delete"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
 
             var idx = listViewBookmarks.SelectedItems[0].Index;
             if (listViewBookmarks.Items[idx].Tag is Paragraph p)
@@ -251,6 +268,12 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void deleteAllToolStripMenuItem_Click(object sender, EventArgs e)
         {
+            if (!_subtitle.Paragraphs.Any(p => p.Bookmark != null)) return;
+            if (MessageBox.Show(this,
+                    ClassicEditor55Settings.L("Удалить все закладки, включая скрытые фильтром?", "Clear all bookmarks, including those hidden by the filter?"),
+                    ClassicEditor55Settings.L("Очистить", "Clear"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+
             _beforeChange?.Invoke();
             foreach (var p in _subtitle.Paragraphs.Where(p => p.Bookmark != null))
             {

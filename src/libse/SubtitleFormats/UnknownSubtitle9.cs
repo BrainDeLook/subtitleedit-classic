@@ -23,7 +23,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             sb.AppendLine("    <div id=\"transcriptPanel\">");
             foreach (Paragraph p in subtitle.Paragraphs)
             {
-                sb.AppendLine($"      <a class=\"caption\" starttime=\"{((long)(Math.Round(p.StartTime.TotalMilliseconds))).ToString(CultureInfo.InvariantCulture)}\" duration=\"{((long)(Math.Round(p.DurationTotalMilliseconds))).ToString(CultureInfo.InvariantCulture)}\">{p.Text.Replace(Environment.NewLine, "<br />")}</a>");
+                sb.AppendLine($"      <a class=\"caption\" starttime=\"{((long)(Math.Round(p.StartTime.TotalMilliseconds))).ToString(CultureInfo.InvariantCulture)}\" duration=\"{((long)(Math.Round(p.DurationTotalMilliseconds))).ToString(CultureInfo.InvariantCulture)}\">{HtmlUtil.RemoveHtmlTags(p.Text, true).Replace(Environment.NewLine, "<br />")}</a>");
             }
             sb.AppendLine("    </div>");
             sb.AppendLine("  </div>");
@@ -35,13 +35,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         {
             //<a class="caption" starttime="0" duration="16000">[♪techno music♪]</a>
 
-            var temp = new StringBuilder();
-            foreach (string l in lines)
-            {
-                temp.Append(l);
-            }
-
-            string all = temp.ToString();
+            string all = ConcatLines(lines);
             if (!all.Contains("class=\"caption\""))
             {
                 return;

@@ -4,6 +4,7 @@ using Nikse.SubtitleEdit.Logic;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace Nikse.SubtitleEdit.Forms
@@ -11,9 +12,14 @@ namespace Nikse.SubtitleEdit.Forms
     public sealed partial class ChangeCasingNames : Form
     {
         private readonly HashSet<string> _usedNames = new HashSet<string>();
+        private readonly HashSet<Paragraph> _uncheckedFixes = new HashSet<Paragraph>();
+        private bool _refreshingPreview;
         private Subtitle _subtitle;
+        private const string ExpectedStartChars = "([ --'>\r\n¿¡\"”“„";
         private const string ExpectedEndChars = " ,.!?:;')]<-\"\r\n";
         private NameList _nameList;
+        private FixNamesLogic _matcher;
+        private string _previewExtraNames;
         private List<string> _nameListInclMulti;
         private string _language;
 
@@ -37,7 +43,9 @@ namespace Nikse.SubtitleEdit.Forms
             buttonInverseSelection.Text = LanguageSettings.Current.FixCommonErrors.InverseSelection;
             toolStripMenuItem1SelectAll.Text = LanguageSettings.Current.FixCommonErrors.SelectAll;
             toolStripMenuItem2InverseSelection.Text = LanguageSettings.Current.FixCommonErrors.InverseSelection;
-            labelExtraNames.Text = LanguageSettings.Current.ChangeCasingNames.ExtraNames;
+            labelExtraNames.Text = Configuration.Settings.General.Language?.StartsWith("ru", StringComparison.OrdinalIgnoreCase) == true
+                ? "Дополнительные имена через запятую (сохраняются по ОК)"
+                : LanguageSettings.Current.ChangeCasingNames.ExtraNames;
             buttonAddCustomNames.Text = LanguageSettings.Current.DvdSubRip.Add.TrimEnd('.');
             toolStripMenuItemInverseSelection.Text = LanguageSettings.Current.Main.Menu.Edit.InverseSelection;
             toolStripMenuItemSelectAll.Text = LanguageSettings.Current.Main.Menu.ContextMenu.SelectAll;
@@ -48,6 +56,12 @@ namespace Nikse.SubtitleEdit.Forms
                 var width = (listViewFixes.Width - (listViewFixes.Columns[0].Width + listViewFixes.Columns[1].Width)) / 2;
                 listViewFixes.Columns[2].Width = width;
                 listViewFixes.Columns[3].Width = width;
+            };
+            listViewFixes.ItemChecked += (_, e) =>
+            {
+                if (_refreshingPreview || !(e.Item.Tag is Paragraph cue)) return;
+                if (e.Item.Checked) _uncheckedFixes.Remove(cue);
+                else _uncheckedFixes.Add(cue);
             };
             UiUtil.FixLargeFonts(this, buttonOK);
         }
@@ -72,6 +86,7 @@ namespace Nikse.SubtitleEdit.Forms
         public void Initialize(Subtitle subtitle)
         {
             _subtitle = subtitle;
+            textBoxExtraNames.Text = Configuration.Settings.General.ExtraCasingNames;
 
             _language = LanguageAutoDetect.AutoDetectGoogleLanguage(_subtitle);
             if (string.IsNullOrEmpty(_language))
@@ -95,6 +110,11 @@ namespace Nikse.SubtitleEdit.Forms
                 }
             }
 
+            if (listViewNames.Items.Count > 0)
+            {
+                listViewNames.Items[0].Selected = true;
+                listViewNames.Items[0].Focused = true;
+            }
             GeneratePreview();
         }
 
@@ -102,100 +122,65 @@ namespace Nikse.SubtitleEdit.Forms
         {
             Cursor = Cursors.WaitCursor;
             listViewFixes.BeginUpdate();
+            _refreshingPreview = true;
             listViewFixes.Items.Clear();
+            var activeNames = new HashSet<string>(listViewNames.Items.Cast<ListViewItem>()
+                .Where(item => item.Checked)
+                .Select(item => item.SubItems[1].Text));
             foreach (var p in _subtitle.Paragraphs)
             {
-                string text = p.Text;
-                foreach (ListViewItem item in listViewNames.Items)
+                var textNoTags = HtmlUtil.RemoveHtmlTags(p.Text, true);
+                if (textNoTags == textNoTags.ToUpperInvariant())
                 {
-                    string name = item.SubItems[1].Text;
-
-                    string textNoTags = HtmlUtil.RemoveHtmlTags(text, true);
-                    if (textNoTags != textNoTags.ToUpperInvariant())
-                    {
-                        if (item.Checked && text != null && text.Contains(name, StringComparison.OrdinalIgnoreCase) && name.Length > 1 && name != name.ToLowerInvariant())
-                        {
-                            var st = new StrippableText(text);
-                            st.FixCasing(new List<string> { name }, true, false, false, string.Empty);
-                            text = st.MergedString;
-                        }
-                    }
+                    continue;
                 }
+
+                var text = _matcher.Apply(p.Text, activeNames);
                 if (text != p.Text)
                 {
                     AddToPreviewListView(p, text);
                 }
             }
+            _refreshingPreview = false;
             listViewFixes.EndUpdate();
+            ListViewNamesSelectedIndexChanged(null, EventArgs.Empty);
             groupBoxLinesFound.Text = string.Format(LanguageSettings.Current.ChangeCasingNames.LinesFoundX, listViewFixes.Items.Count);
             Cursor = Cursors.Default;
         }
 
         private void AddToPreviewListView(Paragraph p, string newText)
         {
-            var item = new ListViewItem(string.Empty) { Tag = p, Checked = true };
+            var item = new ListViewItem(string.Empty) { Tag = p, Checked = !_uncheckedFixes.Contains(p) };
             item.SubItems.Add(p.Number.ToString(CultureInfo.InvariantCulture));
             item.SubItems.Add(UiUtil.GetListViewTextFromString(p.Text));
             item.SubItems.Add(UiUtil.GetListViewTextFromString(newText));
             listViewFixes.Items.Add(item);
         }
 
-        private void AddCustomNames()
-        {
-            foreach (var s in textBoxExtraNames.Text.Split(','))
-            {
-                var name = s.Trim();
-                if (name.Length > 1 && !_nameListInclMulti.Contains(name))
-                {
-                    _nameListInclMulti.Add(name);
-                }
-            }
-        }
-
         private void FindAllNames()
         {
-            string text = HtmlUtil.RemoveHtmlTags(_subtitle.GetAllTexts());
-            string textToLower = text.ToLowerInvariant();
+            _previewExtraNames = textBoxExtraNames.Text.Trim();
+            _matcher = new FixNamesLogic(_nameListInclMulti, _previewExtraNames);
+            var disabled = listViewNames.Items.Cast<ListViewItem>().Where(item => !item.Checked)
+                .Select(item => item.SubItems[1].Text).ToHashSet();
+            _usedNames.Clear();
+            listViewNames.Items.Clear();
             listViewNames.BeginUpdate();
-            foreach (var name in _nameListInclMulti)
+            foreach (var hit in _matcher.FindNames(_subtitle, _language))
             {
-                int startIndex = textToLower.IndexOf(name.ToLowerInvariant(), StringComparison.Ordinal);
-                if (startIndex >= 0)
-                {
-                    while (startIndex >= 0 && startIndex < text.Length &&
-                           textToLower.Substring(startIndex).Contains(name.ToLowerInvariant()) && name.Length > 1 && name != name.ToLowerInvariant())
-                    {
-                        bool startOk = startIndex == 0 || "([ --'>\r\n¿¡\"”“„".Contains(text[startIndex - 1]);
-                        if (startOk)
-                        {
-                            int end = startIndex + name.Length;
-                            bool endOk = end <= text.Length;
-                            if (endOk)
-                            {
-                                endOk = end == text.Length || ExpectedEndChars.Contains(text[end]);
-                            }
-
-                            if (endOk && text.Substring(startIndex, name.Length) != name) // do not add names where casing already is correct
-                            {
-                                if (!_usedNames.Contains(name))
-                                {
-                                    var isDont = _language.StartsWith("en", StringComparison.OrdinalIgnoreCase) && text.Substring(startIndex).StartsWith("don't", StringComparison.InvariantCultureIgnoreCase);
-                                    if (!isDont)
-                                    {
-                                        _usedNames.Add(name);
-                                        AddToListViewNames(name);
-                                        break; // break while
-                                    }
-                                }
-                            }
-                        }
-
-                        startIndex = textToLower.IndexOf(name.ToLowerInvariant(), startIndex + 2, StringComparison.Ordinal);
-                    }
-                }
+                if (!_usedNames.Add(hit.Name)) continue;
+                AddToListViewNames(hit.Name);
+                listViewNames.Items[listViewNames.Items.Count - 1].Checked = hit.IsChecked && !disabled.Contains(hit.Name);
             }
             listViewNames.EndUpdate();
             groupBoxNames.Text = string.Format(LanguageSettings.Current.ChangeCasingNames.NamesFoundInSubtitleX, listViewNames.Items.Count);
+        }
+
+        private static bool HasNameBoundaries(string text, int start, int length)
+        {
+            var end = start + length;
+            return (start == 0 || ExpectedStartChars.IndexOf(text[start - 1]) >= 0) &&
+                (end == text.Length || ExpectedEndChars.IndexOf(text[end]) >= 0);
         }
 
         private void ListViewNamesSelectedIndexChanged(object sender, EventArgs e)
@@ -215,26 +200,14 @@ namespace Nikse.SubtitleEdit.Forms
 
                 string text = UiUtil.GetStringFromListViewText(item.SubItems[2].Text);
 
-                string lower = text.ToLowerInvariant();
-                if (lower.Contains(name.ToLowerInvariant()) && name.Length > 1 && name != name.ToLowerInvariant())
+                if (name.Length <= 1 || name == name.ToLowerInvariant()) continue;
+                for (var start = text.IndexOf(name, StringComparison.OrdinalIgnoreCase); start >= 0;
+                     start = text.IndexOf(name, start + 1, StringComparison.OrdinalIgnoreCase))
                 {
-                    int start = lower.IndexOf(name.ToLowerInvariant(), StringComparison.Ordinal);
-                    if (start >= 0)
+                    if (HasNameBoundaries(text, start, name.Length))
                     {
-                        bool startOk = start == 0 || lower[start - 1] == ' ' || lower[start - 1] == '-' || lower[start - 1] == '"' ||
-                                       lower[start - 1] == '\'' || lower[start - 1] == '>' || Environment.NewLine.EndsWith(lower[start - 1]);
-
-                        if (startOk)
-                        {
-                            int end = start + name.Length;
-                            bool endOk = end <= lower.Length;
-                            if (endOk)
-                            {
-                                endOk = end == lower.Length || ExpectedEndChars.Contains(lower[end]);
-                            }
-
-                            item.Selected = endOk;
-                        }
+                        item.Selected = true;
+                        break;
                     }
                 }
             }
@@ -243,7 +216,9 @@ namespace Nikse.SubtitleEdit.Forms
 
             if (listViewFixes.SelectedItems.Count > 0)
             {
-                listViewFixes.EnsureVisible(listViewFixes.SelectedItems[0].Index);
+                var first = listViewFixes.SelectedItems[0];
+                first.Focused = true;
+                listViewFixes.EnsureVisible(first.Index);
             }
         }
 
@@ -281,6 +256,13 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ButtonOkClick(object sender, EventArgs e)
         {
+            if (_previewExtraNames != textBoxExtraNames.Text.Trim())
+            {
+                FindAllNames();
+                GeneratePreview();
+            }
+
+            Configuration.Settings.General.ExtraCasingNames = _previewExtraNames;
             DialogResult = DialogResult.OK;
         }
 
@@ -328,9 +310,8 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void buttonAddCustomNames_Click(object sender, EventArgs e)
         {
-            AddCustomNames();
-            textBoxExtraNames.Text = string.Empty;
             FindAllNames();
+            GeneratePreview();
         }
 
         private void toolStripMenuItemSelectAll_Click(object sender, EventArgs e)

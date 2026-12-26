@@ -1,4 +1,5 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Http;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Translate;
 using System;
 using System.Collections.Generic;
@@ -54,7 +55,7 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
                 var text = input.Replace("\r'",string.Empty).Trim();
                 var url = $"translate_a/single?client=gtx&sl={sourceLanguageCode}&tl={targetLanguageCode}&dt=t&q={Utilities.UrlEncode(text)}";
 
-                var result = _httpClient.GetAsync(url).Result;
+                var result = ClassicHttpRetry.SendAsync(token => _httpClient.GetAsync(url, token), System.Threading.CancellationToken.None).GetAwaiter().GetResult();
                 var bytes = result.Content.ReadAsByteArrayAsync().Result;
                 jsonResultString = Encoding.UTF8.GetString(bytes).Trim();
 

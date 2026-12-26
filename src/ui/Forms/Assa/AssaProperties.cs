@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Logic;
 using System;
@@ -11,6 +11,9 @@ namespace Nikse.SubtitleEdit.Forms.Assa
 {
     public sealed partial class AssaProperties : PositionAndSizeForm
     {
+        private readonly NumericUpDown _layoutWidth = new NumericUpDown { Name = "LayoutResX", Minimum = 0, Maximum = int.MaxValue, Width = 80 };
+        private readonly NumericUpDown _layoutHeight = new NumericUpDown { Name = "LayoutResY", Minimum = 0, Maximum = int.MaxValue, Width = 80 };
+        private readonly ComboBox _matrix = new ComboBox { Name = "YCbCrMatrix", DropDownStyle = ComboBoxStyle.DropDown, Width = 220 };
         private readonly Subtitle _subtitle;
         private readonly string _videoFileName;
         private readonly VideoInfo _currentVideoInfo;
@@ -19,6 +22,20 @@ namespace Nikse.SubtitleEdit.Forms.Assa
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            groupBoxOptions.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            var layout = new FlowLayoutPanel { Left = 6, Top = groupBoxResolution.Height - 2, Width = groupBoxResolution.ClientSize.Width - 12, Height = 32, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top };
+            var clear = new Button { Text = ClassicLocalization.Text("Очистить", "Clear"), AutoSize = true };
+            clear.Click += (sender, args) => { _layoutWidth.Value = 0; _layoutHeight.Value = 0; };
+            layout.Controls.AddRange(new Control[] { new Label { Text = "LayoutResX / Y", AutoSize = true, Margin = new Padding(3, 6, 3, 0) }, _layoutWidth, new Label { Text = "×", AutoSize = true, Margin = new Padding(3, 6, 3, 0) }, _layoutHeight, clear });
+            groupBoxResolution.Height += 34;
+            groupBoxResolution.Controls.Add(layout);
+            groupBoxOptions.Top += 34;
+            var matrixLabel = new Label { Text = "YCbCr Matrix", AutoSize = true, Left = 7, Top = groupBoxOptions.Height + 3 };
+            _matrix.Left = 150; _matrix.Top = groupBoxOptions.Height;
+            _matrix.Items.AddRange(new object[] { "", "None", "TV.601", "PC.601", "TV.709", "PC.709", "TV.FCC", "PC.FCC", "TV.240M", "PC.240M" });
+            groupBoxOptions.Height += 34;
+            groupBoxOptions.Controls.AddRange(new Control[] { matrixLabel, _matrix });
+            ClientSize = new System.Drawing.Size(ClientSize.Width, ClientSize.Height + 68);
             UiUtil.FixFonts(this);
             _subtitle = subtitle;
             _videoFileName = videoFileName;
@@ -34,10 +51,6 @@ namespace Nikse.SubtitleEdit.Forms.Assa
             Text = l.Title;
             comboBoxWrapStyle.SelectedIndex = 2;
 
-            if (string.IsNullOrWhiteSpace(subtitle.Header))
-            {
-                subtitle.Header = AdvancedSubStationAlpha.DefaultHeader;
-            }
 
             comboBoxScaleBorderAndShadow.Items.Clear();
             comboBoxScaleBorderAndShadow.Items.Add(LanguageSettings.Current.General.Yes);
@@ -45,7 +58,13 @@ namespace Nikse.SubtitleEdit.Forms.Assa
             comboBoxScaleBorderAndShadow.Items.Add("[" + LanguageSettings.Current.General.NotAvailable + "]");
             comboBoxScaleBorderAndShadow.SelectedIndex = 2;
 
-            var header = subtitle.Header;
+            var header = string.IsNullOrWhiteSpace(subtitle.Header) ? AdvancedSubStationAlpha.DefaultHeader : subtitle.Header;
+            if (AdvancedSubStationAlpha.TryGetLayoutResolution(header, out var layoutWidth, out var layoutHeight))
+            {
+                _layoutWidth.Value = layoutWidth;
+                _layoutHeight.Value = layoutHeight;
+            }
+            _matrix.Text = AdvancedSubStationAlpha.GetTagValueFromHeader("YCbCr Matrix", "[Script Info]", header);
             foreach (var line in header.SplitToLines())
             {
                 var s = line.ToLowerInvariant().Trim();
@@ -177,6 +196,14 @@ namespace Nikse.SubtitleEdit.Forms.Assa
 
         private void buttonOK_Click(object sender, EventArgs e)
         {
+            if ((_layoutWidth.Value == 0) != (_layoutHeight.Value == 0))
+            {
+                MessageBox.Show(this, ClassicLocalization.Text("Укажите оба значения LayoutRes или очистите оба поля.", "Set both LayoutRes values, or clear both fields."), Text);
+                (_layoutWidth.Value == 0 ? _layoutWidth : _layoutHeight).Focus();
+                return;
+            }
+            _subtitle.Header = AdvancedSubStationAlpha.SetLayoutResolution(_subtitle.Header, (int)_layoutWidth.Value, (int)_layoutHeight.Value);
+            UpdateTag("YCbCr Matrix", _matrix.Text.Trim(), string.IsNullOrWhiteSpace(_matrix.Text));
             if (_subtitle.Header == null || !_subtitle.Header.Contains("[script info]", StringComparison.OrdinalIgnoreCase))
             {
                 _subtitle.Header = GetDefaultHeader();

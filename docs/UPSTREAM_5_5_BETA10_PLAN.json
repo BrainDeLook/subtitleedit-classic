@@ -1,0 +1,1303 @@
+{
+  "baseline": "295bbace0db39af5b2b8ac51541e74422e5a4284",
+  "target": "842f40b999bf359ad6816a12f9a426f0b661eadb",
+  "tag": "v5.5.0-beta10",
+  "localVersion": "4.0.29.8",
+  "date": "2026-11-19",
+  "commits": 39,
+  "releaseEntries": [
+    "Video player: optional \"Cycle video flip\" button + shortcut (mpv) - thx Cotae88",
+    "Set video offset: \"From video\" reads the start time code stored in the video - thx accessallareas",
+    "Open video from URL: show \"Loading online video...\" until the stream is playable - thx GitGianluc",
+    "YouTube Timed Text (YTT): name pens - thx VisibleReality/muaz978",
+    "Image based edit, Move captions: \"Align by\" option, text baseline by default - thx Lukewarm1141/caioocesar",
+    "nOCR: learn 24 hand-labeled glyphs, heavy/thin ł, detached ogonek",
+    "Auto-translate: llama.cpp PLaMo 3 Translate 8B and 2B models",
+    "Auto-translate: a local llama.cpp model's prompt/sampling no longer leaks into other engines - thx Makar8000",
+    "Advanced translate: a temperature in the extra request JSON runs warmer on a retry",
+    "Advanced translate: a repeated line fills one history pair",
+    "Generate with AI: use llama.cpp's external server when set, use the Extra request JSON - thx Makar8000",
+    "Update Italian translation - thx bovirus",
+    "Update Japanese translation - thx hisui3393",
+    "Update Korean translation - thx 12si27"
+  ],
+  "changedPaths": [
+    {
+      "path": "Ocr/Latin.nocr",
+      "status": "modified",
+      "block": "B10-04",
+      "note": "Exact pinned factory database; 24 glyphs added, no old records removed or modified.",
+      "resolvedBlocks": [
+        "B10-04"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/Ocr/NOcrDb.cs",
+        "Ocr/Latin.nocr"
+      ],
+      "evidence": "Classic55Beta10OcrTests: 24 cases; retained OCR tests; 2371 factory records, personal training retained."
+    },
+    {
+      "path": "change-log.txt",
+      "status": "modified",
+      "block": "B10-00",
+      "resolvedBlocks": [
+        "B10-00"
+      ],
+      "resolution": "documented-classic-equivalent",
+      "classicOwners": [
+        "CLASSIC_CHANGELOG.md",
+        "installer/Build-Classic54.ps1",
+        "docs/CLASSIC_55_BETA10_COMPLETION.md"
+      ],
+      "evidence": "Classic keeps its own 4.0.29.8 version and beta publication hold."
+    },
+    {
+      "path": "docs/features/auto-translate-advanced.md",
+      "status": "modified",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "documented-classic-equivalent",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "docs/features/binary-edit.md",
+      "status": "modified",
+      "block": "B10-03",
+      "resolvedBlocks": [
+        "B10-03"
+      ],
+      "resolution": "documented-classic-equivalent",
+      "classicOwners": [
+        "src/ui/Logic/ClassicFormats/Ytt/YttHead.cs",
+        "src/ui/Logic/ClassicFormats/Ytt/YttText.cs",
+        "src/ui/Logic/ClassicYttPenDisplay.cs",
+        "src/ui/Forms/ClassicYttStyles.cs",
+        "src/ui/Forms/Main.ClassicYtt.cs",
+        "src/ui/Logic/BinaryCaptionMover.cs",
+        "src/ui/Forms/BinaryEdit/ClassicBinaryMoveCaptions.cs",
+        "src/ui/Forms/BinaryEdit/BinEdit.cs",
+        "src/libse/Settings/ToolsSettings.cs"
+      ],
+      "evidence": "Classic55Beta10YttBinaryTests; YTT round trips, native duplicate, BDN selected action/Undo, lazy descents, native compact layouts."
+    },
+    {
+      "path": "docs/features/ytt-styles.md",
+      "status": "modified",
+      "block": "B10-03",
+      "resolvedBlocks": [
+        "B10-03"
+      ],
+      "resolution": "documented-classic-equivalent",
+      "classicOwners": [
+        "src/ui/Logic/ClassicFormats/Ytt/YttHead.cs",
+        "src/ui/Logic/ClassicFormats/Ytt/YttText.cs",
+        "src/ui/Logic/ClassicYttPenDisplay.cs",
+        "src/ui/Forms/ClassicYttStyles.cs",
+        "src/ui/Forms/Main.ClassicYtt.cs",
+        "src/ui/Logic/BinaryCaptionMover.cs",
+        "src/ui/Forms/BinaryEdit/ClassicBinaryMoveCaptions.cs",
+        "src/ui/Forms/BinaryEdit/BinEdit.cs",
+        "src/libse/Settings/ToolsSettings.cs"
+      ],
+      "evidence": "Classic55Beta10YttBinaryTests; YTT round trips, native duplicate, BDN selected action/Undo, lazy descents, native compact layouts."
+    },
+    {
+      "path": "src/libse/Common/YttHead.cs",
+      "status": "modified",
+      "block": "B10-03",
+      "resolvedBlocks": [
+        "B10-03"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicFormats/Ytt/YttHead.cs",
+        "src/ui/Logic/ClassicFormats/Ytt/YttText.cs",
+        "src/ui/Logic/ClassicYttPenDisplay.cs",
+        "src/ui/Forms/ClassicYttStyles.cs",
+        "src/ui/Forms/Main.ClassicYtt.cs",
+        "src/ui/Logic/BinaryCaptionMover.cs",
+        "src/ui/Forms/BinaryEdit/ClassicBinaryMoveCaptions.cs",
+        "src/ui/Forms/BinaryEdit/BinEdit.cs",
+        "src/libse/Settings/ToolsSettings.cs"
+      ],
+      "evidence": "Classic55Beta10YttBinaryTests; YTT round trips, native duplicate, BDN selected action/Undo, lazy descents, native compact layouts."
+    },
+    {
+      "path": "src/libse/Common/YttText.cs",
+      "status": "modified",
+      "block": "B10-03",
+      "resolvedBlocks": [
+        "B10-03"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicFormats/Ytt/YttHead.cs",
+        "src/ui/Logic/ClassicFormats/Ytt/YttText.cs",
+        "src/ui/Logic/ClassicYttPenDisplay.cs",
+        "src/ui/Forms/ClassicYttStyles.cs",
+        "src/ui/Forms/Main.ClassicYtt.cs",
+        "src/ui/Logic/BinaryCaptionMover.cs",
+        "src/ui/Forms/BinaryEdit/ClassicBinaryMoveCaptions.cs",
+        "src/ui/Forms/BinaryEdit/BinEdit.cs",
+        "src/libse/Settings/ToolsSettings.cs"
+      ],
+      "evidence": "Classic55Beta10YttBinaryTests; YTT round trips, native duplicate, BDN selected action/Undo, lazy descents, native compact layouts."
+    },
+    {
+      "path": "src/libuilogic/AutoTranslate/LlmTranslatePrompt.cs",
+      "status": "modified",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "src/libuilogic/LlamaCpp/LlamaCppServerManager.cs",
+      "status": "modified",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "src/libuilogic/Ocr/NOcrDb.cs",
+      "status": "modified",
+      "block": "B10-04",
+      "resolvedBlocks": [
+        "B10-04"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/Ocr/NOcrDb.cs",
+        "Ocr/Latin.nocr"
+      ],
+      "evidence": "Classic55Beta10OcrTests: 24 cases; retained OCR tests; 2371 factory records, personal training retained."
+    },
+    {
+      "path": "src/libuilogic/Translate/LlamaCppAdvanced/AdvancedTranslatorBase.cs",
+      "status": "modified",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "src/libuilogic/Translate/LlamaCppAdvanced/LlamaCppAdvancedClient.cs",
+      "status": "modified",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "src/libuilogic/Translate/LlamaCppAdvanced/LlamaCppAdvancedProtocol.cs",
+      "status": "modified",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "src/seconv/Commands/ConvertCommand.cs",
+      "status": "modified",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "src/ui/Assets/Languages/English.json",
+      "status": "modified",
+      "block": "B10-06",
+      "resolvedBlocks": [
+        "B10-06"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/Classic54Localization.zip",
+        "installer/Build-Classic54Localization.py",
+        "docs/CLASSIC_54_LOCALIZATION_COVERAGE.json"
+      ],
+      "evidence": "Pinned localization regeneration: 36 locales, 1576 call sites, 695 matched; XML/user overrides preserved."
+    },
+    {
+      "path": "src/ui/Assets/Languages/Italian.json",
+      "status": "modified",
+      "block": "B10-06",
+      "resolvedBlocks": [
+        "B10-06"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/Classic54Localization.zip",
+        "installer/Build-Classic54Localization.py",
+        "docs/CLASSIC_54_LOCALIZATION_COVERAGE.json"
+      ],
+      "evidence": "Pinned localization regeneration: 36 locales, 1576 call sites, 695 matched; XML/user overrides preserved."
+    },
+    {
+      "path": "src/ui/Assets/Languages/Japanese.json",
+      "status": "modified",
+      "block": "B10-06",
+      "resolvedBlocks": [
+        "B10-06"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/Classic54Localization.zip",
+        "installer/Build-Classic54Localization.py",
+        "docs/CLASSIC_54_LOCALIZATION_COVERAGE.json"
+      ],
+      "evidence": "Pinned localization regeneration: 36 locales, 1576 call sites, 695 matched; XML/user overrides preserved."
+    },
+    {
+      "path": "src/ui/Assets/Languages/Korean.json",
+      "status": "modified",
+      "block": "B10-06",
+      "resolvedBlocks": [
+        "B10-06"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/Classic54Localization.zip",
+        "installer/Build-Classic54Localization.py",
+        "docs/CLASSIC_54_LOCALIZATION_COVERAGE.json"
+      ],
+      "evidence": "Pinned localization regeneration: 36 locales, 1576 call sites, 695 matched; XML/user overrides preserved."
+    },
+    {
+      "path": "src/ui/Controls/VideoPlayer/VideoPlayerControl.cs",
+      "status": "modified",
+      "block": "B10-01",
+      "resolvedBlocks": [
+        "B10-01"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review."
+    },
+    {
+      "path": "src/ui/Features/Main/Layout/InitVideoPlayer.cs",
+      "status": "modified",
+      "block": "B10-01",
+      "resolvedBlocks": [
+        "B10-01"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review."
+    },
+    {
+      "path": "src/ui/Features/Main/MainViewModel.Ytt.cs",
+      "status": "modified",
+      "block": "B10-03",
+      "resolvedBlocks": [
+        "B10-03"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicFormats/Ytt/YttHead.cs",
+        "src/ui/Logic/ClassicFormats/Ytt/YttText.cs",
+        "src/ui/Logic/ClassicYttPenDisplay.cs",
+        "src/ui/Forms/ClassicYttStyles.cs",
+        "src/ui/Forms/Main.ClassicYtt.cs",
+        "src/ui/Logic/BinaryCaptionMover.cs",
+        "src/ui/Forms/BinaryEdit/ClassicBinaryMoveCaptions.cs",
+        "src/ui/Forms/BinaryEdit/BinEdit.cs",
+        "src/libse/Settings/ToolsSettings.cs"
+      ],
+      "evidence": "Classic55Beta10YttBinaryTests; YTT round trips, native duplicate, BDN selected action/Undo, lazy descents, native compact layouts."
+    },
+    {
+      "path": "src/ui/Features/Main/MainViewModel.cs",
+      "status": "modified",
+      "block": "B10-00",
+      "resolvedBlocks": [
+        "B10-01",
+        "B10-02"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs",
+        "src/ui/Forms/Main.cs",
+        "src/ui/Forms/ClassicOnlineVideoWait.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review. Classic55Beta10MediaTests; delayed readiness, cancel, replacement, timeout and native loading window."
+    },
+    {
+      "path": "src/ui/Features/Options/Settings/VideoControlsItems/VideoControlsItemDisplay.cs",
+      "status": "modified",
+      "block": "B10-01",
+      "resolvedBlocks": [
+        "B10-01"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review."
+    },
+    {
+      "path": "src/ui/Features/Shared/BinaryEdit/BinaryMoveCaptions/BinaryMoveCaptionsViewModel.cs",
+      "status": "modified",
+      "block": "B10-03",
+      "resolvedBlocks": [
+        "B10-03"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicFormats/Ytt/YttHead.cs",
+        "src/ui/Logic/ClassicFormats/Ytt/YttText.cs",
+        "src/ui/Logic/ClassicYttPenDisplay.cs",
+        "src/ui/Forms/ClassicYttStyles.cs",
+        "src/ui/Forms/Main.ClassicYtt.cs",
+        "src/ui/Logic/BinaryCaptionMover.cs",
+        "src/ui/Forms/BinaryEdit/ClassicBinaryMoveCaptions.cs",
+        "src/ui/Forms/BinaryEdit/BinEdit.cs",
+        "src/libse/Settings/ToolsSettings.cs"
+      ],
+      "evidence": "Classic55Beta10YttBinaryTests; YTT round trips, native duplicate, BDN selected action/Undo, lazy descents, native compact layouts."
+    },
+    {
+      "path": "src/ui/Features/Shared/BinaryEdit/BinaryMoveCaptions/BinaryMoveCaptionsWindow.cs",
+      "status": "modified",
+      "block": "B10-03",
+      "resolvedBlocks": [
+        "B10-03"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicFormats/Ytt/YttHead.cs",
+        "src/ui/Logic/ClassicFormats/Ytt/YttText.cs",
+        "src/ui/Logic/ClassicYttPenDisplay.cs",
+        "src/ui/Forms/ClassicYttStyles.cs",
+        "src/ui/Forms/Main.ClassicYtt.cs",
+        "src/ui/Logic/BinaryCaptionMover.cs",
+        "src/ui/Forms/BinaryEdit/ClassicBinaryMoveCaptions.cs",
+        "src/ui/Forms/BinaryEdit/BinEdit.cs",
+        "src/libse/Settings/ToolsSettings.cs"
+      ],
+      "evidence": "Classic55Beta10YttBinaryTests; YTT round trips, native duplicate, BDN selected action/Undo, lazy descents, native compact layouts."
+    },
+    {
+      "path": "src/ui/Features/Shared/PleaseWaitViewModel.cs",
+      "status": "modified",
+      "block": "B10-02",
+      "resolvedBlocks": [
+        "B10-02"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Forms/Main.cs",
+        "src/ui/Forms/ClassicOnlineVideoWait.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; delayed readiness, cancel, replacement, timeout and native loading window."
+    },
+    {
+      "path": "src/ui/Features/Shared/PleaseWaitWindow.cs",
+      "status": "modified",
+      "block": "B10-02",
+      "resolvedBlocks": [
+        "B10-02"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Forms/Main.cs",
+        "src/ui/Forms/ClassicOnlineVideoWait.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; delayed readiness, cancel, replacement, timeout and native loading window."
+    },
+    {
+      "path": "src/ui/Features/Shared/SetVideoOffset/SetVideoOffsetViewModel.cs",
+      "status": "modified",
+      "block": "B10-01",
+      "resolvedBlocks": [
+        "B10-01"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review."
+    },
+    {
+      "path": "src/ui/Features/Shared/SetVideoOffset/SetVideoOffsetWindow.cs",
+      "status": "modified",
+      "block": "B10-01",
+      "resolvedBlocks": [
+        "B10-01"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review."
+    },
+    {
+      "path": "src/ui/Features/Tools/AiReview/AiReviewClient.cs",
+      "status": "modified",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "src/ui/Features/Tools/BatchConvert/BatchConvertViewModel.cs",
+      "status": "modified",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "src/ui/Features/Translate/AutoTranslateViewModel.cs",
+      "status": "modified",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "src/ui/Features/Ytt/YttStyleDisplays.cs",
+      "status": "modified",
+      "block": "B10-03",
+      "resolvedBlocks": [
+        "B10-03"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicFormats/Ytt/YttHead.cs",
+        "src/ui/Logic/ClassicFormats/Ytt/YttText.cs",
+        "src/ui/Logic/ClassicYttPenDisplay.cs",
+        "src/ui/Forms/ClassicYttStyles.cs",
+        "src/ui/Forms/Main.ClassicYtt.cs",
+        "src/ui/Logic/BinaryCaptionMover.cs",
+        "src/ui/Forms/BinaryEdit/ClassicBinaryMoveCaptions.cs",
+        "src/ui/Forms/BinaryEdit/BinEdit.cs",
+        "src/libse/Settings/ToolsSettings.cs"
+      ],
+      "evidence": "Classic55Beta10YttBinaryTests; YTT round trips, native duplicate, BDN selected action/Undo, lazy descents, native compact layouts."
+    },
+    {
+      "path": "src/ui/Features/Ytt/YttStylesViewModel.cs",
+      "status": "modified",
+      "block": "B10-03",
+      "resolvedBlocks": [
+        "B10-03"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicFormats/Ytt/YttHead.cs",
+        "src/ui/Logic/ClassicFormats/Ytt/YttText.cs",
+        "src/ui/Logic/ClassicYttPenDisplay.cs",
+        "src/ui/Forms/ClassicYttStyles.cs",
+        "src/ui/Forms/Main.ClassicYtt.cs",
+        "src/ui/Logic/BinaryCaptionMover.cs",
+        "src/ui/Forms/BinaryEdit/ClassicBinaryMoveCaptions.cs",
+        "src/ui/Forms/BinaryEdit/BinEdit.cs",
+        "src/libse/Settings/ToolsSettings.cs"
+      ],
+      "evidence": "Classic55Beta10YttBinaryTests; YTT round trips, native duplicate, BDN selected action/Undo, lazy descents, native compact layouts."
+    },
+    {
+      "path": "src/ui/Features/Ytt/YttStylesWindow.cs",
+      "status": "modified",
+      "block": "B10-03",
+      "resolvedBlocks": [
+        "B10-03"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicFormats/Ytt/YttHead.cs",
+        "src/ui/Logic/ClassicFormats/Ytt/YttText.cs",
+        "src/ui/Logic/ClassicYttPenDisplay.cs",
+        "src/ui/Forms/ClassicYttStyles.cs",
+        "src/ui/Forms/Main.ClassicYtt.cs",
+        "src/ui/Logic/BinaryCaptionMover.cs",
+        "src/ui/Forms/BinaryEdit/ClassicBinaryMoveCaptions.cs",
+        "src/ui/Forms/BinaryEdit/BinEdit.cs",
+        "src/libse/Settings/ToolsSettings.cs"
+      ],
+      "evidence": "Classic55Beta10YttBinaryTests; YTT round trips, native duplicate, BDN selected action/Undo, lazy descents, native compact layouts."
+    },
+    {
+      "path": "src/ui/Logic/Config/Language/LanguageGeneral.cs",
+      "status": "modified",
+      "block": "B10-00",
+      "resolvedBlocks": [
+        "B10-01",
+        "B10-06"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs",
+        "src/ui/Logic/Classic54Localization.zip",
+        "installer/Build-Classic54Localization.py",
+        "docs/CLASSIC_54_LOCALIZATION_COVERAGE.json"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review. Pinned localization regeneration: 36 locales, 1576 call sites, 695 matched; XML/user overrides preserved."
+    },
+    {
+      "path": "src/ui/Logic/Config/Language/Tools/LanguageImageBasedEdit.cs",
+      "status": "modified",
+      "block": "B10-03",
+      "resolvedBlocks": [
+        "B10-03"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicFormats/Ytt/YttHead.cs",
+        "src/ui/Logic/ClassicFormats/Ytt/YttText.cs",
+        "src/ui/Logic/ClassicYttPenDisplay.cs",
+        "src/ui/Forms/ClassicYttStyles.cs",
+        "src/ui/Forms/Main.ClassicYtt.cs",
+        "src/ui/Logic/BinaryCaptionMover.cs",
+        "src/ui/Forms/BinaryEdit/ClassicBinaryMoveCaptions.cs",
+        "src/ui/Forms/BinaryEdit/BinEdit.cs",
+        "src/libse/Settings/ToolsSettings.cs"
+      ],
+      "evidence": "Classic55Beta10YttBinaryTests; YTT round trips, native duplicate, BDN selected action/Undo, lazy descents, native compact layouts."
+    },
+    {
+      "path": "src/ui/Logic/Config/Language/Video/LanguageVideo.cs",
+      "status": "modified",
+      "block": "B10-01",
+      "resolvedBlocks": [
+        "B10-01"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review."
+    },
+    {
+      "path": "src/ui/Logic/Config/Se.cs",
+      "status": "modified",
+      "block": "B10-00",
+      "resolvedBlocks": [
+        "B10-00"
+      ],
+      "resolution": "documented-classic-equivalent",
+      "classicOwners": [
+        "CLASSIC_CHANGELOG.md",
+        "installer/Build-Classic54.ps1",
+        "docs/CLASSIC_55_BETA10_COMPLETION.md"
+      ],
+      "evidence": "Classic keeps its own 4.0.29.8 version and beta publication hold."
+    },
+    {
+      "path": "src/ui/Logic/Config/SeTools.cs",
+      "status": "modified",
+      "block": "B10-03",
+      "resolvedBlocks": [
+        "B10-03"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Logic/ClassicFormats/Ytt/YttHead.cs",
+        "src/ui/Logic/ClassicFormats/Ytt/YttText.cs",
+        "src/ui/Logic/ClassicYttPenDisplay.cs",
+        "src/ui/Forms/ClassicYttStyles.cs",
+        "src/ui/Forms/Main.ClassicYtt.cs",
+        "src/ui/Logic/BinaryCaptionMover.cs",
+        "src/ui/Forms/BinaryEdit/ClassicBinaryMoveCaptions.cs",
+        "src/ui/Forms/BinaryEdit/BinEdit.cs",
+        "src/libse/Settings/ToolsSettings.cs"
+      ],
+      "evidence": "Classic55Beta10YttBinaryTests; YTT round trips, native duplicate, BDN selected action/Undo, lazy descents, native compact layouts."
+    },
+    {
+      "path": "src/ui/Logic/Config/SeVideoControlsItem.cs",
+      "status": "modified",
+      "block": "B10-01",
+      "resolvedBlocks": [
+        "B10-01"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review."
+    },
+    {
+      "path": "src/ui/Logic/Config/SeVideoControlsItemType.cs",
+      "status": "modified",
+      "block": "B10-01",
+      "resolvedBlocks": [
+        "B10-01"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review."
+    },
+    {
+      "path": "src/ui/Logic/Media/FfmpegMediainfo2.cs",
+      "status": "modified",
+      "block": "B10-01",
+      "resolvedBlocks": [
+        "B10-01"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review."
+    },
+    {
+      "path": "src/ui/Logic/ShortcutsMain.cs",
+      "status": "modified",
+      "block": "B10-01",
+      "resolvedBlocks": [
+        "B10-01"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review."
+    },
+    {
+      "path": "src/ui/Logic/VideoPlayers/LibMpvDynamic/LibMpvDynamicPlayer.cs",
+      "status": "modified",
+      "block": "B10-01",
+      "resolvedBlocks": [
+        "B10-01"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review."
+    },
+    {
+      "path": "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+      "status": "added",
+      "block": "B10-01",
+      "resolvedBlocks": [
+        "B10-01"
+      ],
+      "resolution": "classic-adaptation",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review."
+    },
+    {
+      "path": "tests/UI/Features/Shared/BinaryEdit/BinaryMoveCaptionsViewModelTests.cs",
+      "status": "modified",
+      "block": "B10-03",
+      "resolvedBlocks": [
+        "B10-03"
+      ],
+      "resolution": "native-test-equivalent",
+      "classicOwners": [
+        "src/ui/Logic/ClassicFormats/Ytt/YttHead.cs",
+        "src/ui/Logic/ClassicFormats/Ytt/YttText.cs",
+        "src/ui/Logic/ClassicYttPenDisplay.cs",
+        "src/ui/Forms/ClassicYttStyles.cs",
+        "src/ui/Forms/Main.ClassicYtt.cs",
+        "src/ui/Logic/BinaryCaptionMover.cs",
+        "src/ui/Forms/BinaryEdit/ClassicBinaryMoveCaptions.cs",
+        "src/ui/Forms/BinaryEdit/BinEdit.cs",
+        "src/libse/Settings/ToolsSettings.cs"
+      ],
+      "evidence": "Classic55Beta10YttBinaryTests; YTT round trips, native duplicate, BDN selected action/Undo, lazy descents, native compact layouts."
+    },
+    {
+      "path": "tests/UI/Features/Shared/PleaseWaitWindowTests.cs",
+      "status": "added",
+      "block": "B10-02",
+      "resolvedBlocks": [
+        "B10-02"
+      ],
+      "resolution": "native-test-equivalent",
+      "classicOwners": [
+        "src/ui/Forms/Main.cs",
+        "src/ui/Forms/ClassicOnlineVideoWait.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; delayed readiness, cancel, replacement, timeout and native loading window."
+    },
+    {
+      "path": "tests/UI/Features/Tools/AiReview/AiReviewClientTests.cs",
+      "status": "modified",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "native-test-equivalent",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "tests/UI/Features/Tools/BatchConvert/BatchConvertAutoTranslateEngineTests.cs",
+      "status": "modified",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "native-test-equivalent",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "tests/UI/Features/Translate/AutoTranslateGenerateWithAiTests.cs",
+      "status": "added",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "native-test-equivalent",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "tests/UI/Features/Translate/AutoTranslateLlamaCppModelValuesTests.cs",
+      "status": "added",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "native-test-equivalent",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "tests/UI/Features/Ytt/YttStylesWindowTests.cs",
+      "status": "modified",
+      "block": "B10-03",
+      "resolvedBlocks": [
+        "B10-03"
+      ],
+      "resolution": "native-test-equivalent",
+      "classicOwners": [
+        "src/ui/Logic/ClassicFormats/Ytt/YttHead.cs",
+        "src/ui/Logic/ClassicFormats/Ytt/YttText.cs",
+        "src/ui/Logic/ClassicYttPenDisplay.cs",
+        "src/ui/Forms/ClassicYttStyles.cs",
+        "src/ui/Forms/Main.ClassicYtt.cs",
+        "src/ui/Logic/BinaryCaptionMover.cs",
+        "src/ui/Forms/BinaryEdit/ClassicBinaryMoveCaptions.cs",
+        "src/ui/Forms/BinaryEdit/BinEdit.cs",
+        "src/libse/Settings/ToolsSettings.cs"
+      ],
+      "evidence": "Classic55Beta10YttBinaryTests; YTT round trips, native duplicate, BDN selected action/Undo, lazy descents, native compact layouts."
+    },
+    {
+      "path": "tests/UI/Logic/Config/SeVideoControlsItemTests.cs",
+      "status": "modified",
+      "block": "B10-01",
+      "resolvedBlocks": [
+        "B10-01"
+      ],
+      "resolution": "native-test-equivalent",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review."
+    },
+    {
+      "path": "tests/UI/Logic/FfmpegStartTimeCodeTests.cs",
+      "status": "added",
+      "block": "B10-01",
+      "resolvedBlocks": [
+        "B10-01"
+      ],
+      "resolution": "native-test-equivalent",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review."
+    },
+    {
+      "path": "tests/libse/SubtitleFormats/YouTubeTimedTextTest.cs",
+      "status": "modified",
+      "block": "B10-03",
+      "resolvedBlocks": [
+        "B10-03"
+      ],
+      "resolution": "native-test-equivalent",
+      "classicOwners": [
+        "src/ui/Logic/ClassicFormats/Ytt/YttHead.cs",
+        "src/ui/Logic/ClassicFormats/Ytt/YttText.cs",
+        "src/ui/Logic/ClassicYttPenDisplay.cs",
+        "src/ui/Forms/ClassicYttStyles.cs",
+        "src/ui/Forms/Main.ClassicYtt.cs",
+        "src/ui/Logic/BinaryCaptionMover.cs",
+        "src/ui/Forms/BinaryEdit/ClassicBinaryMoveCaptions.cs",
+        "src/ui/Forms/BinaryEdit/BinEdit.cs",
+        "src/libse/Settings/ToolsSettings.cs"
+      ],
+      "evidence": "Classic55Beta10YttBinaryTests; YTT round trips, native duplicate, BDN selected action/Undo, lazy descents, native compact layouts."
+    },
+    {
+      "path": "tests/libuilogic/AutoTranslate/LlamaCppTranslateTests.cs",
+      "status": "modified",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "native-test-equivalent",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "tests/libuilogic/AutoTranslate/LlmTranslatePromptTests.cs",
+      "status": "modified",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "native-test-equivalent",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "tests/libuilogic/Ocr/NOcrDbComposedLetterTests.cs",
+      "status": "modified",
+      "block": "B10-04",
+      "resolvedBlocks": [
+        "B10-04"
+      ],
+      "resolution": "native-test-equivalent",
+      "classicOwners": [
+        "src/ui/Logic/Ocr/NOcrDb.cs",
+        "Ocr/Latin.nocr"
+      ],
+      "evidence": "Classic55Beta10OcrTests: 24 cases; retained OCR tests; 2371 factory records, personal training retained."
+    },
+    {
+      "path": "tests/libuilogic/Translate/AdvancedTranslatorHistoryTests.cs",
+      "status": "added",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "native-test-equivalent",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    {
+      "path": "tests/libuilogic/Translate/LlamaCppAdvancedClientRequestJsonTests.cs",
+      "status": "modified",
+      "block": "B10-05",
+      "resolvedBlocks": [
+        "B10-05"
+      ],
+      "resolution": "native-test-equivalent",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    }
+  ],
+  "blocks": {
+    "B10-00": {
+      "status": "implemented-native-classic",
+      "classicOwners": [
+        "CLASSIC_CHANGELOG.md",
+        "installer/Build-Classic54.ps1",
+        "docs/CLASSIC_55_BETA10_COMPLETION.md"
+      ],
+      "evidence": "Classic keeps its own 4.0.29.8 version and beta publication hold."
+    },
+    "B10-01": {
+      "status": "implemented-native-classic",
+      "classicOwners": [
+        "src/ui/Forms/Main.ClassicEditor54.cs",
+        "src/ui/Logic/UiUtil.cs",
+        "src/ui/Forms/VideoPlayerUndocked.cs",
+        "src/ui/Controls/ClassicFullscreenControls.cs",
+        "src/ui/Forms/ClassicEditorPreferencesForm.cs",
+        "src/ui/Logic/ClassicEditorPreferences.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Logic/VideoPlayers/VideoFlipMode.cs",
+        "src/libse/Common/FfmpegMediaInfo.cs",
+        "src/libse/Common/VideoStartTimeCode.cs",
+        "src/ui/Forms/SetVideoOffset.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; native opt-in preferences, generated MOV metadata and mpv review."
+    },
+    "B10-02": {
+      "status": "implemented-native-classic",
+      "classicOwners": [
+        "src/ui/Forms/Main.cs",
+        "src/ui/Forms/ClassicOnlineVideoWait.cs"
+      ],
+      "evidence": "Classic55Beta10MediaTests; delayed readiness, cancel, replacement, timeout and native loading window."
+    },
+    "B10-03": {
+      "status": "implemented-native-classic",
+      "classicOwners": [
+        "src/ui/Logic/ClassicFormats/Ytt/YttHead.cs",
+        "src/ui/Logic/ClassicFormats/Ytt/YttText.cs",
+        "src/ui/Logic/ClassicYttPenDisplay.cs",
+        "src/ui/Forms/ClassicYttStyles.cs",
+        "src/ui/Forms/Main.ClassicYtt.cs",
+        "src/ui/Logic/BinaryCaptionMover.cs",
+        "src/ui/Forms/BinaryEdit/ClassicBinaryMoveCaptions.cs",
+        "src/ui/Forms/BinaryEdit/BinEdit.cs",
+        "src/libse/Settings/ToolsSettings.cs"
+      ],
+      "evidence": "Classic55Beta10YttBinaryTests; YTT round trips, native duplicate, BDN selected action/Undo, lazy descents, native compact layouts."
+    },
+    "B10-04": {
+      "status": "implemented-native-classic",
+      "classicOwners": [
+        "src/ui/Logic/Ocr/NOcrDb.cs",
+        "Ocr/Latin.nocr"
+      ],
+      "evidence": "Classic55Beta10OcrTests: 24 cases; retained OCR tests; 2371 factory records, personal training retained."
+    },
+    "B10-05": {
+      "status": "implemented-native-classic",
+      "classicOwners": [
+        "src/ui/Logic/ClassicLlamaCatalog.cs",
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicLlamaServer.cs",
+        "src/ui/Logic/AiReviewContextGenerator.cs",
+        "src/seconv/Program.cs"
+      ],
+      "evidence": "Classic55Beta10TranslationTests: 43 cases; retained GUI/joint/Batch/CLI tests, strict localhost HTTP; no model download or paid API."
+    },
+    "B10-06": {
+      "status": "implemented-native-classic",
+      "classicOwners": [
+        "src/ui/Logic/Classic54Localization.zip",
+        "installer/Build-Classic54Localization.py",
+        "docs/CLASSIC_54_LOCALIZATION_COVERAGE.json"
+      ],
+      "evidence": "Pinned localization regeneration: 36 locales, 1576 call sites, 695 matched; XML/user overrides preserved."
+    }
+  },
+  "verification": {
+    "build": "Release net48: 312 warnings, zero errors",
+    "suite": "1331 passed, zero failed; 106 beta10 cases",
+    "finalUiRegression": "39 passed, zero failed on final assemblies; native docked/standalone/fullscreen mpv and compact dialogs reviewed",
+    "publication": "unpublished-local-beta",
+    "limits": "No paid API, new large-model inference, public-site acceptance, physical DVD or universal high-DPI certification.",
+    "localInstallation": "Verified 4.0.29.8: 10 matching payload hashes, settings unchanged, backup exists; installed-298-verified.json"
+  }
+}

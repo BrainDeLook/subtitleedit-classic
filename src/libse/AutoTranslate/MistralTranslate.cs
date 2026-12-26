@@ -1,4 +1,5 @@
-﻿using System;
+using Nikse.SubtitleEdit.Core.Http;
+using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -33,8 +34,10 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
         /// </summary>
         public static string[] Models => new[]
         {
-            "mistral-small-latest",
-            "open-mistral-nemo",
+            "mistral-large-latest",     // Mistral Large 4 (v26.10) — flagship, best for nuanced translation
+            "mistral-medium-latest",    // Mistral Medium 3.5 (v26.04) — balanced quality/cost
+            "mistral-small-latest",     // Mistral Small 4 — hybrid instruct/reasoning mid-tier
+            "ministral-8b-latest",      // Ministral 3 8B — lightweight, fast
         };
 
 
@@ -80,7 +83,7 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
             var input = "{\"model\": \"" + model + "\",\"messages\": [{ \"role\": \"user\", \"content\": \"" + Json.EncodeJsonText(prompt) + "\\n\\n" + Json.EncodeJsonText(text.Trim()) + "\" }]}";
             var content = new StringContent(input, Encoding.UTF8);
             content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json");
-            var result = await _httpClient.PostAsync(string.Empty, content, cancellationToken);
+            var result = await ClassicHttpRetry.PostAsync(_httpClient, string.Empty, content, cancellationToken);
             var bytes = await result.Content.ReadAsByteArrayAsync();
             var json = Encoding.UTF8.GetString(bytes).Trim();
             if (!result.IsSuccessStatusCode)

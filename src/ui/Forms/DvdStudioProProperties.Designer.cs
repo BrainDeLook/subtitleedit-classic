@@ -32,6 +32,7 @@
             this.labelHeader = new System.Windows.Forms.Label();
             this.buttonOK = new System.Windows.Forms.Button();
             this.buttonCancel = new System.Windows.Forms.Button();
+            this.buttonReset = new System.Windows.Forms.Button();
             this.SuspendLayout();
             // 
             // textBoxHeader
@@ -42,8 +43,10 @@
             this.textBoxHeader.Location = new System.Drawing.Point(15, 38);
             this.textBoxHeader.Multiline = true;
             this.textBoxHeader.Name = "textBoxHeader";
+            this.textBoxHeader.ScrollBars = System.Windows.Forms.ScrollBars.Both;
             this.textBoxHeader.Size = new System.Drawing.Size(374, 309);
-            this.textBoxHeader.TabIndex = 1;
+            this.textBoxHeader.TabIndex = 0;
+            this.textBoxHeader.WordWrap = false;
             // 
             // labelHeader
             // 
@@ -60,7 +63,7 @@
             this.buttonOK.Location = new System.Drawing.Point(231, 353);
             this.buttonOK.Name = "buttonOK";
             this.buttonOK.Size = new System.Drawing.Size(75, 23);
-            this.buttonOK.TabIndex = 0;
+            this.buttonOK.TabIndex = 1;
             this.buttonOK.Text = "&OK";
             this.buttonOK.UseVisualStyleBackColor = true;
             this.buttonOK.Click += new System.EventHandler(this.buttonOK_Click);
@@ -75,18 +78,27 @@
             this.buttonCancel.TabIndex = 2;
             this.buttonCancel.Text = "C&ancel";
             this.buttonCancel.UseVisualStyleBackColor = true;
+            this.buttonReset.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
+            this.buttonReset.Location = new System.Drawing.Point(15, 353);
+            this.buttonReset.Name = "buttonReset";
+            this.buttonReset.Size = new System.Drawing.Size(115, 23);
+            this.buttonReset.TabIndex = 3;
+            this.buttonReset.Text = "&Reset";
+            this.buttonReset.UseVisualStyleBackColor = true;
+            this.buttonReset.Click += new System.EventHandler(this.ButtonResetClick);
             // 
             // DvdStudioProProperties
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(401, 386);
+            this.CancelButton = this.buttonCancel;
             this.Controls.Add(this.textBoxHeader);
             this.Controls.Add(this.labelHeader);
             this.Controls.Add(this.buttonOK);
             this.Controls.Add(this.buttonCancel);
-            this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedSingle;
-            this.KeyPreview = true;
+            this.Controls.Add(this.buttonReset);
+            this.MinimumSize = new System.Drawing.Size(400, 300);
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.Name = "DvdStudioProProperties";
@@ -94,7 +106,6 @@
             this.ShowInTaskbar = false;
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             this.Text = "DVD Studio Pro properties";
-            this.KeyDown += new System.Windows.Forms.KeyEventHandler(this.DvdStudioProProperties_KeyDown);
             this.ResumeLayout(false);
             this.PerformLayout();
 
@@ -106,5 +117,6 @@
         private System.Windows.Forms.Label labelHeader;
         private System.Windows.Forms.Button buttonOK;
         private System.Windows.Forms.Button buttonCancel;
+        private System.Windows.Forms.Button buttonReset;
     }
 }

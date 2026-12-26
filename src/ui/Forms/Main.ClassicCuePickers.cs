@@ -16,6 +16,7 @@ namespace Nikse.SubtitleEdit.Forms
     {
         private readonly ClassicActorOrder _classicActorOrder=new ClassicActorOrder();
         private ToolStripMenuItem _cuePickerRoot,_actorPickerMenu,_stylePickerMenu;
+        private ToolStripMenuItem _renameActorsMenu;
         private ToolStripMenuItem[] _styleSlotMenus;
         private string CuePickerKeysPath=>Path.Combine(Configuration.DataDirectory,"ClassicCuePickerKeys.json");
         // Availability must not call the format getter: during construction the format combo is still empty.
@@ -26,7 +27,9 @@ namespace Nikse.SubtitleEdit.Forms
             if(_cuePickerRoot==null)
             {
                 _cuePickerRoot=new ToolStripMenuItem{Name="classicCuePickers"};_actorPickerMenu=new ToolStripMenuItem{Name="classicActorPicker"};_stylePickerMenu=new ToolStripMenuItem{Name="classicStylePicker"};
-                _cuePickerRoot.DropDownItems.AddRange(new ToolStripItem[]{_actorPickerMenu,_stylePickerMenu,new ToolStripSeparator()});_styleSlotMenus=new ToolStripMenuItem[10];
+                _renameActorsMenu = new ToolStripMenuItem { Name = "classicRenameActors" };
+                _renameActorsMenu.Click += (s, e) => ShowClassicRenameActors();
+                _cuePickerRoot.DropDownItems.AddRange(new ToolStripItem[]{_actorPickerMenu,_renameActorsMenu,_stylePickerMenu,new ToolStripSeparator()});_styleSlotMenus=new ToolStripMenuItem[10];
                 for(var i=0;i<10;i++){var index=i;var menu=new ToolStripMenuItem{Name="classicSetStyle"+(i+1)};menu.Click+=(s,e)=>SetClassicStyleSlot(index);_styleSlotMenus[i]=menu;_cuePickerRoot.DropDownItems.Add(menu);}
                 var configure=new ToolStripMenuItem{Name="classicCuePickerKeys"};configure.Click+=(s,e)=>ConfigureClassicCuePickerKeys();_cuePickerRoot.DropDownItems.Add(new ToolStripSeparator());_cuePickerRoot.DropDownItems.Add(configure);
                 toolsToolStripMenuItem.DropDownItems.Add(_cuePickerRoot);_actorPickerMenu.Click+=(s,e)=>ShowClassicCuePicker(false);_stylePickerMenu.Click+=(s,e)=>ShowClassicCuePicker(true);
@@ -36,6 +39,7 @@ namespace Nikse.SubtitleEdit.Forms
                 comboBoxSubtitleFormats.SelectedIndexChanged+=(s,e)=>RefreshClassicCuePickerAvailability();
             }
             _cuePickerRoot.Text=PickerText("Актёры и стили","Actors and styles");_actorPickerMenu.Text=PickerText("Выбрать актёра…","Set actor…");_stylePickerMenu.Text=PickerText("Выбрать стиль…","Set style…");
+            _renameActorsMenu.Text = PickerText("Переименовать актёров…", "Rename actors…");
             _cuePickerRoot.DropDownItems[ _cuePickerRoot.DropDownItems.Count-1].Text=PickerText("Горячие клавиши…","Shortcuts…");
             RefreshClassicCuePickerKeys();RefreshClassicCuePickerAvailability();
         }
@@ -43,9 +47,87 @@ namespace Nikse.SubtitleEdit.Forms
         {
             if(_cuePickerRoot==null)return;
             var enabled=ClassicPickersSupported && SubtitleListview1.SelectedIndices.Count>0;_actorPickerMenu.Enabled=_stylePickerMenu.Enabled=enabled;
+            _renameActorsMenu.Visible = ClassicPickersSupported || _currentSubtitleFormat is WebVTT;
+            _renameActorsMenu.Enabled = _subtitle?.Paragraphs.Count > 0;
             var styles=ClassicPickersSupported?AdvancedSubStationAlpha.GetStylesFromHeader(_subtitle.Header):new List<string>();
             if(ClassicPickersSupported && styles.Count==0)styles.AddRange(AdvancedSubStationAlpha.GetStylesFromHeader(GetCurrentSubtitleFormat() is SubStationAlpha?SubStationAlpha.DefaultHeader:AdvancedSubStationAlpha.DefaultHeader));
             for(var i=0;i<10;i++){_styleSlotMenus[i].Text=PickerText("Стиль ","Style ")+(i+1)+(i<styles.Count?": "+styles[i]:"");_styleSlotMenus[i].Enabled=enabled && i<styles.Count;}
+        }
+
+        private void ShowClassicRenameActors()
+        {
+            ReloadFromSourceView();
+            var webVtt = _currentSubtitleFormat is WebVTT;
+            if (_sourceViewChange || (!ClassicPickersSupported && !webVtt))
+            {
+                return;
+            }
+
+            var actorNames = new Func<Paragraph, IEnumerable<string>>(cue => webVtt
+                ? ClassicFormatColumnValues.WebVttVoices(cue.Text)
+                : new[] { cue.Actor });
+            var initialActor = SubtitleListview1.SelectedIndices.Cast<int>()
+                .Select(index => _subtitle.GetParagraphOrDefault(index))
+                .Where(cue => cue != null)
+                .SelectMany(actorNames)
+                .FirstOrDefault(name => !string.IsNullOrWhiteSpace(name));
+
+            mediaPlayer.Pause();
+            using (var form = new ClassicRenameActors(_subtitle, webVtt, actorNames, initialActor,
+                _videoFileName, VideoAudioTrackNumber, (oldName, newName) => RenameClassicActor(oldName, newName, webVtt)))
+            {
+                form.ShowDialog(this);
+            }
+        }
+
+        private void RenameClassicActor(string oldName, string newName, bool webVtt)
+        {
+            MakeHistoryForUndo(string.Format(_language.BeforeX, PickerText("переименования актёра", "renaming an actor")));
+            if (!webVtt)
+            {
+                _classicActorOrder.Rename(_subtitle, oldName, newName);
+            }
+
+            SubtitleListview1.BeginUpdate();
+            try
+            {
+                for (var index = 0; index < _subtitle.Paragraphs.Count; index++)
+                {
+                    var cue = _subtitle.Paragraphs[index];
+                    if (webVtt)
+                    {
+                        var text = ClassicFormatColumnValues.RenameWebVttVoice(cue.Text, oldName, newName);
+                        if (text == cue.Text)
+                        {
+                            continue;
+                        }
+
+                        cue.Text = text;
+                    }
+                    else
+                    {
+                        if (cue.Actor != oldName)
+                        {
+                            continue;
+                        }
+
+                        cue.Actor = newName;
+                    }
+
+                    SubtitleListview1.SetTimeAndText(index, cue, _subtitle.GetParagraphOrDefault(index + 1));
+                }
+            }
+            finally
+            {
+                SubtitleListview1.EndUpdate();
+            }
+
+            RefreshSelectedParagraph();
+            audioVisualizer.Invalidate();
+            UpdateSourceView();
+            SetTitle();
+            RefreshClassicCuePickerAvailability();
+            RefreshClassicActorEdit(true);
         }
         private string ActorPickerShortcut(int position)
         {
@@ -95,7 +177,7 @@ namespace Nikse.SubtitleEdit.Forms
             MakeHistoryForUndo(styles?"Set style: "+name:"Set actor: "+name);document.Header=nextHeader;
             foreach(var index in indices){if(styles)document.Paragraphs[index].Extra=name;else document.Paragraphs[index].Actor=name;SubtitleListview1.SetTimeAndText(index,document.Paragraphs[index],document.GetParagraphOrDefault(index+1));}
             if(!styles)_classicActorOrder.Get(document);
-            RefreshSelectedParagraph();audioVisualizer.Invalidate();UpdateSourceView();SetTitle();RefreshClassicCuePickerAvailability();return true;
+            RefreshSelectedParagraph();audioVisualizer.Invalidate();UpdateSourceView();SetTitle();RefreshClassicCuePickerAvailability();RefreshClassicActorEdit(true);return true;
         }
         private void SetClassicStyleSlot(int slot)
         {

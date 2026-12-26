@@ -89,6 +89,7 @@
             this.radioButtonTime.TabIndex = 0;
             this.radioButtonTime.Text = "Time";
             this.radioButtonTime.UseVisualStyleBackColor = true;
+            this.radioButtonTime.CheckedChanged += new System.EventHandler(this.RadioButtonLines_CheckedChanged);
             // 
             // groupBoxSubtitleInfo
             // 

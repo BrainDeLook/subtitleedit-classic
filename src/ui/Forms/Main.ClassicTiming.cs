@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
@@ -8,6 +8,8 @@ namespace Nikse.SubtitleEdit.Forms
 {
     public sealed partial class Main
     {
+        private WavePeakData ClassicTimingWavePeaks => audioVisualizer.WavePeaks?.SampleRate > 1 ? audioVisualizer.WavePeaks : null;
+
         private int ClassicSelectedAudioIndex()
         {
             if(mediaPlayer.VideoPlayer is Nikse.SubtitleEdit.Logic.VideoPlayers.LibVlcDynamic vlc)
@@ -31,7 +33,7 @@ namespace Nikse.SubtitleEdit.Forms
                     {
                         var serial=++previewSerial;mediaPlayer.Pause();mediaPlayer.CurrentPosition=at;mediaPlayer.Play();
                         Nikse.SubtitleEdit.Logic.TaskDelayHelper.RunDelayed(TimeSpan.FromSeconds(5),()=>{if(serial==previewSerial)mediaPlayer.Pause();});
-                    },ClassicSelectedAudioIndex()))
+                    },ClassicSelectedAudioIndex(),audioVisualizer.ShotChanges, ClassicTimingWavePeaks))
                     {
                         form.FormClosed+=(sender,args)=>{previewSerial++;mediaPlayer.Pause();};
                         if(form.ShowDialog(this)!=DialogResult.OK)return;

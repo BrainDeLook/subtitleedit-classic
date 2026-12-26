@@ -55,10 +55,6 @@ namespace Nikse.SubtitleEdit.Forms
         private const int IndexRemoveDashFirstLine = 32;
         private const int IndexNormalizeStrings = 33;
         private const int IndexFixEllipsesStart = 34;
-        private int _indexAloneLowercaseIToUppercaseIEnglish = -1;
-        private int _turkishAnsiIndex = -1;
-        private int _danishLetterIIndex = -1;
-        private int _spanishInvertedQuestionAndExclamationMarksIndex = -1;
 
         private readonly LanguageStructure.FixCommonErrors _language;
         private readonly LanguageStructure.General _languageGeneral;
@@ -109,6 +105,7 @@ namespace Nikse.SubtitleEdit.Forms
         private int _totalFixes;
         private int _totalErrors;
         private List<FixItem> _fixActions;
+        private readonly Dictionary<string, bool> _ruleChecks = new Dictionary<string, bool>(StringComparer.Ordinal);
         private int _subtitleListViewIndex = -1;
         private bool _onlyListFixes = true;
         private string _autoDetectGoogleLanguage;
@@ -162,6 +159,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         public void RunBatchSettings(Subtitle subtitle, SubtitleFormat format, TextEncoding encoding, string language)
         {
+            _batchSettings = true;
             _autoDetectGoogleLanguage = language;
             var ci = CultureInfo.GetCultureInfo(_autoDetectGoogleLanguage);
             string threeLetterIsoLanguageName = ci.GetThreeLetterIsoLanguageName();
@@ -202,12 +200,20 @@ namespace Nikse.SubtitleEdit.Forms
             buttonBack.Visible = false;
             buttonNextFinish.Visible = false;
             buttonCancel.Text = _languageGeneral.Ok;
+            buttonCancel.DialogResult = DialogResult.OK;
+            CancelButton = null;
+            AcceptButton = buttonCancel;
         }
 
         public string Language
         {
             get
             {
+                if (_batchLanguage != null)
+                {
+                    return _batchLanguage;
+                }
+
                 var ci = comboBoxLanguage.SelectedItem as LanguageItem;
                 return ci?.Code == null ? string.Empty : ci.Code.TwoLetterISOLanguageName;
             }
@@ -225,45 +231,45 @@ namespace Nikse.SubtitleEdit.Forms
         }
 
         public bool BatchMode { get; set; }
+        private bool _batchSettings;
+        private string _batchLanguage;
 
-        public void RunBatch(Subtitle subtitle, SubtitleFormat format, Encoding encoding, string language)
+        public void RunBatch(Subtitle subtitle, SubtitleFormat format, Encoding encoding, string language,
+            Nikse.SubtitleEdit.Core.Settings.FixCommonErrorsSettings rules = null)
         {
             _autoDetectGoogleLanguage = language;
             var ci = CultureInfo.GetCultureInfo(_autoDetectGoogleLanguage);
-            string threeLetterIsoLanguageName = ci.GetThreeLetterIsoLanguageName();
-            InitializeLanguageNames();
-            int languageIndex = 0;
-            int j = 0;
-            foreach (var x in comboBoxLanguage.Items)
+            _batchLanguage = ci.TwoLetterISOLanguageName;
+            // The languages enabled for the picker do not constrain detected file languages.
+            AddFixActions(ci.GetThreeLetterIsoLanguageName(), rules);
+
+            FixedSubtitle = new Subtitle(subtitle, false);
+            foreach (var paragraph in FixedSubtitle.Paragraphs)
             {
-                var xci = (LanguageItem)x;
-                if (xci.Code.TwoLetterISOLanguageName == ci.TwoLetterISOLanguageName)
+                if (paragraph.Text != null)
                 {
-                    languageIndex = j;
-                    break;
+                    paragraph.Text = string.Join(Environment.NewLine, paragraph.Text.SplitToLines());
                 }
-                if (xci.Code.TwoLetterISOLanguageName == "en")
-                {
-                    languageIndex = j;
-                }
-                j++;
             }
-            comboBoxLanguage.SelectedIndex = languageIndex;
 
-            AddFixActions(threeLetterIsoLanguageName);
-
-            FixedSubtitle = new Subtitle(subtitle, false); // copy constructor
-            Subtitle = new Subtitle(subtitle, false); // copy constructor
             _format = format;
             Encoding = encoding;
-            _onlyListFixes = true;
             _hasFixesBeenMade = true;
             _numberOfImportantLogMessages = 0;
             _onlyListFixes = false;
             _totalFixes = 0;
             _totalErrors = 0;
-            RunSelectedActions();
-            FixedSubtitle = Subtitle;
+            for (var pass = 0; pass < 3; pass++)
+            {
+                RunSelectedActions();
+                var previous = FixedSubtitle.Paragraphs;
+                FixedSubtitle = Subtitle;
+                if (previous.Select(p => (p.Id, p.Number, p.Text, p.StartTime.TotalMilliseconds, p.EndTime.TotalMilliseconds))
+                    .SequenceEqual(FixedSubtitle.Paragraphs.Select(p => (p.Id, p.Number, p.Text, p.StartTime.TotalMilliseconds, p.EndTime.TotalMilliseconds))))
+                {
+                    break;
+                }
+            }
         }
 
         public void Initialize(Subtitle subtitle, SubtitleFormat format, Encoding encoding)
@@ -318,9 +324,7 @@ namespace Nikse.SubtitleEdit.Forms
             labelStatus.Text = string.Empty;
             labelTextLineLengths.Text = string.Empty;
             labelTextLineTotal.Text = string.Empty;
-            groupBoxStep1.BringToFront();
-            groupBox2.Visible = false;
-            groupBoxStep1.Visible = true;
+            ShowVerification(false);
             listView1.Columns[0].Width = 50;
             listView1.Columns[1].Width = 310;
             listView1.Columns[2].Width = -2;
@@ -373,20 +377,15 @@ namespace Nikse.SubtitleEdit.Forms
             Activate();
         }
 
-        private void AddFixActions(string threeLetterIsoLanguageName)
+        private void AddFixActions(string threeLetterIsoLanguageName, Nikse.SubtitleEdit.Core.Settings.FixCommonErrorsSettings rules = null)
         {
-            _turkishAnsiIndex = -1;
-            _danishLetterIIndex = -1;
-            _spanishInvertedQuestionAndExclamationMarksIndex = -1;
-            _indexAloneLowercaseIToUppercaseIEnglish = -1;
+            var ce = rules ?? Configuration.Settings.CommonErrors;
 
-            var ce = Configuration.Settings.CommonErrors;
-
-            _oldFixContinuationStyleTicked = ce.FixContinuationStyleTicked;
-            if (LanguageAutoDetect.IsLanguageWithoutPeriods(Language))
-            {
-                ce.FixContinuationStyleTicked = false;
-            }
+            var continuationName = string.Format(_language.FixContinuationStyleX, UiUtil.GetContinuationStyleName(Configuration.Settings.General.ContinuationStyle));
+            _oldFixContinuationStyleTicked = _ruleChecks.TryGetValue(continuationName, out var continuationChecked)
+                ? continuationChecked
+                : ce.FixContinuationStyleTicked;
+            var useContinuationStyle = _batchSettings || !LanguageAutoDetect.IsLanguageWithoutPeriods(Language);
 
             _fixActions = new List<FixItem>
             {
@@ -416,10 +415,10 @@ namespace Nikse.SubtitleEdit.Forms
                 new FixItem(_language.Fix3PlusLines, "Foo</br>bar</br>baz! -> Foo bar baz!", () => new Fix3PlusLines().Fix(Subtitle, this), ce.Fix3PlusLinesTicked),
                 new FixItem(_language.FixDoubleDash, _language.FixDoubleDashExample, () => new FixDoubleDash().Fix(Subtitle, this), ce.FixDoubleDashTicked),
                 new FixItem(_language.FixDoubleGreaterThan, _language.FixDoubleGreaterThanExample, () => new FixDoubleGreaterThan().Fix(Subtitle, this), ce.FixDoubleGreaterThanTicked),
-                new FixItem( string.Format(_language.FixContinuationStyleX, UiUtil.GetContinuationStyleName(Configuration.Settings.General.ContinuationStyle)), string.Empty, () => new FixContinuationStyle
+                new FixItem(continuationName, string.Empty, () => new FixContinuationStyle
                 {
                     FixAction = string.Format(LanguageSettings.Current.FixCommonErrors.FixContinuationStyleX, UiUtil.GetContinuationStyleName(Configuration.Settings.General.ContinuationStyle))
-                }.Fix(Subtitle, this), ce.FixContinuationStyleTicked),
+                }.Fix(Subtitle, this), useContinuationStyle && _oldFixContinuationStyleTicked),
                 new FixItem(_language.FixMissingOpenBracket, _language.FixMissingOpenBracketExample, () => new FixMissingOpenBracket().Fix(Subtitle, this), ce.FixMissingOpenBracketTicked),
                 new FixItem(_language.FixCommonOcrErrors, _language.FixOcrErrorExample, () => FixOcrErrorsViaReplaceList(threeLetterIsoLanguageName), ce.FixOcrErrorsViaReplaceListTicked),
                 new FixItem(_language.FixUppercaseIInsideLowercaseWords, _language.FixUppercaseIInsideLowercaseWordsExample, () => new FixUppercaseIInsideWords().Fix(Subtitle, this), ce.UppercaseIInsideLowercaseWordTicked),
@@ -429,30 +428,26 @@ namespace Nikse.SubtitleEdit.Forms
                 new FixItem(_language.NormalizeStrings, string.Empty, () => new NormalizeStrings().Fix(Subtitle, this), ce.NormalizeStringsTicked),
             };
 
-            if (Configuration.Settings.General.ContinuationStyle == ContinuationStyle.None)
+            if (_batchSettings || Configuration.Settings.General.ContinuationStyle == ContinuationStyle.None)
             {
                 _fixActions.Add(new FixItem(_language.FixEllipsesStart, _language.FixEllipsesStartExample, () => new FixEllipsesStart().Fix(Subtitle, this), ce.FixEllipsesStartTicked));
             }
-            if (Language == "en")
+            if (_batchSettings || Language == "en")
             {
-                _indexAloneLowercaseIToUppercaseIEnglish = _fixActions.Count;
                 _fixActions.Add(new FixItem(_language.FixLowercaseIToUppercaseI, _language.FixLowercaseIToUppercaseIExample, () => new FixAloneLowercaseIToUppercaseI().Fix(Subtitle, this), ce.AloneLowercaseIToUppercaseIEnglishTicked));
             }
-            if (Language == "tr")
+            if (_batchSettings || Language == "tr")
             {
-                _turkishAnsiIndex = _fixActions.Count;
                 _fixActions.Add(new FixItem(_language.FixTurkishAnsi, "Ý > İ, Ð > Ğ, Þ > Ş, ý > ı, ð > ğ, þ > ş", () => new FixTurkishAnsiToUnicode().Fix(Subtitle, this), ce.TurkishAnsiTicked));
             }
 
-            if (Language == "da")
+            if (_batchSettings || Language == "da")
             {
-                _danishLetterIIndex = _fixActions.Count;
                 _fixActions.Add(new FixItem(_language.FixDanishLetterI, "Jeg synes i er søde. -> Jeg synes I er søde.", () => new FixDanishLetterI().Fix(Subtitle, this), ce.DanishLetterITicked));
             }
 
-            if (Language == "es")
+            if (_batchSettings || Language == "es")
             {
-                _spanishInvertedQuestionAndExclamationMarksIndex = _fixActions.Count;
                 _fixActions.Add(new FixItem(_language.FixSpanishInvertedQuestionAndExclamationMarks, "Hablas bien castellano? -> ¿Hablas bien castellano?", () => new FixSpanishInvertedQuestionAndExclamationMarks().Fix(Subtitle, this), ce.SpanishInvertedQuestionAndExclamationMarksTicked));
             }
 
@@ -460,6 +455,20 @@ namespace Nikse.SubtitleEdit.Forms
             foreach (var fi in _fixActions)
             {
                 AddFixActionItemToListView(fi);
+                if ((fi.Name != continuationName || useContinuationStyle) && _ruleChecks.TryGetValue(fi.Name, out var isChecked))
+                {
+                    listView1.Items[listView1.Items.Count - 1].Checked = isChecked;
+                }
+            }
+        }
+
+        private void RememberRuleChecks()
+        {
+            foreach (ListViewItem item in listView1.Items)
+            {
+                var rule = (FixItem)item.Tag;
+                _ruleChecks[rule.Name] = item.Index == IndexFixContinuationStyle && !_batchSettings &&
+                    LanguageAutoDetect.IsLanguageWithoutPeriods(_autoDetectGoogleLanguage) ? _oldFixContinuationStyleTicked : item.Checked;
             }
         }
 
@@ -492,7 +501,6 @@ namespace Nikse.SubtitleEdit.Forms
             labelStartTimeWarning.Text = string.Empty;
             labelDurationWarning.Text = string.Empty;
             labelNumberOfImportantLogMessages.Text = string.Empty;
-            labelLanguage2.Text = string.Empty;
             Encoding = Encoding.UTF8;
             _language = LanguageSettings.Current.FixCommonErrors;
             _languageGeneral = LanguageSettings.Current.General;
@@ -584,12 +592,14 @@ namespace Nikse.SubtitleEdit.Forms
             FixShortDisplayTimes.Language.FixShortDisplayTime = LanguageSettings.Current.FixCommonErrors.FixShortDisplayTime;
             FixShortDisplayTimes.Language.FixShortDisplayTimes = LanguageSettings.Current.FixCommonErrors.FixShortDisplayTimes;
             FixShortDisplayTimes.Language.UnableToFixTextXY = LanguageSettings.Current.FixCommonErrors.UnableToFixTextXY;
+            FixShortDisplayTimes.Language.StillTooShortNoRoomXYZW = ClassicLocalization.Text("Реплика {0} всё ещё слишком короткая: до следующей реплики больше нет места — {1} мс (минимум {2} мс): {3}", "Text number {0} is still too short - no more room before the next subtitle: {1} ms (min {2} ms): {3}");
+            FixShortDisplayTimes.Language.StillTooFastNoRoomXYZW = ClassicLocalization.Text("Реплика {0} всё ещё слишком быстрая: до следующей реплики больше нет места — {1} симв./с (максимум {2}): {3}", "Text number {0} is still too fast - no more room before the next subtitle: {1} chars/sec (max {2}): {3}");
             FixShortGaps.Language.FixShortGap = LanguageSettings.Current.FixCommonErrors.FixShortGap;
             FixShortGaps.Language.FixShortGaps = LanguageSettings.Current.FixCommonErrors.FixShortGaps;
-            FixShortLines.Language.MergeShortLine = LanguageSettings.Current.FixCommonErrors.MergeShortLine;
-            FixShortLinesAll.Language.MergeShortLineAll = LanguageSettings.Current.FixCommonErrors.MergeShortLineAll;
+            FixShortLines.Language.MergeShortLine = ClassicLocalization.Text("Убрать перенос строки (одно предложение)", "Remove line break (single sentence)");
+            FixShortLinesAll.Language.MergeShortLineAll = ClassicLocalization.Text("Убрать перенос строки (кроме диалогов)", "Remove line break (all except dialogs)");
             FixShortLinesAll.Language.RemoveLineBreaks = LanguageSettings.Current.FixCommonErrors.RemoveLineBreaks;
-            FixShortLinesPixelWidth.Language.UnbreakShortLine = LanguageSettings.Current.FixCommonErrors.UnbreakShortLinePixelWidth;
+            FixShortLinesPixelWidth.Language.UnbreakShortLine = ClassicLocalization.Text("Убрать перенос строки (ширина в пикселях)", "Remove line break (pixel width)");
             FixShortLinesPixelWidth.Language.RemoveLineBreaks = LanguageSettings.Current.FixCommonErrors.RemoveLineBreaksPixelWidth;
             FixSpanishInvertedQuestionAndExclamationMarks.Language.FixSpanishInvertedQuestionAndExclamationMarks = LanguageSettings.Current.FixCommonErrors.FixSpanishInvertedQuestionAndExclamationMarks;
             FixStartWithUppercaseLetterAfterColon.Language.StartWithUppercaseLetterAfterColon = LanguageSettings.Current.FixCommonErrors.StartWithUppercaseLetterAfterColon;
@@ -731,7 +741,9 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             MakeSureNameListIsLoaded();
-            _abbreviationList = new HashSet<string>();
+            var language = LanguageAutoDetect.AutoDetectGoogleLanguage(Subtitle);
+            _abbreviationList = new HashSet<string>(Nikse.SubtitleEdit.Core.Dictionaries.AbbreviationList.Load(
+                Configuration.DictionariesDirectory, language), StringComparer.OrdinalIgnoreCase);
             foreach (string name in _nameList)
             {
                 if (name.EndsWith('.'))
@@ -829,9 +841,7 @@ namespace Nikse.SubtitleEdit.Forms
             buttonBack.Enabled = true;
             buttonNextFinish.Text = _languageGeneral.Ok;
             buttonNextFinish.Enabled = _hasFixesBeenMade || _linesDeletedOrMerged;
-            groupBoxStep1.Visible = false;
-            comboBoxLanguage.Enabled = false;
-            groupBox2.Visible = true;
+            ShowVerification(true);
             listViewFixes.Sort();
             subtitleListView1.Fill(FixedSubtitle);
             if (listViewFixes.Items.Count > 0)
@@ -845,6 +855,36 @@ namespace Nikse.SubtitleEdit.Forms
         }
 
         private void RunSelectedActions()
+        {
+            var languagePickerEnabled = comboBoxLanguage.Enabled;
+            comboBoxLanguage.Enabled = false;
+            try
+            {
+                RunSelectedActionsCore();
+            }
+            finally
+            {
+                comboBoxLanguage.Enabled = languagePickerEnabled;
+            }
+        }
+
+        private void ShowVerification(bool verify)
+        {
+            var active = verify ? groupBox2 : groupBoxStep1;
+            if (comboBoxLanguage.Parent != active)
+            {
+                active.Controls.Add(labelLanguage);
+                active.Controls.Add(comboBoxLanguage);
+                labelLanguage.BringToFront();
+                comboBoxLanguage.BringToFront();
+            }
+
+            groupBoxStep1.Visible = !verify;
+            groupBox2.Visible = verify;
+            active.BringToFront();
+        }
+
+        private void RunSelectedActionsCore()
         {
             subtitleListView1.BeginUpdate();
             _newLog.Clear();
@@ -1029,7 +1069,7 @@ namespace Nikse.SubtitleEdit.Forms
         {
             using (var goToLine = new GoToLine())
             {
-                goToLine.Initialize(1, subtitleListView1.Items.Count);
+                goToLine.Initialize(subtitleListView1);
                 if (goToLine.ShowDialog(this) == DialogResult.OK)
                 {
                     subtitleListView1.SelectNone();
@@ -1042,6 +1082,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void SaveConfiguration()
         {
+            RememberRuleChecks();
             var ce = Configuration.Settings.CommonErrors;
 
             ce.EmptyLinesTicked = listView1.Items[IndexRemoveEmptyLines].Checked;
@@ -1073,20 +1114,20 @@ namespace Nikse.SubtitleEdit.Forms
             ce.FixDoubleDashTicked = listView1.Items[IndexFixDoubleDash].Checked;
             ce.FixDoubleGreaterThanTicked = listView1.Items[IndexFixDoubleGreaterThan].Checked;
             ce.FixContinuationStyleTicked = listView1.Items[IndexFixContinuationStyle].Checked;
-            if (LanguageAutoDetect.IsLanguageWithoutPeriods(Language))
+            if (!_batchSettings && LanguageAutoDetect.IsLanguageWithoutPeriods(Language))
             {
                 ce.FixContinuationStyleTicked = _oldFixContinuationStyleTicked;
             }
 
-            if (Configuration.Settings.General.ContinuationStyle == ContinuationStyle.None)
+            if (_batchSettings || Configuration.Settings.General.ContinuationStyle == ContinuationStyle.None)
             {
                 ce.FixEllipsesStartTicked = listView1.Items[IndexFixEllipsesStart].Checked;
             }
 
             ce.FixMissingOpenBracketTicked = listView1.Items[IndexFixMissingOpenBracket].Checked;
-            if (_indexAloneLowercaseIToUppercaseIEnglish >= 0)
+            if (_ruleChecks.TryGetValue(_language.FixLowercaseIToUppercaseI, out var fixEnglish))
             {
-                ce.AloneLowercaseIToUppercaseIEnglishTicked = listView1.Items[_indexAloneLowercaseIToUppercaseIEnglish].Checked;
+                ce.AloneLowercaseIToUppercaseIEnglishTicked = fixEnglish;
             }
 
             ce.FixOcrErrorsViaReplaceListTicked = listView1.Items[IndexFixOcrErrorsViaReplaceList].Checked;
@@ -1094,19 +1135,19 @@ namespace Nikse.SubtitleEdit.Forms
             ce.FixDialogsOnOneLineTicked = listView1.Items[IndexDialogsOnOneLine].Checked;
             ce.RemoveDialogFirstLineInNonDialogs = listView1.Items[IndexRemoveDashFirstLine].Checked;
             ce.NormalizeStringsTicked = listView1.Items[IndexNormalizeStrings].Checked;
-            if (_danishLetterIIndex >= 0)
+            if (_ruleChecks.TryGetValue(_language.FixDanishLetterI, out var fixDanish))
             {
-                ce.DanishLetterITicked = listView1.Items[_danishLetterIIndex].Checked;
+                ce.DanishLetterITicked = fixDanish;
             }
 
-            if (_turkishAnsiIndex >= 0)
+            if (_ruleChecks.TryGetValue(_language.FixTurkishAnsi, out var fixTurkish))
             {
-                ce.TurkishAnsiTicked = listView1.Items[_turkishAnsiIndex].Checked;
+                ce.TurkishAnsiTicked = fixTurkish;
             }
 
-            if (_spanishInvertedQuestionAndExclamationMarksIndex >= 0)
+            if (_ruleChecks.TryGetValue(_language.FixSpanishInvertedQuestionAndExclamationMarks, out var fixSpanish))
             {
-                ce.SpanishInvertedQuestionAndExclamationMarksTicked = listView1.Items[_spanishInvertedQuestionAndExclamationMarksIndex].Checked;
+                ce.SpanishInvertedQuestionAndExclamationMarksTicked = fixSpanish;
             }
 
             Configuration.Settings.Save();
@@ -1120,8 +1161,7 @@ namespace Nikse.SubtitleEdit.Forms
             _onlyListFixes = true;
             buttonBack.Enabled = false;
             buttonNextFinish.Text = _language.Next;
-            groupBox2.Visible = false;
-            groupBoxStep1.Visible = true;
+            ShowVerification(false);
             ShowStatus(string.Empty);
             listViewFixes.Items.Clear();
 
@@ -1131,6 +1171,11 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ButtonCancelClick(object sender, EventArgs e)
         {
+            if (_batchSettings)
+            {
+                Configuration.Settings.Tools.BatchConvertLanguage = Language;
+            }
+
             SaveConfiguration();
         }
 
@@ -1262,6 +1307,7 @@ namespace Nikse.SubtitleEdit.Forms
                     // update _subtitle + listview
                     currentParagraph.EndTime.TotalMilliseconds = currentParagraph.StartTime.TotalMilliseconds + ((double)numericUpDownDuration.Value * TimeCode.BaseUnit);
                     subtitleListView1.SetDuration(firstSelectedIndex, currentParagraph, FixedSubtitle.GetParagraphOrDefault(firstSelectedIndex + 1));
+                    EnableOkButton();
                 }
             }
         }
@@ -1308,7 +1354,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void UpdateListSyntaxColoring()
         {
-            if (FixedSubtitle == null || FixedSubtitle.Paragraphs.Count == 0 || _subtitleListViewIndex < 0 || _subtitleListViewIndex >= Subtitle.Paragraphs.Count)
+            if (FixedSubtitle == null || _subtitleListViewIndex < 0 || _subtitleListViewIndex >= FixedSubtitle.Paragraphs.Count)
             {
                 return;
             }
@@ -1323,22 +1369,17 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void MaskedTextBox_TextChanged(object sender, EventArgs e)
         {
-            if (_subtitleListViewIndex >= 0 &&
-                timeUpDownStartTime.TimeCode != null &&
-                FixedSubtitle.Paragraphs.Count > 0 &&
+            var cue = FixedSubtitle?.GetParagraphOrDefault(_subtitleListViewIndex);
+            if (cue != null &&
+                timeUpDownStartTime.TimeCode is TimeCode startTime &&
                 subtitleListView1.SelectedItems.Count > 0)
             {
-                TimeCode startTime = timeUpDownStartTime.TimeCode;
-                labelStartTimeWarning.Text = string.Empty;
-                labelDurationWarning.Text = string.Empty;
-
+                cue.EndTime.TotalMilliseconds += startTime.TotalMilliseconds - cue.StartTime.TotalMilliseconds;
+                cue.StartTime.TotalMilliseconds = startTime.TotalMilliseconds;
+                subtitleListView1.SetStartTimeAndDuration(_subtitleListViewIndex, cue,
+                    FixedSubtitle.GetParagraphOrDefault(_subtitleListViewIndex + 1), FixedSubtitle.GetParagraphOrDefault(_subtitleListViewIndex - 1));
                 UpdateOverlapErrors();
-
-                // update _subtitle + listview
-                FixedSubtitle.Paragraphs[_subtitleListViewIndex].EndTime.TotalMilliseconds +=
-                    (startTime.TotalMilliseconds - FixedSubtitle.Paragraphs[_subtitleListViewIndex].StartTime.TotalMilliseconds);
-                FixedSubtitle.Paragraphs[_subtitleListViewIndex].StartTime = startTime;
-                subtitleListView1.SetStartTimeAndDuration(_subtitleListViewIndex, FixedSubtitle.Paragraphs[_subtitleListViewIndex], FixedSubtitle.GetParagraphOrDefault(_subtitleListViewIndex + 1), FixedSubtitle.GetParagraphOrDefault(_subtitleListViewIndex - 1));
+                EnableOkButton();
             }
         }
 
@@ -1862,28 +1903,41 @@ namespace Nikse.SubtitleEdit.Forms
                     }
                 }
 
-                InitializeLanguageNames();
+                InitializeLanguageNames(_batchSettings ? new LanguageItem(null, "-Auto-") : null);
                 return;
             }
 
-            if (Subtitle != null)
+            if (Subtitle != null && comboBoxLanguage.SelectedItem is LanguageItem ci)
             {
-                if (comboBoxLanguage.SelectedItem is LanguageItem ci)
+                if (!_batchSettings)
                 {
-                    _autoDetectGoogleLanguage = ci.Code.TwoLetterISOLanguageName;
+                    RememberRuleChecks();
+                }
+
+                _autoDetectGoogleLanguage = ci.Code?.TwoLetterISOLanguageName ?? string.Empty;
+                if (!_batchSettings)
+                {
                     AddFixActions(ci.Code.GetThreeLetterIsoLanguageName());
+                    if (buttonBack.Enabled)
+                    {
+                        _totalErrors = 0;
+                        ButtonRefreshFixesClick(null, EventArgs.Empty);
+                    }
                 }
             }
-            labelLanguage2.Text = comboBoxLanguage.Text;
         }
 
         private void comboBoxLanguage_Enter(object sender, EventArgs e)
         {
-            SaveConfiguration();
+            if (!_batchSettings)
+            {
+                SaveConfiguration();
+            }
         }
 
         private void buttonResetDefault_Click(object sender, EventArgs e)
         {
+            _ruleChecks.Clear();
             Configuration.Settings.CommonErrors.LoadUserDefaultFixes(Configuration.Settings.CommonErrors.DefaultFixes);
             AddFixActions(CultureInfo.GetCultureInfo(_autoDetectGoogleLanguage).GetThreeLetterIsoLanguageName());
         }

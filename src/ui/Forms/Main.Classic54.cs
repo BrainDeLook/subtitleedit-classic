@@ -47,10 +47,11 @@ namespace Nikse.SubtitleEdit.Forms
         private void InitializeClassic54()
         {
             InitializeClassicEditor54();
+            InitializeClassicYttMenus();
             var ytt = NavigationAction(fileToolStripMenuItem.DropDownItems, "classicYttStyles", "Стили YouTube timed text…", "YouTube timed text styles…", () =>
             {
                 if (!(GetCurrentSubtitleFormat() is Nikse.SubtitleEdit.Core.SubtitleFormats.YouTubeTimedText)) return;
-                using (var form = new ClassicYttStyles(_subtitle.Header))
+                using (var form = new ClassicYttStyles(_subtitle.Header, _subtitle))
                 {
                     if (form.ShowDialog(this) != DialogResult.OK) return;
                     MakeHistoryForUndo("Before editing YouTube timed text styles"); _subtitle.Header = form.Header;

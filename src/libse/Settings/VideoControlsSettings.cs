@@ -34,6 +34,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public Color WaveformSelectedColor { get; set; }
         public Color WaveformBackgroundColor { get; set; }
         public Color WaveformTextColor { get; set; }
+        public Color WaveformOriginalTextColor { get; set; } = Color.LightSkyBlue;
         public Color WaveformCursorColor { get; set; }
         public Color WaveformChaptersColor { get; set; }
         public int WaveformTextSize { get; set; }
@@ -44,6 +45,8 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public bool WaveformLabelShowCodec { get; set; }
         public bool GenerateSpectrogram { get; set; }
         public string SpectrogramAppearance { get; set; }
+        public Nikse.SubtitleEdit.Core.Common.ClassicWaveformStyle WaveformDrawStyle { get; set; }
+        public bool UseSkiaWaveformRenderer { get; set; } = true;
 
         public int SpectrogramWaveformOpacity { get; set; }
         public int WaveformMinimumSampleRate { get; set; }

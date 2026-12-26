@@ -23,6 +23,7 @@ namespace Nikse.SubtitleEdit.Forms
         private readonly Label _status = new Label { AutoSize = true, MaximumSize = new Size(880, 0) };
         private readonly DataGridView _preview = new DataGridView { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, RowHeadersVisible = false };
         private CancellationTokenSource _operation;
+        private bool _closeRequested;
         private AudioSubtitleSync.Result _result;
         public Subtitle EditedSubtitle { get; private set; }
 
@@ -56,9 +57,20 @@ namespace Nikse.SubtitleEdit.Forms
                 DialogResult = DialogResult.OK;
             };
             _cancel.Click += (s, e) => { if (_operation != null) _operation.Cancel(); else Close(); };
-            FormClosing += (s, e) => { if (_operation != null) { e.Cancel = true; _operation.Cancel(); } };
+            FormClosing += (s, e) => { if (_operation != null) { e.Cancel = true; _closeRequested = true; _operation.Cancel(); } };
             _offset.ValueChanged += (s, e) => _apply.Enabled = false; _rates.CheckedChanged += (s, e) => _apply.Enabled = false;
             UiUtil.FixFonts(this);
+            Load += (_, _) =>
+            {
+                var available = Screen.FromControl(this).WorkingArea;
+                MaximumSize = available.Size;
+                if (Right > available.Right || Bottom > available.Bottom)
+                {
+                    Location = new Point(Math.Max(available.Left, available.Right - Width), Math.Max(available.Top, available.Bottom - Height));
+                }
+            };
+            KeyPreview = true;
+            KeyDown += (sender, args) => { if (args.KeyData == UiUtil.HelpKeys) { using (var help = new ClassicEditorHelp55(ClassicEditorHelpTopic55.SyncToAudio)) help.ShowDialog(this); args.SuppressKeyPress = true; } };
         }
         private static string L(string ru, string en) => ClassicAssistedText.L(ru, en);
         private async Task Analyze()
@@ -79,7 +91,7 @@ namespace Nikse.SubtitleEdit.Forms
             }
             catch (OperationCanceledException) { _status.Text = L("Отменено", "Cancelled"); }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException) { _status.Text = ex.Message; }
-            finally { _operation.Dispose(); _operation = null; _analyze.Enabled = _rates.Enabled = _offset.Enabled = true; }
+            finally { _operation.Dispose(); _operation = null; _analyze.Enabled = _rates.Enabled = _offset.Enabled = true; if (_closeRequested) Close(); }
         }
     }
 }

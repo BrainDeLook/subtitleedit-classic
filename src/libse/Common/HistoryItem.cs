@@ -22,6 +22,8 @@ namespace Nikse.SubtitleEdit.Core.Common
         public string RedoFileName { get; set; }
         public DateTime RedoFileModified { get; set; }
         public string RedoOriginalFileName { get; set; }
+        public long? VideoOffsetBefore { get; set; }
+        public long? VideoOffsetAfter { get; set; }
         public int LineIndex { get; set; }
         public int LinePosition { get; set; }
         public int LinePositionOriginal { get; set; }

@@ -31,6 +31,25 @@ namespace Nikse.SubtitleEdit.Logic
         }
         public void Set(Subtitle document,IEnumerable<string> names)
         {Get(document);_names=names.Where(n=>!string.IsNullOrEmpty(n)).Distinct().Concat(_names).Distinct().ToList();}
+
+        public void Rename(Subtitle document, string oldName, string newName)
+        {
+            Get(document);
+            var index = _names.IndexOf(oldName);
+            if (index < 0 || oldName == newName)
+            {
+                return;
+            }
+
+            if (_names.Contains(newName))
+            {
+                _names.RemoveAt(index);
+            }
+            else
+            {
+                _names[index] = newName;
+            }
+        }
     }
     public static class ClassicCuePickerData
     {

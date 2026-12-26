@@ -28,8 +28,19 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                 if(dialog.ShowDialog(this)!=DialogResult.OK)return false;
                 grid.EndEdit();var merges=new HashSet<int>();_silentSpeechRows.Clear();
                 for(int i=0;i<suggestions.Count;i++)if((bool?)grid.Rows[i].Cells[0].Value==true)
-                {var item=suggestions[i];if(item.Noise)_silentSpeechRows.Add(ClassicTtsPreparation.Key(_subtitle.Paragraphs[item.Index]));else merges.Add(item.Index);}
-                if(merges.Count>0){var merged=ClassicTtsPreparation.Apply(_subtitle,merges,language);_subtitle.Paragraphs.Clear();_subtitle.Paragraphs.AddRange(merged.Paragraphs);}
+                {var item=suggestions[i];if (item.Noise)
+                    {
+                        var paragraph = _subtitle.Paragraphs[item.Index];
+                        if (SpokenTextOverride(paragraph) == null || paragraph.IsComment) _silentSpeechRows.Add(ClassicTtsPreparation.Key(paragraph));
+                    }
+                    else merges.Add(item.Index);}
+                if (merges.Count > 0)
+                {
+                    var merged = ClassicTtsPreparation.Apply(_subtitle, merges, language);
+                    MergeSpokenTextOverrides(merges);
+                    _subtitle.Paragraphs.Clear();
+                    _subtitle.Paragraphs.AddRange(merged.Paragraphs);
+                }
                 return true;
             }
         }

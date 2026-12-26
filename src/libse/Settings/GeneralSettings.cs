@@ -4,6 +4,7 @@ using System.Drawing;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Common.TextLengthCalculator;
 using Nikse.SubtitleEdit.Core.Enums;
+using Nikse.SubtitleEdit.Core.SubtitleFormats;
 
 namespace Nikse.SubtitleEdit.Core.Settings
 {
@@ -27,6 +28,15 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public bool ShowToolbarNetflixGlyphCheck { get; set; }
         public bool ShowToolbarBeautifyTimeCodes { get; set; }
         public bool ShowToolbarSettings { get; set; }
+        public bool ShowToolbarEncoding { get; set; } = true;
+        public string ExtraCasingNames { get; set; } = string.Empty;
+        public bool ShowToolbarLayout { get; set; } = true;
+        public bool ShowToolbarStyleManager { get; set; } = true;
+        public bool ShowToolbarAssProperties { get; set; } = true;
+        public bool ShowToolbarAttachments { get; set; } = true;
+        public bool ShowToolbarMultipleReplace { get; set; }
+        public bool ShowToolbarPointSync { get; set; }
+        public bool ShowToolbarFormat { get; set; } = true;
         public bool ShowToolbarHelp { get; set; }
 
         public int LayoutNumber { get; set; }
@@ -82,7 +92,15 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public int MergeLinesShorterThan { get; set; }
         public int SubtitleMinimumDisplayMilliseconds { get; set; }
         public int SubtitleMaximumDisplayMilliseconds { get; set; }
-        public int MinimumMillisecondsBetweenLines { get; set; }
+        public int ConfiguredMinimumGapMilliseconds { get; private set; }
+        public int? MinimumFramesBetweenLines { get; set; }
+        public int MinimumMillisecondsBetweenLines
+        {
+            get => (UseTimeFormatHHMMSSFF || UseAbsoluteFrameNumbers) && MinimumFramesBetweenLines.HasValue
+                ? SubtitleFormat.FramesToMilliseconds(MinimumFramesBetweenLines.Value, CurrentFrameRate)
+                : ConfiguredMinimumGapMilliseconds;
+            set => ConfiguredMinimumGapMilliseconds = value;
+        }
         public int SetStartEndHumanDelay { get; set; }
         public bool AutoWrapLineWhileTyping { get; set; }
         public double SubtitleMaximumCharactersPerSeconds { get; set; }
@@ -124,6 +142,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public string ListViewLineSeparatorString { get; set; }
         public int ListViewDoubleClickAction { get; set; }
         public string SaveAsUseFileNameFrom { get; set; }
+        public SaveAsLanguageAppendType SaveAsAppendLanguageCode { get; set; }
         public string UppercaseLetters { get; set; }
         public int DefaultAdjustMilliseconds { get; set; }
         public bool AutoRepeatOn { get; set; }
@@ -138,6 +157,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public bool AllowEditOfOriginalSubtitle { get; set; }
         public bool PromptDeleteLines { get; set; }
         public bool Undocked { get; set; }
+        public string UndockedSinglePanel { get; set; } = string.Empty;
         public string UndockedVideoPosition { get; set; }
         public bool UndockedVideoFullscreen { get; set; }
         public string UndockedWaveformPosition { get; set; }
@@ -194,6 +214,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public string MpvPreviewTextOpaqueBoxStyle { get; set; }
         public string MpvPreviewTextAlignment { get; set; }
         public int MpvPreviewTextMarginVertical { get; set; }
+        public int MpvPreviewTextMarginHorizontal { get; set; } = 10;
         public string MpcHcLocation { get; set; }
         public string MkvMergeLocation { get; set; }
         public bool UseFFmpegForWaveExtraction { get; set; }
@@ -202,6 +223,30 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public string FFmpegSceneThreshold { get; set; }
         public bool UseTimeFormatHHMMSSFF { get; set; }
         public bool UseAbsoluteFrameNumbers { get; set; }
+
+        public void SetTimeCodeDisplayMode(int mode)
+        {
+            var wasFrameMode = UseTimeFormatHHMMSSFF || UseAbsoluteFrameNumbers;
+            var frameMode = mode is 1 or 2;
+            if (wasFrameMode != frameMode)
+            {
+                if (frameMode)
+                    MinimumFramesBetweenLines = SubtitleFormat.MillisecondsToFrames(ConfiguredMinimumGapMilliseconds, CurrentFrameRate);
+                else
+                    ConfiguredMinimumGapMilliseconds = MinimumMillisecondsBetweenLines;
+
+                foreach (var profile in Profiles)
+                {
+                    if (frameMode)
+                        profile.MinimumFramesBetweenLines = SubtitleFormat.MillisecondsToFrames(profile.MinimumMillisecondsBetweenLines, CurrentFrameRate);
+                    else if (profile.MinimumFramesBetweenLines.HasValue)
+                        profile.MinimumMillisecondsBetweenLines = SubtitleFormat.FramesToMilliseconds(profile.MinimumFramesBetweenLines.Value, CurrentFrameRate);
+                }
+            }
+
+            UseAbsoluteFrameNumbers = mode == 2;
+            UseTimeFormatHHMMSSFF = mode == 1;
+        }
         public bool StoreTimesOnVideoFrames { get; set; }
         public int SplitBehavior { get; set; }
         public bool SplitRemovesDashes { get; set; }
@@ -252,6 +297,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public Color LastColorPickerDropper { get; set; }
         public string ToolbarIconTheme { get; set; }
         public bool UseDarkTheme { get; set; }
+        public bool UseBrownForestTheme { get; set; }
         public bool DarkThemeShowListViewGridLines { get; set; }
         public bool ShowBetaStuff { get; set; }
         public bool DebugTranslationSync { get; set; }
@@ -459,7 +505,8 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 SubtitleMinimumDisplayMilliseconds = SubtitleMinimumDisplayMilliseconds,
                 SubtitleMaximumWordsPerMinute = (decimal)SubtitleMaximumWordsPerMinute,
                 CpsLineLengthStrategy = CpsLineLengthStrategy,
-                MinimumMillisecondsBetweenLines = MinimumMillisecondsBetweenLines,
+                MinimumMillisecondsBetweenLines = ConfiguredMinimumGapMilliseconds,
+                MinimumFramesBetweenLines = MinimumFramesBetweenLines,
                 DialogStyle = DialogStyle,
                 ContinuationStyle = ContinuationStyle
             });

@@ -65,8 +65,9 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         private static string EncodeTimeCode(TimeCode timeCode)
         {
-            int seconds = (int)Math.Round(timeCode.Seconds + timeCode.Milliseconds / 1000.0);
-            return $"{timeCode.Hours:00}:{timeCode.Minutes:00}:{seconds:00}";
+            // round to whole seconds on the total so 59.6s carries into the minute instead of writing ":60"
+            var rounded = new TimeCode(Math.Round(timeCode.TotalMilliseconds / 1000.0) * 1000.0);
+            return $"{rounded.Hours:00}:{rounded.Minutes:00}:{rounded.Seconds:00}";
         }
 
         public override void LoadSubtitle(Subtitle subtitle, List<string> lines, string fileName)
@@ -76,7 +77,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             foreach (string line in lines)
             {
                 string s = line.Trim();
-                if (s.Length > 4 && s[2] == ':' && RegexTimeCodes.Match(s).Success)
+                if (s.Length > 4 && s[2] == ':' && RegexTimeCodes.IsMatch(s))
                 {
                     if (p != null && !string.IsNullOrEmpty(p.Text))
                     {
@@ -103,7 +104,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                         _errorCount++;
                     }
                 }
-                else if (p != null && RegexNumberAndText.Match(s).Success)
+                else if (p != null && RegexNumberAndText.IsMatch(s))
                 {
                     if (p.Text.Length > 1000)
                     {
@@ -130,6 +131,11 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 if (next != null)
                 {
                     paragraph.EndTime.TotalMilliseconds = next.StartTime.TotalMilliseconds - 1;
+                }
+                else
+                {
+                    // the last cue has no successor - it reloaded with EndTime 0
+                    paragraph.EndTime.TotalMilliseconds = paragraph.StartTime.TotalMilliseconds + Utilities.GetOptimalDisplayMilliseconds(paragraph.Text);
                 }
                 index++;
             }

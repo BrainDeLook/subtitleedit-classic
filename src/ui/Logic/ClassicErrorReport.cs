@@ -11,7 +11,7 @@ using Nikse.SubtitleEdit.Core.SubtitleFormats;
 
 namespace Nikse.SubtitleEdit.Logic
 {
-    public enum ClassicLineErrorType { TooManyLines, ReadingSpeed, TooShort, TooLong, LineTooLong, LineTooWide, Overlap, GapTooShort, WordsPerMinute, MissingTimeCodes, CustomRule }
+    public enum ClassicLineErrorType { TooManyLines, ReadingSpeed, TooShort, TooLong, LineTooLong, LineTooWide, Overlap, GapTooShort, WordsPerMinute, MissingTimeCodes, CustomRule, ZeroDuration, DoublePunctuation, DoubleSpace, Asterisk }
     public sealed class ClassicLineError
     {
         public int Number { get; set; }
@@ -43,32 +43,60 @@ namespace Nikse.SubtitleEdit.Logic
                 case ClassicLineErrorType.GapTooShort: return L("Короткий зазор", "Gap too short");
                 case ClassicLineErrorType.WordsPerMinute: return L("Слов в минуту", "Words per minute");
                 case ClassicLineErrorType.CustomRule: return L("Пользовательское правило", "Custom rule");
+                case ClassicLineErrorType.ZeroDuration: return L("Нулевая или отрицательная длительность", "Zero or negative duration");
+                case ClassicLineErrorType.DoublePunctuation: return L("Повтор знака препинания", "Doubled punctuation");
+                case ClassicLineErrorType.DoubleSpace: return L("Двойной пробел", "Double space");
+                case ClassicLineErrorType.Asterisk: return L("Звёздочка в тексте", "Asterisk in text");
                 default: return L("Нет тайм-кода", "Missing time code");
             }
         }
-        public static string ColorHex(ClassicLineErrorType type) => new[]{"#E84393","#E8912D","#F1C40F","#9B59B6","#3498DB","#2980B9","#E74C3C","#1ABC9C","#D35400","#C0392B","#8E44AD"}[(int)type];
+        public static string ColorHex(ClassicLineErrorType type) => new[]{"#E84393","#E8912D","#F1C40F","#9B59B6","#3498DB","#2980B9","#E74C3C","#1ABC9C","#D35400","#C0392B","#8E44AD","#B83036","#AC5A2A","#348379","#6E47A2"}[(int)type];
+
+        internal static bool HasZeroDuration(Paragraph cue) => !cue.StartTime.IsMaxTime && !cue.EndTime.IsMaxTime &&
+            Math.Round(cue.DurationTotalMilliseconds, 3, MidpointRounding.AwayFromZero) <= 0;
+
+        internal static IEnumerable<(ClassicLineErrorType Type, string Detail)> TextQuality(string plainText, bool flagAsterisk)
+        {
+            var punctuation = TextQualityChecker.FindDoublePunctuation(plainText);
+            if (punctuation >= 0)
+                yield return (ClassicLineErrorType.DoublePunctuation, TextQualityChecker.Excerpt(plainText, punctuation, 2));
+            var space = TextQualityChecker.FindDoubleSpace(plainText);
+            if (space >= 0)
+                yield return (ClassicLineErrorType.DoubleSpace, TextQualityChecker.Excerpt(plainText, space, 2));
+            var asterisk = flagAsterisk ? TextQualityChecker.FindAsterisk(plainText) : -1;
+            if (asterisk >= 0)
+                yield return (ClassicLineErrorType.Asterisk, TextQualityChecker.Excerpt(plainText, asterisk, 1));
+        }
         public static List<ClassicLineError> Analyze(Subtitle source,SubtitleFormat format,string fileName=null)
         {
             var result=new List<ClassicLineError>(); var settings=Configuration.Settings; var rules=settings.General; var switches=settings.Tools;
+            var flagAsterisk = ClassicEditor55Settings.Load().FlagAsterisk;
             var teletext=(format?.Name=="DVB Teletext") || (format is Ebu && ((source.Header??"").Length==1024 ? source.Header[11]!='0' : source.Paragraphs.Any(p=>(p.Text??"").IndexOf("<font color",StringComparison.OrdinalIgnoreCase)>=0)));
             for(int i=0;i<source.Paragraphs.Count;i++)
             {
-                var p=source.Paragraphs[i]; var snapshot=new Paragraph(p,false); var lines=HtmlUtil.RemoveHtmlTags(p.Text??"",true).SplitToLines();
+                var p=source.Paragraphs[i]; var snapshot=new Paragraph(p,false); var plainText=HtmlUtil.RemoveHtmlTags(p.Text??"",true); var lines=plainText.SplitToLines();
                 Action<ClassicLineErrorType,string> add=(type,detail)=>result.Add(new ClassicLineError {Number=i+1,FileName=fileName??source.FileName??"",Type=type,Detail=detail,Cue=snapshot});
                 var custom = ClassicCustomErrorRules.Match(p.Text); if (custom != null) add(ClassicLineErrorType.CustomRule, custom);
+                foreach (var (type, detail) in TextQuality(plainText, flagAsterisk)) add(type, detail);
+                var zeroDuration = HasZeroDuration(p);
+                if (zeroDuration) add(ClassicLineErrorType.ZeroDuration, $"{p.DurationTotalMilliseconds:0.###} ms");
                 if(p.StartTime.IsMaxTime || p.EndTime.IsMaxTime)add(ClassicLineErrorType.MissingTimeCodes,L("Не задано начало или конец", "Start or end time is not set"));
                 else if(p.WordsPerMinute>rules.SubtitleMaximumWordsPerMinute)add(ClassicLineErrorType.WordsPerMinute,Math.Round(p.WordsPerMinute,1)+" > "+rules.SubtitleMaximumWordsPerMinute);
                 if(switches.ListViewSyntaxMoreThanXLines && p.NumberOfLines>rules.MaxNumberOfLines) add(ClassicLineErrorType.TooManyLines,p.NumberOfLines+" > "+rules.MaxNumberOfLines);
                 if(switches.ListViewSyntaxColorDurationSmall && !p.StartTime.IsMaxTime && !p.EndTime.IsMaxTime)
                 {
                     var cps=p.GetCharactersPerSecond(); if(cps>rules.SubtitleMaximumCharactersPerSeconds)add(ClassicLineErrorType.ReadingSpeed,Math.Round(cps,1).ToString(CultureInfo.CurrentCulture)+" > "+rules.SubtitleMaximumCharactersPerSeconds);
-                    if(p.DurationTotalMilliseconds<rules.SubtitleMinimumDisplayMilliseconds)add(ClassicLineErrorType.TooShort,Math.Round(p.DurationTotalMilliseconds,3)+" < "+rules.SubtitleMinimumDisplayMilliseconds+" ms");
+                    if(!zeroDuration && p.DurationTotalMilliseconds<rules.SubtitleMinimumDisplayMilliseconds)add(ClassicLineErrorType.TooShort,Math.Round(p.DurationTotalMilliseconds,3)+" < "+rules.SubtitleMinimumDisplayMilliseconds+" ms");
                 }
                 if(switches.ListViewSyntaxColorDurationBig && !p.StartTime.IsMaxTime && !p.EndTime.IsMaxTime && p.DurationTotalMilliseconds>rules.SubtitleMaximumDisplayMilliseconds)add(ClassicLineErrorType.TooLong,Math.Round(p.DurationTotalMilliseconds,3)+" > "+rules.SubtitleMaximumDisplayMilliseconds+" ms");
+                if (switches.ListViewSyntaxColorWideLines)
+                {
+                    var widest = TextWidth.WidestLine(p.Text, source.Header, p.Extra);
+                    if (widest > rules.SubtitleLineMaximumPixelWidth) add(ClassicLineErrorType.LineTooWide, $"{widest} > {rules.SubtitleLineMaximumPixelWidth} px");
+                }
                 foreach(var line in lines)
                 {
                     if(switches.ListViewSyntaxColorLongLines && line.CountCharacters(false)>rules.SubtitleLineMaximumLength)add(ClassicLineErrorType.LineTooLong,line.CountCharacters(false)+" > "+rules.SubtitleLineMaximumLength);
-                    if(switches.ListViewSyntaxColorWideLines) { var width=TextWidth.CalcPixelWidth(line); if(width>rules.SubtitleLineMaximumPixelWidth)add(ClassicLineErrorType.LineTooWide,width+" > "+rules.SubtitleLineMaximumPixelWidth+" px"); }
                     var teletextLimit=(p.Text??"").IndexOf("<font color=",StringComparison.OrdinalIgnoreCase)>=0?36:37;
                     if(teletext && line.Length>teletextLimit)add(ClassicLineErrorType.LineTooLong,L("Телетекст: ","Teletext: ")+line.Length+" > "+teletextLimit);
                 }
@@ -93,7 +121,24 @@ namespace Nikse.SubtitleEdit.Logic
         public static string[] Headers(bool batch) => (batch?new[]{L("Файл","File name")}:new string[0]).Concat(new[]{"#",L("Ошибка","Error"),L("Начало","Show"),L("Конец","Hide"),L("Подробности","Detail"),L("Текст","Text")}).ToArray();
         public static object[] Cells(ClassicLineError row,bool batch) => (batch?new object[]{row.FileName??""}:new object[0]).Concat(new object[]{row.Number,row.Category,row.Show,row.Hide,row.Detail,row.Text}).ToArray();
         private static string Flat(string s) => (s??"").Replace("\r\n"," ").Replace('\r',' ').Replace('\n',' ').Replace('\t',' ');
-        public static string Tsv(IEnumerable<ClassicLineError> rows,bool batch) => string.Join("\t",Headers(batch))+Environment.NewLine+string.Join(Environment.NewLine,rows.Select(r=>string.Join("\t",Cells(r,batch).Select(c=>Flat(Convert.ToString(c))))));
+        public static string Tsv(IEnumerable<ClassicLineError> rows, bool batch)
+        {
+            var output = new StringBuilder(string.Join("\t", Headers(batch))).AppendLine();
+            var first = true;
+            foreach (var row in rows)
+            {
+                if (!first) output.AppendLine();
+                first = false;
+                var cells = Cells(row, batch);
+                for (var i = 0; i < cells.Length; i++)
+                {
+                    if (i > 0) output.Append('\t');
+                    output.Append(Flat(Convert.ToString(cells[i])));
+                }
+            }
+
+            return output.ToString();
+        }
         public static string PlainText(IReadOnlyList<ClassicLineError> rows,string summary,string fileName,bool batch) => Title+Environment.NewLine+(fileName??"")+Environment.NewLine+summary+Environment.NewLine+Tsv(rows,batch);
         public static byte[] Xlsx(IEnumerable<ClassicLineError> rows,bool batch) => ClassicXlsxWriter.Create(Title,Headers(batch),rows.Select(r=>(IReadOnlyList<object>)Cells(r,batch)),batch?new double[]{40,6,22,14,14,32,80}:new double[]{6,22,14,14,32,80});
         private static string CsvCell(string text) => "\""+(text??"").Replace("\"","\"\"").Replace("\r","\\r").Replace("\n","\\n")+"\"";

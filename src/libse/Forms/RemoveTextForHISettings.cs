@@ -8,6 +8,18 @@ namespace Nikse.SubtitleEdit.Core.Forms
     public class RemoveTextForHISettings
     {
         public bool OnlyIfInSeparateLine { get; set; }
+        public HashSet<string> UppercaseWhitelist { get; private set; }
+
+        public void SetUppercaseWhitelist(string words)
+        {
+            UppercaseWhitelist = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in words.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var word = item.Trim();
+                if (word.Length > 0) UppercaseWhitelist.Add(word);
+            }
+        }
+
         public bool RemoveIfAllUppercase { get; set; }
         public bool RemoveTextBeforeColon { get; set; }
         public bool RemoveTextBeforeColonOnlyUppercase { get; set; }
@@ -29,6 +41,7 @@ namespace Nikse.SubtitleEdit.Core.Forms
         public RemoveTextForHISettings(Subtitle subtitle)
         {
             OnlyIfInSeparateLine = Configuration.Settings.RemoveTextForHearingImpaired.RemoveTextBetweenOnlySeparateLines;
+            SetUppercaseWhitelist(Configuration.Settings.RemoveTextForHearingImpaired.RemoveIfAllUppercaseWhitelist);
             RemoveIfAllUppercase = Configuration.Settings.RemoveTextForHearingImpaired.RemoveIfAllUppercase;
             RemoveTextBeforeColon = Configuration.Settings.RemoveTextForHearingImpaired.RemoveTextBeforeColon;
             RemoveTextBeforeColonOnlyUppercase = Configuration.Settings.RemoveTextForHearingImpaired.RemoveTextBeforeColonOnlyIfUppercase;

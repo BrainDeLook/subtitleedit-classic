@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Globalization;
 
 namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 {
@@ -24,6 +25,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
     public class Lrc : SubtitleFormat
     {
         private static readonly Regex RegexTimeCodes = new Regex(@"^\[\d+:\d\d\.\d\d\].*$", RegexOptions.Compiled);
+        private static readonly Regex RegexHeaderTag = new Regex(@"^\[[A-Za-z]+:.*\]$", RegexOptions.Compiled);
 
         public override string Extension => ".lrc";
 
@@ -64,26 +66,9 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         public override string ToText(Subtitle subtitle, string title)
         {
-            var header = RemoveSoftwareAndVersion(subtitle.Header);
             var sb = new StringBuilder();
-            if (!string.IsNullOrEmpty(header) && (header.Contains("[ar:") || header.Contains("[ti:") || header.Contains("[by:") || header.Contains("[id:")))
-            {
-                sb.AppendLine(header);
-            }
-            else if (!string.IsNullOrEmpty(title))
-            {
-                sb.AppendLine("[ti:" + title.Replace("[", string.Empty).Replace("]", string.Empty) + "]");
-            }
-
-            if (!header.Contains("[re:", StringComparison.Ordinal))
-            {
-                sb.AppendLine("[re: Subtitle Edit]");
-            }
-
-            if (!header.Contains("[ve:", StringComparison.Ordinal))
-            {
-                sb.AppendLine($"[ve: {Utilities.AssemblyVersion}]");
-            }
+            sb.Append(GetHeaderOrDefault(subtitle.Header, title, "Subtitle Edit"));
+            sb.AppendLine();
 
             const string timeCodeFormat = "[{0:00}:{1:00}.{2:00}]{3}";
             for (var i = 0; i < subtitle.Paragraphs.Count; i++)
@@ -107,32 +92,55 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 if (next == null || next.StartTime.TotalMilliseconds - p.EndTime.TotalMilliseconds > 100)
                 {
                     var tc = new TimeCode(p.EndTime.TotalMilliseconds);
-                    sb.AppendLine(string.Format(timeCodeFormat, tc.Hours * 60 + tc.Minutes, tc.Seconds, (int)Math.Round(tc.Milliseconds / 10.0), string.Empty));
+
+                    // Same carry the start time above does: rounding 999 ms gives 100, and the
+                    // ":00" format printed all three digits ("[01:04.100]") - a line RegexTimeCodes
+                    // rejects, so the end marker was lost on reload and malformed for LRC players.
+                    var endFraction = (int)Math.Round(tc.Milliseconds / 10.0);
+                    if (endFraction >= 100)
+                    {
+                        tc = new TimeCode(new TimeCode(tc.Hours, tc.Minutes, tc.Seconds, 0).TotalMilliseconds + 1000);
+                        endFraction = 0;
+                    }
+
+                    sb.AppendLine(string.Format(timeCodeFormat, tc.Hours * 60 + tc.Minutes, tc.Seconds, endFraction, string.Empty));
                 }
             }
 
             return sb.ToString().Trim();
         }
 
-        public static string RemoveSoftwareAndVersion(string s)
+        /// <summary>
+        /// The header to write: the tag lines the subtitle already has ([ti:], [ar:], [re:], ...),
+        /// exactly as they are, or - when it has none - a default header with the title and
+        /// the software/version stamp. A header read from a file is written back unchanged
+        /// (#15212). [offset:] is left out: the reader has already applied it to the time codes.
+        /// </summary>
+        public static string GetHeaderOrDefault(string header, string title, string software)
         {
-            if (string.IsNullOrEmpty(s))
-            {
-                return string.Empty;
-            }
-
             var sb = new StringBuilder();
-            foreach (var line in s.SplitToLines())
+            foreach (var line in (header ?? string.Empty).SplitToLines())
             {
-                if (line.Trim().StartsWith("[re:") || line.Trim().StartsWith("[ve:"))
+                var s = line.Trim();
+                if (RegexHeaderTag.IsMatch(s) && !s.StartsWith("[offset:", StringComparison.Ordinal))
                 {
-                    continue;
+                    sb.AppendLine(s);
                 }
-
-                sb.AppendLine(line.Trim());
             }
 
-            return sb.ToString().Trim();
+            if (sb.Length > 0)
+            {
+                return sb.ToString();
+            }
+
+            if (!string.IsNullOrEmpty(title))
+            {
+                sb.AppendLine("[ti:" + title.Replace("[", string.Empty).Replace("]", string.Empty) + "]");
+            }
+
+            sb.AppendLine($"[re: {software}]");
+            sb.AppendLine($"[ve: {Utilities.AssemblyVersion}]");
+            return sb.ToString();
         }
 
         public override void LoadSubtitle(Subtitle subtitle, List<string> lines, string fileName)
@@ -141,9 +149,10 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             var offsetInMilliseconds = 0.0d;
             var header = new StringBuilder();
             char[] splitChars = { ':', '.' };
-            foreach (var line in lines)
+            foreach (var rawLine in lines)
             {
-                if (line.StartsWith('[') && RegexTimeCodes.Match(line).Success)
+                var line = rawLine.TrimStart('\uFEFF');
+                if (line.StartsWith('[') && RegexTimeCodes.IsMatch(line))
                 {
                     var s = line.Substring(1, 8);
                     var parts = s.Split(splitChars, StringSplitOptions.RemoveEmptyEntries);
@@ -214,7 +223,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 else if (line.StartsWith("[offset:", StringComparison.Ordinal)) // [length:How long the song is]
                 {
                     var temp = line.Replace("[offset:", string.Empty).Replace("]", string.Empty).Replace("'", string.Empty).RemoveChar(' ').TrimEnd();
-                    if (double.TryParse(temp, out var d))
+                    if (double.TryParse(temp, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var d))
                     {
                         offsetInMilliseconds = d;
                     }
@@ -257,26 +266,13 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 }
             }
 
-            header = new StringBuilder(Lrc.RemoveSoftwareAndVersion(header.ToString()));
-            header.AppendLine();
-
-            if (!header.ToString().Contains("[re:", StringComparison.Ordinal))
-            {
-                header.AppendLine("[re: Subtitle Edit]");
-            }
-
-            if (!header.ToString().Contains("[ve:", StringComparison.Ordinal))
-            {
-                header.AppendLine($"[ve: {Utilities.AssemblyVersion}]");
-            }
-
             subtitle.Header = header.ToString();
 
             var max = subtitle.Paragraphs.Count;
             for (var i = 0; i < max; i++)
             {
                 var p = subtitle.Paragraphs[i];
-                while (RegexTimeCodes.Match(p.Text).Success)
+                while (RegexTimeCodes.IsMatch(p.Text))
                 {
                     var s = p.Text.Substring(1, 8);
                     p.Text = p.Text.Remove(0, 10).Trim();

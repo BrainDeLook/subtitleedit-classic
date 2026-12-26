@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Text;
 using System.Xml;
 
 namespace Nikse.SubtitleEdit.Core.SubtitleFormats
@@ -11,6 +10,8 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
     public class FinalCutProXml : SubtitleFormat
     {
         public override string Extension => ".xml";
+
+        public override bool StoresFrameNumbers => true;
 
         public override string Name => "Final Cut Pro Xml";
 
@@ -69,7 +70,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             int duration = 0;
             if (subtitle.Paragraphs.Count > 0)
             {
-                duration = (int)Math.Round(subtitle.Paragraphs[subtitle.Paragraphs.Count - 1].EndTime.TotalSeconds * Configuration.Settings.General.CurrentFrameRate);
+                duration = (int)Math.Round(subtitle.Paragraphs[subtitle.Paragraphs.Count - 1].EndTime.TotalSeconds * ToTimeCodeFrameRate(Configuration.Settings.General.CurrentFrameRate));
             }
 
             string xmlStructure =
@@ -410,9 +411,12 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
             const string newLine = "_____@___";
             int number = 1;
+
+            // The track structure only differs per font style (and the id number), so parse it
+            // once per style and clone it - parsing ~8 KB of XML per line dominated the save.
+            var templates = new Dictionary<string, XmlNode>();
             foreach (Paragraph p in subtitle.Paragraphs)
             {
-                XmlNode generatorItem = xml.CreateElement("generatoritem");
                 string fontStyle = "1"; //1==plain
                 var s = HtmlUtil.RemoveOpenCloseTags(p.Text, HtmlUtil.TagFont).Trim();
                 if ((s.StartsWith("<i><b>") && s.EndsWith("</b></i>")) || (s.StartsWith("<b><i>") && s.EndsWith("</i></b>")))
@@ -424,23 +428,31 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                     fontStyle = "3"; //3==italic
                 }
 
-                generatorItem.InnerXml = xmlTrackStructure.Replace("[NUMBER]", number.ToString()).Replace("[FONTSTYLE]", fontStyle).
-                    Replace("[FONTSIZE]", Configuration.Settings.SubtitleSettings.FcpFontSize.ToString(CultureInfo.InvariantCulture)).
-                    Replace("[FONTNAME]", Configuration.Settings.SubtitleSettings.FcpFontName).
-                    Replace("[NUMBER]", number.ToString(CultureInfo.InvariantCulture));
+                if (!templates.TryGetValue(fontStyle, out var template))
+                {
+                    XmlNode templateHolder = xml.CreateElement("generatoritem");
+                    templateHolder.InnerXml = xmlTrackStructure.Replace("[FONTSTYLE]", fontStyle).
+                        Replace("[FONTSIZE]", Configuration.Settings.SubtitleSettings.FcpFontSize.ToString(CultureInfo.InvariantCulture)).
+                        Replace("[FONTNAME]", Configuration.Settings.SubtitleSettings.FcpFontName);
+                    template = templateHolder.SelectSingleNode("generatoritem");
+                    templates.Add(fontStyle, template);
+                }
 
-                double frameRate = Configuration.Settings.General.CurrentFrameRate;
-                XmlNode start = generatorItem.SelectSingleNode("generatoritem/start");
+                var generatorItem = template.CloneNode(true);
+                generatorItem.Attributes["id"].Value = "Outline Text" + number.ToString(CultureInfo.InvariantCulture);
+
+                double frameRate = ToTimeCodeFrameRate(Configuration.Settings.General.CurrentFrameRate);
+                XmlNode start = generatorItem.SelectSingleNode("start");
                 start.InnerText = ((int)Math.Round(p.StartTime.TotalSeconds * frameRate)).ToString();
 
-                XmlNode end = generatorItem.SelectSingleNode("generatoritem/end");
+                XmlNode end = generatorItem.SelectSingleNode("end");
                 end.InnerText = ((int)Math.Round(p.EndTime.TotalSeconds * frameRate)).ToString();
 
-                XmlNode text = generatorItem.SelectSingleNode("generatoritem/effect/parameter[parameterid='str']/value");
+                XmlNode text = generatorItem.SelectSingleNode("effect/parameter[parameterid='str']/value");
                 text.InnerText = HtmlUtil.RemoveHtmlTags(p.Text);
                 text.InnerXml = text.InnerXml.Replace(Environment.NewLine, newLine);
 
-                trackNode.AppendChild(generatorItem.SelectSingleNode("generatoritem"));
+                trackNode.AppendChild(generatorItem);
                 number++;
             }
 
@@ -450,19 +462,46 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             return xmlAsText;
         }
 
+        /// <summary>
+        /// A Final Cut rate is a whole "timebase" plus an "ntsc" flag: timebase 24 with
+        /// ntsc TRUE means 23.976, timebase 30 with ntsc TRUE means 29.97. Ignoring the flag
+        /// read every NTSC file 0.1% too fast (about 3.6 seconds an hour) and flipped the
+        /// flag to FALSE when the file was saved again.
+        /// </summary>
+        private static double ApplyNtsc(double timebase, XmlNode rateNode)
+        {
+            var ntsc = rateNode?.SelectSingleNode("ntsc")?.InnerText;
+            if (!string.IsNullOrEmpty(ntsc) && ntsc.Trim().Equals("TRUE", StringComparison.OrdinalIgnoreCase))
+            {
+                return timebase * 1000.0 / 1001.0;
+            }
+
+            return timebase;
+        }
+
+        public override bool IsMine(List<string> lines, string fileName)
+        {
+            // Paragraphs only come from <generatoritem> elements: skip parsing any other XML twice.
+            if (lines != null && (!AnyLineContains(lines, "<generatoritem")))
+            {
+                return false;
+            }
+
+            return base.IsMine(lines, fileName);
+        }
+
         public override void LoadSubtitle(Subtitle subtitle, List<string> lines, string fileName)
         {
             _errorCount = 0;
-            var frameRate = Configuration.Settings.General.CurrentFrameRate;
+            ResetLoadFrameRate();
+            var frameRate = LoadFrameRate;
 
-            var sb = new StringBuilder();
-            lines.ForEach(line => sb.AppendLine(line));
             var xml = new XmlDocument { XmlResolver = null };
             try
             {
-                xml.LoadXml(sb.ToString().Trim());
+                xml.LoadXml(JoinLinesTrimmed(lines));
                 var header = new XmlDocument { XmlResolver = null };
-                header.LoadXml(sb.ToString());
+                header.LoadXml(JoinLines(lines));
                 if (header.SelectSingleNode("sequence/media/video/track") != null)
                 {
                     header.RemoveChild(header.SelectSingleNode("sequence/media/video/track"));
@@ -474,11 +513,13 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 {
                     try
                     {
-                        frameRate = double.Parse(xml.DocumentElement.SelectSingleNode("sequence/rate/timebase").InnerText);
+                        frameRate = ApplyNtsc(
+                            double.Parse(xml.DocumentElement.SelectSingleNode("sequence/rate/timebase").InnerText, CultureInfo.InvariantCulture),
+                            xml.DocumentElement.SelectSingleNode("sequence/rate"));
                     }
                     catch
                     {
-                        frameRate = Configuration.Settings.General.CurrentFrameRate;
+                        frameRate = LoadFrameRate;
                     }
                 }
 
@@ -494,7 +535,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                                 XmlNode timebase = rate.SelectSingleNode("timebase");
                                 if (timebase != null)
                                 {
-                                    frameRate = double.Parse(timebase.InnerText);
+                                    frameRate = ApplyNtsc(double.Parse(timebase.InnerText, CultureInfo.InvariantCulture), rate);
                                 }
                             }
 
@@ -503,13 +544,13 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                             XmlNode startNode = generatorItemNode.SelectSingleNode("start");
                             if (startNode != null)
                             {
-                                startFrame = double.Parse(startNode.InnerText);
+                                startFrame = double.Parse(startNode.InnerText, CultureInfo.InvariantCulture);
                             }
 
                             XmlNode endNode = generatorItemNode.SelectSingleNode("end");
                             if (endNode != null)
                             {
-                                endFrame = double.Parse(endNode.InnerText);
+                                endFrame = double.Parse(endNode.InnerText, CultureInfo.InvariantCulture);
                             }
 
                             string text = string.Empty;
@@ -635,7 +676,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                                     text = "<i>" + text + "</i>";
                                 }
 
-                                subtitle.Paragraphs.Add(new Paragraph(text, Convert.ToDouble((startFrame / frameRate) * 1000), Convert.ToDouble((endFrame / frameRate) * 1000)));
+                                subtitle.Paragraphs.Add(new Paragraph(text, Convert.ToDouble((startFrame / ToTimeCodeFrameRate(frameRate)) * 1000, CultureInfo.InvariantCulture), Convert.ToDouble((endFrame / ToTimeCodeFrameRate(frameRate)) * 1000, CultureInfo.InvariantCulture)));
                             }
                         }
                     }
@@ -651,7 +692,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 _errorCount = 1;
                 return;
             }
-            Configuration.Settings.General.CurrentFrameRate = frameRate;
+            SetLoadFrameRate(frameRate);
         }
     }
 }

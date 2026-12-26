@@ -25,6 +25,7 @@ namespace Nikse.SubtitleEdit.Forms
         private bool _loading;
         private string _language;
         private NetflixQualityController _netflixQualityController;
+        public Subtitle FixedSubtitle { get; private set; }
 
         public NetflixFixErrors(Subtitle subtitle, SubtitleFormat subtitleFormat, string subtitleFileName, string videoFileName, double frameRate)
         {
@@ -50,7 +51,16 @@ namespace Nikse.SubtitleEdit.Forms
             checkBoxMinDuration.Text = LanguageSettings.Current.NetflixQualityCheck.MinimumDuration;
             buttonFixesSelectAll.Text = LanguageSettings.Current.FixCommonErrors.SelectAll;
             buttonFixesInverse.Text = LanguageSettings.Current.FixCommonErrors.InverseSelection;
-            buttonOK.Text = LanguageSettings.Current.General.Ok;
+            buttonOK.Text = ClassicTextTools.L("Применить", "Apply");
+            listViewFixes.CheckBoxes = true;
+            listViewFixes.ItemCheck += (s, e) =>
+            {
+                if (listViewFixes.Items[e.Index].Tag is NetflixQualityController.Record record && !record.CanBeFixed)
+                {
+                    e.NewValue = CheckState.Unchecked;
+                }
+            };
+            listViewFixes.ItemChecked += (s, e) => buttonOK.Enabled = listViewFixes.CheckedItems.Count > 0;
             _loading = true;
             _language = LanguageAutoDetect.AutoDetectGoogleLanguage(_subtitle);
             comboBoxLanguage.SelectedIndexChanged += RuleCheckedChanged;
@@ -64,7 +74,11 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void RefreshCheckBoxes(string language)
         {
-            _netflixQualityController = new NetflixQualityController { Language = language, VideoFileName = _videoFileName, FrameRate = _frameRate };
+            _netflixQualityController = new NetflixQualityController
+            {
+                Language = language, VideoFileName = _videoFileName, FrameRate = _frameRate,
+                IsChildrenProgram = checkBoxChildrenProgram.Checked, IsSDH = checkBoxSDH.Checked,
+            };
 
             checkBoxNoItalics.Checked = !_netflixQualityController.AllowItalics;
             checkBoxNoItalics.Enabled = !_netflixQualityController.AllowItalics;
@@ -83,7 +97,7 @@ namespace Nikse.SubtitleEdit.Forms
             checkBoxShotChange.Checked = shotChangesExist;
             checkBoxShotChange.Enabled = shotChangesExist;
 
-            var checkFrameRate = _subtitleFormat.GetType() == new NetflixTimedText().GetType();
+            var checkFrameRate = _subtitleFormat is TimedText10;
             checkBoxTtmlFrameRate.Checked = checkFrameRate;
             checkBoxTtmlFrameRate.Enabled = checkFrameRate;
 
@@ -167,24 +181,18 @@ namespace Nikse.SubtitleEdit.Forms
             var listViewItems = new List<ListViewItem>();
             foreach (var record in _netflixQualityController.Records)
             {
-                listViewItems.Add(MakeListViewItem(
-                    record.OriginalParagraph,
-                    record.Comment,
-                    record.OriginalParagraph != null ? record.OriginalParagraph.ToString() : string.Empty,
-                    record.FixedParagraph != null ? record.FixedParagraph.ToString() : string.Empty));
+                var before = record.OriginalParagraph?.ToString() ?? record.Context;
+                var after = record.CanBeFixed ? record.FixedParagraph.ToString() : string.Empty;
+                var item = new ListViewItem(record.LineNumber ?? string.Empty) { Tag = record, Checked = record.CanBeFixed };
+                item.SubItems.Add(record.Comment);
+                item.SubItems.Add(before.Replace(Environment.NewLine, Configuration.Settings.General.ListViewLineSeparatorString));
+                item.SubItems.Add(after.Replace(Environment.NewLine, Configuration.Settings.General.ListViewLineSeparatorString));
+                listViewItems.Add(item);
             }
 
             listViewFixes.Items.AddRange(listViewItems.ToArray());
             listViewFixes.EndUpdate();
-        }
-
-        private static ListViewItem MakeListViewItem(Paragraph p, string action, string before, string after)
-        {
-            var item = new ListViewItem(p.Number.ToString());
-            item.SubItems.Add(action);
-            item.SubItems.Add(before.Replace(Environment.NewLine, Configuration.Settings.General.ListViewLineSeparatorString));
-            item.SubItems.Add(after.Replace(Environment.NewLine, Configuration.Settings.General.ListViewLineSeparatorString));
-            return item;
+            buttonOK.Enabled = listViewFixes.CheckedItems.Count > 0;
         }
 
         protected override bool ProcessDialogKey(Keys keyData)
@@ -199,6 +207,8 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void buttonOK_Click(object sender, EventArgs e)
         {
+            FixedSubtitle = _netflixQualityController.ApplyFixes(_subtitle, listViewFixes.CheckedItems
+                .Cast<ListViewItem>().Select(item => (NetflixQualityController.Record)item.Tag));
             DialogResult = DialogResult.OK;
         }
 

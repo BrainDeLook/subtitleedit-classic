@@ -10,7 +10,9 @@ namespace Nikse.SubtitleEdit.Core.Common
         public const double BaseUnit = 1000.0; // Base unit of time
 
         public bool IsMaxTime => Math.Abs(TotalMilliseconds - MaxTimeTotalMilliseconds) < 0.01;
-        public const double MaxTimeTotalMilliseconds = 359999999; // new TimeCode(99, 59, 59, 999).TotalMilliseconds
+        // Preserve the legacy no-time marker used by EBU STL and untimed paragraphs.
+        public const double MaxTimeTotalMilliseconds = 359999999;
+        public const double MaxSupportedTotalMilliseconds = 35999999999; // 9999:59:59,999
 
         public static TimeCode FromSeconds(double seconds)
         {
@@ -24,26 +26,36 @@ namespace Nikse.SubtitleEdit.Core.Common
         /// <returns>Total milliseconds.</returns>
         public static double ParseToMilliseconds(string text)
         {
+            return TryParseTimeParts(text, out var hours, out var minutes, out var seconds, out var milliseconds)
+                ? new TimeSpan(0, hours, minutes, seconds, milliseconds).TotalMilliseconds
+                : 0;
+        }
+
+        internal static bool IsOutOfRangeTimeCode(string text)
+        {
+            if (!TryParseTimeParts(text, out var hours, out var minutes, out var seconds, out var milliseconds))
+            {
+                return false;
+            }
+
+            var totalMilliseconds = ((hours * 60L + minutes) * 60 + seconds) * 1000 + milliseconds;
+            return Math.Abs(totalMilliseconds) > MaxSupportedTotalMilliseconds;
+        }
+
+        private static bool TryParseTimeParts(string text, out int hours, out int minutes, out int seconds, out int milliseconds)
+        {
+            hours = minutes = seconds = milliseconds = 0;
             var parts = text.Split(TimeSplitChars, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length == 4)
+            if (parts.Length == 4 && !int.TryParse(parts[0], out hours))
             {
-                var msString = parts[3].PadRight(3,'0');
-                if (int.TryParse(parts[0], out var hours) && int.TryParse(parts[1], out var minutes) && int.TryParse(parts[2], out var seconds) && int.TryParse(msString, out var milliseconds))
-                {
-                    return new TimeSpan(0, hours, minutes, seconds, milliseconds).TotalMilliseconds;
-                }
+                return false;
             }
 
-            if (parts.Length == 3)
-            {
-                var msString = parts[2].PadRight(3, '0');
-                if (int.TryParse(parts[0], out var minutes) && int.TryParse(parts[1], out var seconds) && int.TryParse(msString, out var milliseconds))
-                {
-                    return new TimeSpan(0, 0, minutes, seconds, milliseconds).TotalMilliseconds;
-                }
-            }
-
-            return 0;
+            var offset = parts.Length - 3;
+            return (parts.Length == 3 || parts.Length == 4) &&
+                   int.TryParse(parts[offset], out minutes) &&
+                   int.TryParse(parts[offset + 1], out seconds) &&
+                   int.TryParse(parts[offset + 2].PadRight(3, '0'), out milliseconds);
         }
 
         public static double ParseHHMMSSFFToMilliseconds(string text)
@@ -102,7 +114,7 @@ namespace Nikse.SubtitleEdit.Core.Common
             set
             {
                 var ts = TimeSpan;
-                TotalMilliseconds = new TimeSpan(ts.Days, value, ts.Minutes, ts.Seconds, ts.Milliseconds).TotalMilliseconds;
+                TotalMilliseconds = new TimeSpan(0, value, ts.Minutes, ts.Seconds, ts.Milliseconds).TotalMilliseconds;
             }
         }
 
@@ -148,7 +160,7 @@ namespace Nikse.SubtitleEdit.Core.Common
         {
             get
             {
-                if (TotalMilliseconds > MaxTimeTotalMilliseconds || TotalMilliseconds < -MaxTimeTotalMilliseconds)
+                if (double.IsNaN(TotalMilliseconds) || TotalMilliseconds > MaxSupportedTotalMilliseconds || TotalMilliseconds < -MaxSupportedTotalMilliseconds)
                 {
                     return new TimeSpan();
                 }
@@ -229,7 +241,7 @@ namespace Nikse.SubtitleEdit.Core.Common
         {
             if (Configuration.Settings.General.StoreTimesOnVideoFrames) return FrameNumberTime.FormatClock(TotalMilliseconds);
             string s;
-            var ts = TimeSpan;
+            var ts = GetFrameDisplayTimeSpan();
             var frames = Math.Round(ts.Milliseconds / (BaseUnit / Configuration.Settings.General.CurrentFrameRate));
             if (frames >= Configuration.Settings.General.CurrentFrameRate - 0.001)
             {
@@ -248,7 +260,7 @@ namespace Nikse.SubtitleEdit.Core.Common
         public string ToHHMMSS()
         {
             string s;
-            var ts = TimeSpan;
+            var ts = GetFrameDisplayTimeSpan();
             var frames = Math.Round(ts.Milliseconds / (BaseUnit / Configuration.Settings.General.CurrentFrameRate));
             if (frames >= Configuration.Settings.General.CurrentFrameRate - 0.001)
             {
@@ -266,7 +278,7 @@ namespace Nikse.SubtitleEdit.Core.Common
         public string ToHHMMSSFFDropFrame()
         {
             string s;
-            var ts = TimeSpan;
+            var ts = GetFrameDisplayTimeSpan();
             var frames = Math.Round(ts.Milliseconds / (BaseUnit / Configuration.Settings.General.CurrentFrameRate));
             if (frames >= Configuration.Settings.General.CurrentFrameRate - 0.001)
             {
@@ -284,7 +296,7 @@ namespace Nikse.SubtitleEdit.Core.Common
         public string ToSSFF()
         {
             string s;
-            var ts = TimeSpan;
+            var ts = GetFrameDisplayTimeSpan();
             var frames = Math.Round(ts.Milliseconds / (BaseUnit / Configuration.Settings.General.CurrentFrameRate));
             if (frames >= Configuration.Settings.General.CurrentFrameRate - 0.001)
             {
@@ -301,7 +313,7 @@ namespace Nikse.SubtitleEdit.Core.Common
         public string ToHHMMSSPeriodFF()
         {
             string s;
-            var ts = TimeSpan;
+            var ts = GetFrameDisplayTimeSpan();
             var frames = Math.Round(ts.Milliseconds / (BaseUnit / Configuration.Settings.General.CurrentFrameRate));
             if (frames >= Configuration.Settings.General.CurrentFrameRate - 0.001)
             {
@@ -317,6 +329,21 @@ namespace Nikse.SubtitleEdit.Core.Common
             return PrefixSign(s);
         }
 
+        private TimeSpan GetFrameDisplayTimeSpan()
+        {
+            var ts = TimeSpan;
+            var magnitude = Math.Abs(ts.TotalMilliseconds);
+            var frameRate = Configuration.Settings.General.CurrentFrameRate;
+            if (magnitude > MaxSupportedTotalMilliseconds - BaseUnit &&
+                Math.Round(Math.Abs(ts.Milliseconds) / (BaseUnit / frameRate)) >= frameRate - 0.001)
+            {
+                // Keep the final representable frame instead of rounding into hour 10000.
+                var lastFrameMilliseconds = Math.Floor((Math.Ceiling(frameRate) - 1) * BaseUnit / frameRate);
+                return System.TimeSpan.FromMilliseconds(Math.Floor(magnitude / BaseUnit) * BaseUnit + lastFrameMilliseconds);
+            }
+            return ts;
+        }
+
         private string PrefixSign(string time) => TotalMilliseconds >= 0 ? time : $"-{time.RemoveChar('-')}";
 
         public string ToDisplayString()
@@ -327,7 +354,7 @@ namespace Nikse.SubtitleEdit.Core.Common
             }
 
             if (Configuration.Settings?.General.UseAbsoluteFrameNumbers == true)
-                return SubtitleFormat.MillisecondsToFrames(TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
+                return FrameNumberTime.FromMillisecondsLong(TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
 
             if (Configuration.Settings?.General.UseTimeFormatHHMMSSFF == true)
             {
@@ -345,7 +372,7 @@ namespace Nikse.SubtitleEdit.Core.Common
             }
 
             if (Configuration.Settings?.General.UseAbsoluteFrameNumbers == true)
-                return SubtitleFormat.MillisecondsToFrames(TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
+                return FrameNumberTime.FromMillisecondsLong(TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
 
             if (Configuration.Settings?.General.UseTimeFormatHHMMSSFF == true)
             {

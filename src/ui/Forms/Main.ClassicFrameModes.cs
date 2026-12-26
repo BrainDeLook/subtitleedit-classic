@@ -15,7 +15,13 @@ namespace Nikse.SubtitleEdit.Forms
             for (var i = 0; i < names.Length; i++)
             {
                 int mode = i; var item = new ToolStripMenuItem(names[i]);
-                item.Click += (s, e) => { Configuration.Settings.General.UseAbsoluteFrameNumbers = mode == 2; Configuration.Settings.General.UseTimeFormatHHMMSSFF = mode == 1; RefreshTimeCodeMode(); SubtitleListview1.Fill(_subtitle, _subtitleOriginal); RefreshSelectedParagraph(); };
+                item.Click += (s, e) =>
+                {
+                    Configuration.Settings.General.SetTimeCodeDisplayMode(mode);
+                    RefreshTimeCodeMode();
+                    SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
+                    RefreshSelectedParagraph();
+                };
                 menu.DropDownItems.Add(item);
             }
             var exact = new ToolStripMenuItem(ClassicAssistedText.L("Хранить время на кадрах видео", "Store times on video frames")) { CheckOnClick = true, Checked = Configuration.Settings.General.StoreTimesOnVideoFrames };

@@ -40,13 +40,20 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             return false;
         }
 
-        private Subtitle SpeakingSubtitle(Subtitle subtitle, bool filterActors)
+        private Subtitle SpeakingSubtitle(Subtitle subtitle, bool filterActors, ISet<string> onlyCueIds = null)
         {
-            if (_castSpeakerNames.Count == 0 && _silentSpeechRows.Count == 0 && (!filterActors || _speechActorFilter == null)) return subtitle;
+            if (onlyCueIds == null && _spokenTextOverrides.Count == 0 && _castSpeakerNames.Count == 0 && _silentSpeechRows.Count == 0 && (!filterActors || _speechActorFilter == null)) return subtitle;
             var speaking = new Subtitle(subtitle, false);
             foreach (var p in speaking.Paragraphs)
             {
-                if (_silentSpeechRows.Contains(ClassicTtsPreparation.Key(p)) || (filterActors && !SpeechActorIncluded(p))) {p.Text = string.Empty;continue;}
+                if ((onlyCueIds != null && !onlyCueIds.Contains(p.Id)) ||
+                    _silentSpeechRows.Contains(ClassicTtsPreparation.Key(p)) || (filterActors && !SpeechActorIncluded(p))) {p.Text = string.Empty;continue;}
+                if (SpokenTextOverride(p) is string spoken)
+                {
+                    // All engines consume the speech copy, never the document or review text.
+                    p.Text = CleanSpokenText(spoken);
+                    continue;
+                }
                 var lines=(p.Text ?? "").SplitToLines();for(int i=0;i<lines.Count;i++)if(Nikse.SubtitleEdit.Logic.ClassicCast.TextSpeakerDetector.TrySplit(lines[i],i+1<lines.Count,out var name,out var text) && _castSpeakerNames.Contains(name))lines[i]=text;
                 p.Text=string.Join(Environment.NewLine,lines).Trim();
             }

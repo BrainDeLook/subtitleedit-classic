@@ -16,7 +16,7 @@ namespace Nikse.SubtitleEdit.Forms
         private ClassicComparePair _classicSelection;
         private NumericUpDown _classicTolerance;
         private Label _classicDelta;
-        private Button _classicTakeBoth, _classicTakeText, _classicTakeTimes, _classicDelete, _classicUndo, _classicApply;
+        private Button _classicTakeBoth, _classicTakeText, _classicTakeTimes, _classicDelete, _classicUndo, _classicApply, _classicTakeFormatting;
         private readonly Stack<ClassicCompareEdit> _classicHistory = new Stack<ClassicCompareEdit>();
         private Subtitle _classicBaseline;
         private bool _classicEditable;
@@ -34,6 +34,7 @@ namespace Nikse.SubtitleEdit.Forms
             bar.Controls.Add(_classicTolerance);
             _classicTakeBoth = MergeButton(bar, C("← Текст и время", "← Text and timing"), () => TakeClassicReference("both"));
             _classicTakeText = MergeButton(bar, C("← Только текст", "← Text only"), () => TakeClassicReference("text"));
+            _classicTakeFormatting = MergeButton(bar, C("← Текст, сохранив оформление", "← Text, keep formatting"), () => TakeClassicReference("formatting"));
             _classicTakeTimes = MergeButton(bar, C("← Только время", "← Timing only"), () => TakeClassicReference("timing"));
             _classicDelete = MergeButton(bar, C("Удалить слева", "Delete left"), DeleteClassicCurrent);
             _classicUndo = MergeButton(bar, C("Отменить правку", "Undo edit"), UndoClassicMerge);
@@ -98,6 +99,7 @@ namespace Nikse.SubtitleEdit.Forms
             var right = pair == null ? null : _subtitle2?.GetParagraphOrDefault(pair.Right);
             _classicTakeBoth.Enabled = _classicEditable && right != null;
             _classicTakeText.Enabled = _classicTakeTimes.Enabled = _classicEditable && left != null && right != null;
+            _classicTakeFormatting.Enabled = _classicEditable && left != null && right != null && CompareFormattingKeeper.TakeText(left.Text, right.Text) != left.Text;
             _classicDelete.Enabled = _classicEditable && left != null;
             _classicUndo.Enabled = _classicHistory.Count > 0;
             _classicApply.Enabled = _classicEditable && _classicHistory.Count > 0 && ApplyComparedSubtitle != null;
@@ -129,7 +131,7 @@ namespace Nikse.SubtitleEdit.Forms
             var reference = _subtitle2?.GetParagraphOrDefault(pair.Right); if (reference == null) return;
             var current = _subtitle1.GetParagraphOrDefault(pair.Left);
             if (current == null && part != "both") return;
-            if (current != null && (part == "text" ? current.Text == reference.Text : part == "timing" ? current.StartTime.TotalMilliseconds == reference.StartTime.TotalMilliseconds && current.EndTime.TotalMilliseconds == reference.EndTime.TotalMilliseconds : current.Text == reference.Text && current.StartTime.TotalMilliseconds == reference.StartTime.TotalMilliseconds && current.EndTime.TotalMilliseconds == reference.EndTime.TotalMilliseconds)) return;
+            if (current != null && (part == "formatting" ? current.Text == CompareFormattingKeeper.TakeText(current.Text, reference.Text) : part == "text" ? current.Text == reference.Text : part == "timing" ? current.StartTime.TotalMilliseconds == reference.StartTime.TotalMilliseconds && current.EndTime.TotalMilliseconds == reference.EndTime.TotalMilliseconds : current.Text == reference.Text && current.StartTime.TotalMilliseconds == reference.StartTime.TotalMilliseconds && current.EndTime.TotalMilliseconds == reference.EndTime.TotalMilliseconds)) return;
             RememberClassicCompareEdit();
             if (current == null)
             {
@@ -142,8 +144,8 @@ namespace Nikse.SubtitleEdit.Forms
             }
             else
             {
-                if (part != "timing") current.Text = reference.Text;
-                if (part != "text") { current.StartTime.TotalMilliseconds = reference.StartTime.TotalMilliseconds; current.EndTime.TotalMilliseconds = reference.EndTime.TotalMilliseconds; }
+                if (part != "timing") current.Text = part == "formatting" ? CompareFormattingKeeper.TakeText(current.Text, reference.Text) : reference.Text;
+                if (part != "text" && part != "formatting") { current.StartTime.TotalMilliseconds = reference.StartTime.TotalMilliseconds; current.EndTime.TotalMilliseconds = reference.EndTime.TotalMilliseconds; }
             }
             RecompareClassicMerge();
         }

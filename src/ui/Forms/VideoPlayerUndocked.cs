@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Logic;
 using System;
 using System.Collections.Generic;
@@ -41,6 +41,11 @@ namespace Nikse.SubtitleEdit.Forms
             _mouseMoveDiff = new Dictionary<DateTime, int>();
             videoPlayerContainer.TextBox.MouseMove += VideoPlayerUndocked_MouseMove;
             videoPlayerContainer.PanelPlayer.MouseMove += VideoPlayerUndocked_MouseMove;
+            Disposed += (_, _) =>
+            {
+                videoPlayerContainer.TextBox.MouseMove -= VideoPlayerUndocked_MouseMove;
+                videoPlayerContainer.PanelPlayer.MouseMove -= VideoPlayerUndocked_MouseMove;
+            };
         }
 
         public VideoPlayerUndocked()
@@ -56,6 +61,12 @@ namespace Nikse.SubtitleEdit.Forms
             }
             else if (e.CloseReason == CloseReason.UserClosing && panelContainer.Controls.Count > 0)
             {
+                if (_mainForm.RequestRedockClassicSinglePanel(this))
+                {
+                    e.Cancel = true;
+                    return;
+                }
+
                 var control = panelContainer.Controls[0];
                 if (control is Panel)
                 {
@@ -269,6 +280,11 @@ namespace Nikse.SubtitleEdit.Forms
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if (_mainForm.TryClassicVideoFlipShortcut(keyData) || _mainForm.TryClassicSubtitleEndShortcut(keyData))
+            {
+                return true;
+            }
+
             if (_mainForm.ProcessCmdKeyFromChildForm(ref msg, keyData))
             {
                 return true;

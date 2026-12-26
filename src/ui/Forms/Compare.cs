@@ -136,40 +136,51 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void LoadAndCompare(int subtitleNumber, string fileName)
         {
-            var selectedIndices = subtitleListView1.GetSelectedIndices();
-            var selectedIndex = selectedIndices.Length > 0 ? selectedIndices[0] : 0;
+            if (!File.Exists(fileName))
+            {
+                labelStatus.Text = string.Format(LanguageSettings.Current.Main.FileNotFound, fileName);
+                return;
+            }
 
+            var loaded = LoadSubtitle(fileName);
+            if (loaded == null || loaded.Paragraphs.Count == 0)
+            {
+                return;
+            }
+
+            var selectedIndex = subtitleListView1.GetSelectedIndices().FirstOrDefault();
             if (subtitleNumber == 1)
             {
                 DisableClassicMerge();
-                _subtitle1 = LoadSubtitle(fileName);
-                subtitleListView1.Fill(_subtitle1);
+                _subtitle1 = loaded;
+                labelSubtitle1.Text = fileName;
+                buttonReloadSubtitle1.Enabled = true;
+                _language = LanguageAutoDetect.AutoDetectGoogleLanguage(loaded);
+                subtitleListView1.Fill(loaded);
             }
-            else if (subtitleNumber == 2)
+            else
             {
                 ResetClassicReferenceSync();
-                _subtitle2 = LoadSubtitle(fileName);
-                subtitleListView2.Fill(_subtitle2);
-            }
-
-            if (_subtitle1.Paragraphs.Count < selectedIndex)
-            {
-                selectedIndex = 0;
+                _subtitle2 = loaded;
+                labelSubtitle2.Text = fileName;
+                buttonReloadSubtitle2.Enabled = true;
+                subtitleListView2.Fill(loaded);
             }
 
             if (_subtitle1 != null && _subtitle2 != null)
             {
-                CompareSubtitles(selectedIndex);
+                CompareSubtitles(selectedIndex >= _subtitle1.Paragraphs.Count ? 0 : selectedIndex);
             }
             else
             {
-                subtitleListView1.SelectIndexAndEnsureVisible(selectedIndex);
-                subtitleListView2.SelectIndexAndEnsureVisible(selectedIndex);
+                var target = subtitleNumber == 1 ? subtitleListView1 : subtitleListView2;
+                target.SelectIndexAndEnsureVisible(Math.Min(selectedIndex, loaded.Paragraphs.Count - 1));
             }
         }
 
         private void ButtonOpenSubtitle1Click(object sender, EventArgs e)
         {
+            SetComparePickerFolder(labelSubtitle1.Text, labelSubtitle2.Text);
             openFileDialog1.FileName = string.Empty;
 
             if (openFileDialog1.ShowDialog() != DialogResult.OK)
@@ -184,9 +195,6 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             LoadAndCompare(1, openFileDialog1.FileName);
-            labelSubtitle1.Text = openFileDialog1.FileName;
-            _language = LanguageAutoDetect.AutoDetectGoogleLanguage(_subtitle1);
-            buttonReloadSubtitle1.Enabled = true;
         }
 
         private void ButtonReloadSubtitle1Click(object sender, EventArgs e)
@@ -200,6 +208,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ButtonOpenSubtitle2Click(object sender, EventArgs e)
         {
+            SetComparePickerFolder(labelSubtitle2.Text, labelSubtitle1.Text);
             openFileDialog1.FileName = string.Empty;
 
             if (openFileDialog1.ShowDialog() != DialogResult.OK)
@@ -214,8 +223,12 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             LoadAndCompare(2, openFileDialog1.FileName);
-            labelSubtitle2.Text = openFileDialog1.FileName;
-            buttonReloadSubtitle2.Enabled = true;
+        }
+
+        private void SetComparePickerFolder(string currentFile, string otherFile)
+        {
+            var file = File.Exists(currentFile) ? currentFile : File.Exists(otherFile) ? otherFile : null;
+            openFileDialog1.InitialDirectory = file == null ? string.Empty : Path.GetDirectoryName(Path.GetFullPath(file));
         }
 
         private void ButtonReloadSubtitle2Click(object sender, EventArgs e)
@@ -229,9 +242,6 @@ namespace Nikse.SubtitleEdit.Forms
 
         private Subtitle LoadSubtitle(string fileName)
         {
-            // EBU STL does not support eg drop frame, so we override the loading frame rate
-            Ebu.OverrideReadFrameRate = Configuration.Settings.General.DefaultFrameRate;
-
             var ext = Path.GetExtension(fileName).ToLowerInvariant();
             if ((ext == ".mkv" || ext == ".mks" || ext == ".mp4" || ext == ".mov" || ext == ".m4v" || ext == ".wmv") && FileUtil.IsMatroskaFileFast(fileName) && FileUtil.IsMatroskaFile(fileName))
             {
@@ -247,22 +257,30 @@ namespace Nikse.SubtitleEdit.Forms
                 }
             }
 
-            var subtitle = new Subtitle();
-            var format = subtitle.LoadSubtitle(fileName, out _, null);
-            if (format == null)
+            var previousRate = Ebu.OverrideReadFrameRate;
+            try
             {
-                foreach (var f in SubtitleFormat.GetBinaryFormats(false))
+                Ebu.OverrideReadFrameRate = Configuration.Settings.General.DefaultFrameRate;
+                var subtitle = new Subtitle();
+                var format = subtitle.LoadSubtitle(fileName, out _, null);
+                if (format == null)
                 {
-                    if (f.IsMine(null, fileName))
+                    foreach (var f in SubtitleFormat.GetBinaryFormats(false))
                     {
-                        f.LoadSubtitle(subtitle, null, fileName);
-                        break; // format found, exit the loop
+                        if (f.IsMine(null, fileName))
+                        {
+                            f.LoadSubtitle(subtitle, null, fileName);
+                            break; // format found, exit the loop
+                        }
                     }
                 }
-            }
 
-            Ebu.OverrideReadFrameRate = 0;
-            return subtitle;
+                return subtitle;
+            }
+            finally
+            {
+                Ebu.OverrideReadFrameRate = previousRate;
+            }
         }
 
         private Subtitle ImportSubtitleFromMatroskaFile(string fileName)
@@ -670,7 +688,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (richTextBox1.Text[richTextBox1.Text.Length - i] == richTextBox2.Text[richTextBox2.Text.Length - i])
                 {
-                    var selectionColor = Configuration.Settings.General.UseDarkTheme ? Configuration.Settings.General.DarkThemeForeColor : Color.Black;
+                    var selectionColor = Configuration.Settings.General.UseDarkTheme ? DarkTheme.ForeColor : Color.Black;
                     richTextBox1.SelectionStart = richTextBox1.Text.Length - i;
                     richTextBox1.SelectionLength = 1;
                     richTextBox1.SelectionColor = selectionColor;
@@ -1056,41 +1074,7 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
-            if (listView.Name == "subtitleListView1")
-            {
-                DisableClassicMerge();
-                _subtitle1 = new Subtitle();
-                _subtitle1.LoadSubtitle(filePath, out _, null);
-                subtitleListView1.Fill(_subtitle1);
-                subtitleListView1.SelectIndexAndEnsureVisible(0);
-                subtitleListView2.SelectIndexAndEnsureVisible(0);
-                labelSubtitle1.Text = filePath;
-                buttonReloadSubtitle1.Enabled = true;
-                _language = LanguageAutoDetect.AutoDetectGoogleLanguage(_subtitle1);
-                if (_subtitle2 != null)
-                {
-                    var selectedIndices = subtitleListView1.GetSelectedIndices();
-                    var selectedIndex = selectedIndices.Length > 0 ? selectedIndices[0] : 0;
-                    CompareSubtitles(selectedIndex);
-                }
-            }
-            else
-            {
-                ResetClassicReferenceSync();
-                _subtitle2 = new Subtitle();
-                _subtitle2.LoadSubtitle(filePath, out _, null);
-                subtitleListView2.Fill(_subtitle2);
-                subtitleListView1.SelectIndexAndEnsureVisible(0);
-                subtitleListView2.SelectIndexAndEnsureVisible(0);
-                labelSubtitle2.Text = filePath;
-                buttonReloadSubtitle2.Enabled = true;
-                if (_subtitle1 != null)
-                {
-                    var selectedIndices = subtitleListView1.GetSelectedIndices();
-                    var selectedIndex = selectedIndices.Length > 0 ? selectedIndices[0] : 0;
-                    CompareSubtitles(selectedIndex);
-                }
-            }
+            LoadAndCompare(listView == subtitleListView1 ? 1 : 2, filePath);
         }
 
         private void copyTextToolStripMenuItem_Click(object sender, EventArgs e)

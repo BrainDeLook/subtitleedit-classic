@@ -583,7 +583,7 @@ namespace Nikse.SubtitleEdit.Forms.Assa
             this.listViewChapters.UseCompatibleStateImageBehavior = false;
             this.listViewChapters.View = System.Windows.Forms.View.Details;
             this.listViewChapters.SelectedIndexChanged += new System.EventHandler(this.listViewChapters_SelectedIndexChanged);
-            this.listViewChapters.DoubleClick += new System.EventHandler(this.listViewChapters_DoubleClick);
+            this.listViewChapters.MouseDoubleClick += new System.Windows.Forms.MouseEventHandler(this.listViewChapters_DoubleClick);
             this.listViewChapters.KeyDown += new System.Windows.Forms.KeyEventHandler(this.listViewChapters_KeyDown);
             // 
             // columnHeaderName

@@ -1,11 +1,14 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Http;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Settings;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Core.Translate;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Runtime.Serialization.Json;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -25,9 +28,58 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
         public string Url => "https://chat.openai.com/";
         public string Error { get; set; }
         public int MaxCharacters => 1500;
+        public const string DefaultModel = "gpt-5.4-mini";
+
+        public static readonly HashSet<string> RetiredModels = new(StringComparer.OrdinalIgnoreCase)
+        {
+            // Shut down 2026-12-11, including the dated snapshots.
+            "gpt-5", "gpt-5-2025-08-07",
+            "gpt-5-mini", "gpt-5-mini-2025-08-07",
+            "gpt-5-nano", "gpt-5-nano-2025-08-07",
+            "gpt-5-pro", "gpt-5-pro-2025-10-06",
+            "o3", "o3-2025-04-16",
+            "o3-pro", "o3-pro-2025-06-10",
+            "gpt-4.1-nano", "gpt-4.1-nano-2025-04-14",          // shut down 2026-10-23
+            "gpt-5-chat-latest", "gpt-5.1-chat-latest",         // shut down 2026-07-23
+            "gpt-5.2-chat-latest", "gpt-5.3-chat-latest",       // shut down 2026-08-10
+        };
+
+        public static string ConfiguredModel => ResolveModel(Configuration.Settings.Tools.ChatGptModel, Configuration.Settings.Tools.ChatGptUrl);
+
+        public const string DefaultUrl = "https://api.openai.com/v1/chat/completions";
+        public static string ResolveModel(string model, string url)
+        {
+            if (string.IsNullOrWhiteSpace(model))
+            {
+                return DefaultModel;
+            }
+
+            // Custom servers may serve retired IDs, Responses-only models or open weights (#12078).
+            if ((RetiredModels.Contains(model) || model.EndsWith("-pro", StringComparison.OrdinalIgnoreCase) ||
+                 model.StartsWith("gpt-oss", StringComparison.OrdinalIgnoreCase)) &&
+                AutoTranslateUrl.UsesDefaultHost(url, DefaultUrl))
+            {
+                return DefaultModel;
+            }
+
+            return model;
+        }
+
         public static string[] Models => new[]
         {
-            "gpt-5-mini", "gpt-5-nano", "gpt-5.2", "gpt-5.1",  "gpt-5", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4.1", "gpt-oss-120b",
+            "gpt-6.3-astra",
+            "gpt-6.2-astra",
+            "gpt-6.2-sol",
+            "gpt-6.1-sol",
+            "gpt-6.1-terra",
+            "gpt-6-astra",
+            "gpt-6-sol", "gpt-6-luna",
+            "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
+            "gpt-5.5",
+            "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano",
+            "gpt-5.2",
+            "gpt-5.1",
+            "gpt-4.1", "gpt-4.1-mini",
         };
 
         public static string RemovePreamble(string original, string input)
@@ -62,7 +114,7 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
             _httpClient = HttpClientFactoryWithProxy.CreateHttpClientWithProxy();
             _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("Content-Type", "application/json");
             _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("accept", "application/json");
-            _httpClient.BaseAddress = new Uri(Configuration.Settings.Tools.ChatGptUrl.TrimEnd('/'));
+            _httpClient.BaseAddress = new Uri(AutoTranslateUrl.Complete(Configuration.Settings.Tools.ChatGptUrl, DefaultUrl));
             _httpClient.Timeout = TimeSpan.FromMinutes(15);
 
             if (!string.IsNullOrEmpty(Configuration.Settings.Tools.ChatGptApiKey))
@@ -83,22 +135,49 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
 
         public async Task<string> Translate(string text, string sourceLanguageCode, string targetLanguageCode, CancellationToken cancellationToken)
         {
-            var model = Configuration.Settings.Tools.ChatGptModel;
-            if (string.IsNullOrEmpty(model))
+            var outputText = await RequestTranslation(text, sourceLanguageCode, targetLanguageCode, cancellationToken);
+            if (outputText.StartsWith('"') && outputText.EndsWith('"') && !text.StartsWith('"'))
             {
-                model = Models[0];
-                Configuration.Settings.Tools.ChatGptModel = model;
+                outputText = outputText.Trim('"').Trim();
             }
+
+            outputText = FixNewLines(outputText);
+            outputText = RemovePreamble(text, outputText);
+            outputText = DecodeUnicodeEscapes(outputText);
+            return outputText.Trim();
+        }
+
+        public Task<string> TranslateCueJson(string cueJson, string sourceLanguageCode, string targetLanguageCode, CancellationToken cancellationToken) =>
+            RequestTranslation(cueJson, sourceLanguageCode, targetLanguageCode, cancellationToken,
+                "Translate these subtitle cues together for context. Return only a JSON object with the same numeric keys and one translated string for each key. Preserve line breaks within each cue. Do not merge cues or move dialogue between keys.");
+
+        private async Task<string> RequestTranslation(string text, string sourceLanguageCode, string targetLanguageCode, CancellationToken cancellationToken, string cueInstruction = null)
+        {
+            var model = ConfiguredModel;
 
             if (string.IsNullOrEmpty(Configuration.Settings.Tools.ChatGptPrompt))
             {
                 Configuration.Settings.Tools.ChatGptPrompt = new ToolsSettings().ChatGptPrompt;
             }
             var prompt = string.Format(Configuration.Settings.Tools.ChatGptPrompt, sourceLanguageCode, targetLanguageCode);
-            var input = "{\"model\": \"" + model + "\",\"messages\": [{ \"role\": \"user\", \"content\": \"" + Json.EncodeJsonText(prompt) + "\\n\\n" + Json.EncodeJsonText(text.Trim()) + "\" }]}";
-            var content = new StringContent(input, Encoding.UTF8);
+            string input;
+            if (cueInstruction == null)
+            {
+                input = "{\"model\": \"" + Json.EncodeJsonText(model) + "\",\"messages\": [{ \"role\": \"user\", \"content\": \"" + Json.EncodeJsonText(prompt) + "\\n\\n" + Json.EncodeJsonText(text.Trim()) + "\" }]}";
+            }
+            else
+            {
+                var requestJson = new DataContractJsonSerializer(typeof(string));
+                using var encoded = new MemoryStream();
+                requestJson.WriteObject(encoded, model);
+                var encodedModel = Encoding.UTF8.GetString(encoded.ToArray());
+                encoded.SetLength(0);
+                requestJson.WriteObject(encoded, prompt + "\n\n" + cueInstruction + "\n\n" + text);
+                input = "{\"model\":" + encodedModel + ",\"messages\":[{\"role\":\"user\",\"content\":" + Encoding.UTF8.GetString(encoded.ToArray()) + "}]}";
+            }
+            using var content = new StringContent(input, Encoding.UTF8);
             content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json");
-            var result = await _httpClient.PostAsync(string.Empty, content, cancellationToken);
+            using var result = await ClassicHttpRetry.PostAsync(_httpClient, string.Empty, content, cancellationToken);
             var bytes = await result.Content.ReadAsByteArrayAsync();
             var json = Encoding.UTF8.GetString(bytes).Trim();
             if (!result.IsSuccessStatusCode)
@@ -116,16 +195,15 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
                 return string.Empty;
             }
 
-            var outputText = Json.DecodeJsonText(resultText).Trim();
-            if (outputText.StartsWith('"') && outputText.EndsWith('"') && !text.StartsWith('"'))
+            if (cueInstruction == null)
             {
-                outputText = outputText.Trim('"').Trim();
+                return Json.DecodeJsonText(resultText).Trim();
             }
 
-            outputText = FixNewLines(outputText);
-            outputText = RemovePreamble(text, outputText);
-            outputText = DecodeUnicodeEscapes(outputText);
-            return outputText.Trim();
+            // Decode exactly one JSON string layer, preserving the escapes in the cue object itself.
+            using var jsonString = new MemoryStream(Encoding.UTF8.GetBytes("\"" + resultText + "\""));
+            var serializer = new DataContractJsonSerializer(typeof(string));
+            return ((string)serializer.ReadObject(jsonString)).Trim();
         }
 
         public static List<TranslationPair> ListLanguages()

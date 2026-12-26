@@ -244,16 +244,20 @@ namespace Nikse.SubtitleEdit.Logic
         public static Color ReadableColor(Color? requested, Color fallback, Color background, bool selected)
         {
             if (selected || !requested.HasValue) return fallback;
-            var a = requested.Value;
-            var light = Luminance(a); var back = Luminance(background);
-            return (Math.Max(light, back) + 0.05) / (Math.Min(light, back) + 0.05) < 3 ? fallback : a;
+            return ContrastRatio(requested.Value, background) < 3 ? fallback : requested.Value;
+        }
+        internal static double ContrastRatio(Color foreground, Color background)
+        {
+            var light = Luminance(foreground);
+            var back = Luminance(background);
+            return (Math.Max(light, back) + 0.05) / (Math.Min(light, back) + 0.05);
         }
         private static double Luminance(Color color)
         {
             Func<byte, double> component = value => value / 255.0 <= 0.04045 ? value / 255.0 / 12.92 : Math.Pow((value / 255.0 + 0.055) / 1.055, 2.4);
             return 0.2126 * component(color.R) + 0.7152 * component(color.G) + 0.0722 * component(color.B);
         }
-        public void Draw(Graphics graphics, Rectangle bounds, string text, Font font, Color foreground, Color background, bool selected, bool rtl, ClassicGridFormattingMode mode, string separator = " || ", Func<string,List<Nikse.SubtitleEdit.Core.SpellCheck.SpellCheckWord>> check = null, Action<ClassicGridSpellHit> hit = null)
+        public void Draw(Graphics graphics, Rectangle bounds, string text, Font font, Color foreground, Color background, bool selected, bool rtl, ClassicGridFormattingMode mode, string separator = " || ", Func<string,List<Nikse.SubtitleEdit.Core.SpellCheck.SpellCheckWord>> check = null, Action<ClassicGridSpellHit> hit = null, bool ignoreFontSize = false)
         {
             if (bounds.Width <= 0 || bounds.Height <= 0) return;
             var key = ((int)mode).ToString(CultureInfo.InvariantCulture) + ":" + separator + ":" + text;
@@ -270,14 +274,14 @@ namespace Nikse.SubtitleEdit.Logic
             if (rtl) flags |= TextFormatFlags.RightToLeft | TextFormatFlags.Right;
             // Italic glyph ink may extend beyond its advance width on either side.
             // Keep a cell-level clip, but do not clip each styled run to its advance.
-            var bearing = Math.Max(1, (int)Math.Ceiling(font.GetHeight(graphics) / 6f));
+            var bearing = GetHorizontalBearing(graphics, font, rtl, runs, ignoreFontSize);
             var x = rtl ? bounds.Right - bearing : bounds.Left + bearing;
             try
             {
                 foreach (var run in runs)
                 {
                     var style = font.Style | run.Style;
-                    var size = run.Size.HasValue ? Math.Max(8, Math.Min(24, run.Size.Value * 0.8f)) : font.Size;
+                    var size = GetDrawSize(run, font, ignoreFontSize);
                     Font styled;
                     try { styled = new Font(string.IsNullOrWhiteSpace(run.Face) ? font.FontFamily.Name : run.Face, size, style, GraphicsUnit.Point); }
                     catch (ArgumentException) { styled = new Font(font.FontFamily, font.Size, font.Style); }
@@ -287,15 +291,37 @@ namespace Nikse.SubtitleEdit.Logic
                         var width = TextRenderer.MeasureText(graphics, run.Text, styled, new Size(int.MaxValue, int.MaxValue), flags).Width;
                         var available = rtl ? x - bounds.Left : bounds.Right - x;
                         if (available <= 0) break;
-                        var rectangle = new Rectangle(rtl ? Math.Max(bounds.Left, x - width) : x, bounds.Top, Math.Min(width, available), bounds.Height);
-                        TextRenderer.DrawText(graphics, run.Text, styled, rectangle, color, flags | TextFormatFlags.NoClipping | (width > available ? TextFormatFlags.EndEllipsis : 0));
+                        var rectangle = rtl
+                            ? new Rectangle(x - width, bounds.Top, width, bounds.Height)
+                            : new Rectangle(x, bounds.Top, Math.Min(width, available), bounds.Height);
+                        TextRenderer.DrawText(graphics, run.Text, styled, rectangle, color, flags | TextFormatFlags.NoClipping | (!rtl && width > available ? TextFormatFlags.EndEllipsis : 0));
                         if (width > available) break;
                         x += rtl ? -width : width;
                     }
                 }
             }
             finally { graphics.Restore(saved); }
-            if(check!=null)DrawSpelling(graphics,bounds,text,font,selected,rtl,runs,check,hit);
+            if(check!=null)DrawSpelling(graphics,bounds,text,font,selected,rtl,runs,check,hit,ignoreFontSize);
         }
+
+        internal static int GetHorizontalBearing(Graphics graphics, Font font, bool rtl, IReadOnlyList<ClassicGridRun> runs, bool ignoreFontSize)
+        {
+            var padding = font.GetHeight(graphics) / 6f;
+            if (rtl)
+            {
+                foreach (var run in runs)
+                {
+                    if (((font.Style | run.Style) & FontStyle.Italic) != 0)
+                    {
+                        padding = Math.Max(padding, GetDrawSize(run, font, ignoreFontSize) * graphics.DpiX / (72f * 4f));
+                    }
+                }
+            }
+
+            return Math.Max(1, (int)Math.Ceiling(padding));
+        }
+
+        private static float GetDrawSize(ClassicGridRun run, Font font, bool ignoreFontSize) =>
+            !ignoreFontSize && run.Size.HasValue ? Math.Max(8, Math.Min(24, run.Size.Value * 0.8f)) : font.Size;
     }
 }

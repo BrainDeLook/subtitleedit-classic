@@ -19,8 +19,8 @@ public class NOcrCaseFixer : INOcrCaseFixer
 
     private static readonly HashSet<string> UppercaseLikeLowercase = new() { "V", "W", "U", "S", "Z", "O", "X", "Ø", "C" };
     private static readonly HashSet<string> LowercaseLikeUppercase = new() { "v", "w", "u", "s", "z", "o", "x", "ø", "c" };
-    private static readonly HashSet<string> UppercaseWithAccent = new() { "Č", "Š", "Ž", "Ś", "Ż", "Ö", "Ü", "Ú", "Ï", "Í", "Ç", "Ì", "Ò", "Ù", "Ó", "Й" };
-    private static readonly HashSet<string> LowercaseWithAccent = new() { "č", "š", "ž", "ś", "ż", "ö", "ü", "ú", "ï", "í", "ç", "ì", "ò", "ù", "ó", "й" };
+    private static readonly HashSet<string> UppercaseWithAccent = new() { "Č", "Š", "Ž", "Ś", "Ż", "Ö", "Ü", "Ú", "Ï", "Í", "Ç", "Ì", "Ò", "Ù", "Ó", "Ô", "Û", "Й" };
+    private static readonly HashSet<string> LowercaseWithAccent = new() { "č", "š", "ž", "ś", "ż", "ö", "ü", "ú", "ï", "í", "ç", "ì", "ò", "ù", "ó", "ô", "û", "й" };
 
     private long _ocrLowercaseHeightsTotal;
     private int _ocrLowercaseHeightsTotalCount;
@@ -34,6 +34,61 @@ public class NOcrCaseFixer : INOcrCaseFixer
     private int _capHeightCount;
 
     public bool HasWarmedUp { get; set; }
+
+    /// <summary>Use local cap height for titles and credits in a different font from the dialogue.</summary>
+    public static void FixUppercaseWords(List<NOcrChar> matches, ISet<ImageSplitterItem>? manualEntries = null)
+    {
+        var start = 0;
+        while (start < matches.Count)
+        {
+            var end = start;
+            var capitals = 0;
+            var eligible = true;
+            var minHeight = int.MaxValue;
+            var maxHeight = 0;
+            while (end < matches.Count && matches[end].Text?.Length == 1 && char.IsLetter(matches[end].Text[0]))
+            {
+                var glyph = matches[end++];
+                var letter = glyph.Text[0];
+                // Respect characters entered for this occurrence in the OCR window.
+                if (glyph.ImageSplitterItem is { } item && manualEntries?.Contains(item) == true)
+                {
+                    eligible = false;
+                }
+
+                var height = glyph.ImageSplitterItem?.HeightAboveBaseline ?? 0;
+                minHeight = Math.Min(minHeight, height);
+                maxHeight = Math.Max(maxHeight, height);
+                if (letter is >= 'A' and <= 'Z' and not 'I')
+                {
+                    capitals++;
+                }
+                else if (letter is not ('l' or 'I' or 'y') && !LowercaseLikeUppercase.Contains(glyph.Text))
+                {
+                    // Mixed case, accented or non-Latin word. Leave it intact.
+                    eligible = false;
+                }
+            }
+
+            if (eligible && capitals >= 2 && capitals < end - start && capitals * 2 >= end - start &&
+                (start == 0 || IsBoundary(matches[start - 1].Text)) &&
+                (end == matches.Count || IsBoundary(matches[end].Text)) &&
+                minHeight >= 10 && maxHeight - minHeight <= Math.Max(2, maxHeight / 10))
+            {
+                for (var i = start; i < end; i++)
+                {
+                    var glyph = matches[i];
+                    glyph.Text = glyph.Text == "l" ? "I" : glyph.Text.ToUpperInvariant();
+                }
+            }
+
+            start = end + 1;
+        }
+
+        // A joined glyph or an unknown match can hide part of a mixed-case word.
+        static bool IsBoundary(string text) => string.IsNullOrWhiteSpace(text) ||
+            text?.Length == 1 && char.IsPunctuation(text[0]) && text[0] is not ('*' or '#');
+    }
 
     /// <summary>
     /// Fix uppercase/lowercase issues (not I/l)
@@ -52,8 +107,10 @@ public class NOcrCaseFixer : INOcrCaseFixer
             return descent > Math.Max(2, baseline / 10) ? "p" : "P";
         }
 
-        // Reference heights: letters with no lookalike in the other case.
-        if (result.Text is "e" or "a" or "d" or "t" or "а" or "е")
+        // Reference heights: letters with no lookalike in the other case. Only x-height letters:
+        // "d" and "t" reach up to about the capital height, and a steep italic "t" read right
+        // instead of as "l" pulled the "lowercase" height up until "Well" came out as "well".
+        if (result.Text is "e" or "a" or "n" or "r" or "m" or "а" or "е")
         {
             _ocrLowercaseHeightsTotalCount++;
             _ocrLowercaseHeightsTotal += targetItem.NikseBitmap.Height;
@@ -102,8 +159,7 @@ public class NOcrCaseFixer : INOcrCaseFixer
         // Latin letters where lowercase versions look like uppercase version
         if (UppercaseLikeLowercase.Contains(result.Text))
         {
-            var averageLowercase = _ocrLowercaseHeightsTotal / _ocrLowercaseHeightsTotalCount;
-            var averageUppercase = _ocrUppercaseHeightsTotal / _ocrUppercaseHeightsTotalCount;
+            var (averageLowercase, averageUppercase) = GetExpectedHeights(result.Text);
             if (Math.Abs(averageLowercase - targetItem.NikseBitmap.Height) < Math.Abs(averageUppercase - targetItem.NikseBitmap.Height))
             {
                 return result.Text.ToLowerInvariant();
@@ -114,8 +170,7 @@ public class NOcrCaseFixer : INOcrCaseFixer
 
         if (LowercaseLikeUppercase.Contains(result.Text))
         {
-            var averageLowercase = _ocrLowercaseHeightsTotal / _ocrLowercaseHeightsTotalCount;
-            var averageUppercase = _ocrUppercaseHeightsTotal / _ocrUppercaseHeightsTotalCount;
+            var (averageLowercase, averageUppercase) = GetExpectedHeights(result.Text);
             if (Math.Abs(averageLowercase - targetItem.NikseBitmap.Height) > Math.Abs(averageUppercase - targetItem.NikseBitmap.Height))
             {
                 return result.Text.ToUpperInvariant();
@@ -151,6 +206,21 @@ public class NOcrCaseFixer : INOcrCaseFixer
         }
 
         return result.Text;
+    }
+
+    /// <summary>
+    /// The heights a lowercase and an uppercase <paramref name="text"/> are expected to have: the
+    /// average x-height and capital heights seen so far, except for "ø"/"Ø", whose slash reaches
+    /// past the ring - a lowercase "ø" stands about a quarter taller than the x-height and read as
+    /// "Ø" ("prØvde") once the x-height came from x-height letters only.
+    /// </summary>
+    private (double Lowercase, double Uppercase) GetExpectedHeights(string text)
+    {
+        var averageLowercase = _ocrLowercaseHeightsTotal / (double)_ocrLowercaseHeightsTotalCount;
+        var averageUppercase = _ocrUppercaseHeightsTotal / (double)_ocrUppercaseHeightsTotalCount;
+        return text is "ø" or "Ø"
+            ? (averageLowercase * 1.25, averageUppercase * 1.1)
+            : (averageLowercase, averageUppercase);
     }
 
     /// <summary>

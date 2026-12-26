@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Http;
 using Nikse.SubtitleEdit.Core.Translate;
 using System;
@@ -55,7 +55,7 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
             string content;
             try
             {
-                var result = _httpClient.PostAsync(uri, new StringContent(string.Empty)).Result;
+                var result = ClassicHttpRetry.SendAsync(async token => { using var body = new StringContent(string.Empty); return await _httpClient.PostAsync(uri, body, token).ConfigureAwait(false); }, System.Threading.CancellationToken.None).GetAwaiter().GetResult();
 
                 if (!result.IsSuccessStatusCode)
                 {

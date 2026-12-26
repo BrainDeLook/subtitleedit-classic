@@ -17,6 +17,13 @@ namespace Nikse.SubtitleEdit.Forms
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            listView1.KeyDown += (s, e) =>
+            {
+                if (e.KeyData != Keys.Enter || listView1.SelectedIndices.Count == 0) return;
+                e.SuppressKeyPress = true;
+                buttonOK.PerformClick();
+            };
+            listView1.MouseDoubleClick += (s, e) => { if (e.Button == MouseButtons.Left && listView1.GetItemAt(e.X, e.Y) != null) buttonOK.PerformClick(); };
             UiUtil.FixFonts(this);
 
             LanguageStructure.ChooseEncoding language = LanguageSettings.Current.ChooseEncoding;
@@ -51,7 +58,7 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             Encoding encoding;
-            if (_fileBuffer.Length > 10 && _fileBuffer[0] == 0xef && _fileBuffer[1] == 0xbb && _fileBuffer[2] == 0xbf)
+            if (_fileBuffer.Length >= 3 && _fileBuffer[0] == 0xef && _fileBuffer[1] == 0xbb && _fileBuffer[2] == 0xbf)
             {
                 encoding = Encoding.UTF8;
             }
@@ -60,18 +67,8 @@ namespace Nikse.SubtitleEdit.Forms
                 encoding = LanguageAutoDetect.DetectAnsiEncoding(_fileBuffer);
             }
 
-            listView1.BeginUpdate();
-            foreach (var enc in Configuration.AvailableEncodings)
-            {
-                var item = new ListViewItem(new[] { enc.CodePage.ToString(), enc.WebName, enc.EncodingName });
-                listView1.Items.Add(item);
-                if (enc.CodePage == encoding.CodePage)
-                {
-                    item.Selected = true;
-                }
-            }
+            PopulateEncodings(encoding.CodePage);
             listView1.ListViewItemSorter = new ListViewSorter { ColumnNumber = 0, IsNumber = true };
-            listView1.EndUpdate();
         }
 
         private void ChooseEncoding_Load(object sender, EventArgs e)
@@ -113,7 +110,7 @@ namespace Nikse.SubtitleEdit.Forms
             }
             else
             {
-                _encoding = Encoding.GetEncoding(int.Parse(listView1.SelectedItems[0].Text));
+                _encoding = (Encoding)listView1.SelectedItems[0].Tag;
                 DialogResult = DialogResult.OK;
             }
         }
@@ -122,9 +119,9 @@ namespace Nikse.SubtitleEdit.Forms
         {
             if (listView1.SelectedItems.Count > 0)
             {
-                Encoding encoding = Encoding.GetEncoding(int.Parse(listView1.SelectedItems[0].Text));
+                Encoding encoding = (Encoding)listView1.SelectedItems[0].Tag;
                 textBoxPreview.Text = encoding.GetString(_fileBuffer).Replace("\0", " ");
-                LabelPreview.Text = LanguageSettings.Current.General.Preview + " - " + encoding.EncodingName;
+                LabelPreview.Text = LanguageSettings.Current.General.Preview + " - " + listView1.SelectedItems[0].SubItems[2].Text;
             }
             else
             {
@@ -133,39 +130,76 @@ namespace Nikse.SubtitleEdit.Forms
             }
         }
 
+        private System.Windows.Forms.Timer _pendingSort;
         private void listView1_ColumnClick(object sender, ColumnClickEventArgs e)
+        {
+            if (_pendingSort == null)
+            {
+                _pendingSort = new System.Windows.Forms.Timer(components ??= new System.ComponentModel.Container()) { Interval = SystemInformation.DoubleClickTime };
+                _pendingSort.Tick += (s, args) => { _pendingSort.Stop(); SortEncodingColumn((int)_pendingSort.Tag); };
+            }
+            var cancel = _pendingSort.Enabled && (int)_pendingSort.Tag == e.Column;
+            _pendingSort.Stop();
+            if (cancel) return;
+            _pendingSort.Tag = e.Column;
+            _pendingSort.Start();
+        }
+
+        private void SortEncodingColumn(int column)
         {
             ListViewSorter sorter = (ListViewSorter)listView1.ListViewItemSorter;
 
-            if (e.Column == sorter.ColumnNumber)
+            if (column == sorter.ColumnNumber)
             {
                 sorter.Descending = !sorter.Descending; // inverse sort direction
             }
             else
             {
-                sorter.ColumnNumber = e.Column;
+                sorter.ColumnNumber = column;
                 sorter.Descending = false;
-                sorter.IsNumber = e.Column == 0; // only index 1 is numeric
+                sorter.IsNumber = column == 0; // only index 1 is numeric
             }
             listView1.Sort();
         }
 
-        private void textBoxSearch_TextChanged(object sender, EventArgs e)
+        private void PopulateEncodings(int? selected)
         {
             listView1.BeginUpdate();
             listView1.Items.Clear();
+            var query = textBoxSearch.Text.Trim();
+            var hasBom = _fileBuffer?.Length >= 3 && _fileBuffer[0] == 239 && _fileBuffer[1] == 187 && _fileBuffer[2] == 191;
             foreach (var enc in Configuration.AvailableEncodings)
             {
-                if (textBoxSearch.Text.Length < 2 ||
-                    enc.CodePage.ToString().Contains(textBoxSearch.Text, StringComparison.OrdinalIgnoreCase) ||
-                    enc.WebName.Contains(textBoxSearch.Text, StringComparison.OrdinalIgnoreCase) ||
-                    enc.EncodingName.Contains(textBoxSearch.Text, StringComparison.OrdinalIgnoreCase))
+                if (enc.CodePage == Encoding.UTF8.CodePage)
                 {
-                    var item = new ListViewItem(new[] { enc.CodePage.ToString(), enc.WebName, enc.EncodingName });
-                    listView1.Items.Add(item);
+                    Add(new UTF8Encoding(true), TextEncoding.Utf8WithBom, ClassicLocalization.Text("UTF-8 с BOM", TextEncoding.Utf8WithBom), hasBom);
+                    Add(new UTF8Encoding(false), TextEncoding.Utf8WithoutBom, ClassicLocalization.Text("UTF-8 без BOM", TextEncoding.Utf8WithoutBom), !hasBom);
+                }
+                else
+                {
+                    Add(enc, enc.EncodingName, enc.EncodingName, true);
                 }
             }
+
+            void Add(Encoding enc, string name, string label, bool preferred)
+            {
+                if (query.Length > 0 && !enc.CodePage.ToString().Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                    !enc.WebName.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                    !enc.EncodingName.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                    !name.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                    !label.Contains(query, StringComparison.OrdinalIgnoreCase)) return;
+
+                var item = new ListViewItem(new[] { enc.CodePage.ToString(), enc.WebName, label }) { Tag = enc };
+                listView1.Items.Add(item);
+                item.Selected = preferred && selected == enc.CodePage;
+            }
+
             listView1.EndUpdate();
+        }
+
+        private void textBoxSearch_TextChanged(object sender, EventArgs e)
+        {
+            PopulateEncodings(null);
             buttonSearchClear.Enabled = textBoxSearch.Text.Length > 0;
             listView1_SelectedIndexChanged(null, null);
         }

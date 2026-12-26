@@ -16,6 +16,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public bool RemoveInterjections { get; set; }
         public bool RemoveInterjectionsOnlyOnSeparateLine { get; set; }
         public bool RemoveIfContains { get; set; }
+        public string RemoveIfAllUppercaseWhitelist { get; set; } = "YES, NO, WHY, HI, OK, TV";
         public bool RemoveIfAllUppercase { get; set; }
         public string RemoveIfContainsText { get; set; }
         public bool RemoveIfOnlyMusicSymbols { get; set; }

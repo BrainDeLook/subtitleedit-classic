@@ -2,9 +2,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Xml;
+using System.Globalization;
 
 namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 {
@@ -15,17 +16,20 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
     {
         public override string Name => "Timed Text IMSC 1.1";
 
+        // Carries the region of every paragraph, and the regions themselves in the header.
+        public override bool HasPositionSupport => true;
+
         private static string GetXmlStructure()
         {
             return @"<?xml version='1.0' encoding='UTF-8'?>
-<tt xml:lang='en' xmlns='http://www.w3.org/ns/ttml' xmlns:ttm='http://www.w3.org/ns/ttml#metadata' xmlns:tts='http://www.w3.org/ns/ttml#styling' xmlns:ttp='http://www.w3.org/ns/ttml#parameter' xmlns:ittp='http://www.w3.org/ns/ttml/profile/imsc1#parameter' xmlns:itts='http://www.w3.org/ns/ttml/profile/imsc1#styling' ttp:profile='http://www.w3.org/ns/ttml/profile/imsc1/text' ttp:frameRate='[frameRate]' ttp:frameRateMultiplier='[frameRateMultiplier]' ttp:timeBase='media'>
+<tt xml:lang='en' xmlns='http://www.w3.org/ns/ttml' xmlns:ttm='http://www.w3.org/ns/ttml#metadata' xmlns:tts='http://www.w3.org/ns/ttml#styling' xmlns:ttp='http://www.w3.org/ns/ttml#parameter' xmlns:ittp='http://www.w3.org/ns/ttml/profile/imsc1#parameter' xmlns:itts='http://www.w3.org/ns/ttml/profile/imsc1#styling' ttp:profile='http://www.w3.org/ns/ttml/profile/imsc1.1/text' ttp:contentProfiles='http://www.w3.org/ns/ttml/profile/imsc1.1/text' ttp:frameRate='[frameRate]' ttp:frameRateMultiplier='[frameRateMultiplier]' ttp:timeBase='media'>
   <head>
     <metadata>
       <ttm:title>[title]</ttm:title>
     </metadata>
     <styling>
       <style xml:id='style.center' tts:color='#ffffff' tts:opacity='1' tts:fontSize='100%' tts:fontFamily='default' tts:textAlign='center'/>
-      <style xml:id='italic' tts:shear='16.6667%' tts:opacity='1' tts:fontSize='100%' tts:fontFamily='default'/>
+      <style xml:id='italic' tts:fontStyle='italic' tts:shear='16.6667%' tts:opacity='1' tts:fontSize='100%'/>
     </styling>
     <layout>
       <region xml:id='region.topLeft' tts:origin='10% 10%' tts:extent='80% 20%' tts:displayAlign='before' tts:textAlign='start'/>
@@ -51,15 +55,24 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         public override bool IsMine(List<string> lines, string fileName)
         {
-            if (fileName != null && !(fileName.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
+            // Accept every extension offered in the format properties, not only the one picked for
+            // saving - otherwise a .ttml IMSC file fell through to the Timed Text 1.0 reader (#15289)
+            if (fileName != null &&
+                !(fileName.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) ||
+                  fileName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ||
+                  fileName.EndsWith(".ttml", StringComparison.OrdinalIgnoreCase) ||
+                  fileName.EndsWith(".dfxp", StringComparison.OrdinalIgnoreCase)))
             {
                 return false;
             }
 
-            var sb = new StringBuilder();
-            lines.ForEach(line => sb.AppendLine(line));
-            var text = sb.ToString();
+            var text = JoinLines(lines);
             if (text.Contains("lang=\"ja\"", StringComparison.Ordinal) && text.Contains("bouten-", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            if (text.Contains("<rosetta:format>imsc-rosetta</rosetta:format>", StringComparison.Ordinal))
             {
                 return false;
             }
@@ -71,6 +84,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         {
             var xml = new XmlDocument { XmlResolver = null };
             var xmlStructure = GetXmlStructure();
+            var original = TryLoadOriginalHeader(subtitle.Header);
             xmlStructure = xmlStructure.Replace("[frameRate]", ((int)Math.Round(Configuration.Settings.General.CurrentFrameRate, MidpointRounding.AwayFromZero)).ToString());
 
             var frameDiff = Configuration.Settings.General.CurrentFrameRate % 1.0;
@@ -83,18 +97,16 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 xmlStructure = xmlStructure.Replace("[frameRateMultiplier]", "1000 1001");
             }
 
-            var original = new XmlDocument();
-            try
+            if (original != null)
             {
-                original.LoadXml(subtitle.Header);
-
                 var namespaceManagerOriginal = new XmlNamespaceManager(original.NameTable);
                 namespaceManagerOriginal.AddNamespace("ttml", TimedText10.TtmlNamespace);
                 namespaceManagerOriginal.AddNamespace("ttp", TimedText10.TtmlParameterNamespace);
                 namespaceManagerOriginal.AddNamespace("tts", TimedText10.TtmlStylingNamespace);
                 namespaceManagerOriginal.AddNamespace("ttm", TimedText10.TtmlMetadataNamespace);
 
-                var nodeTitle = original.DocumentElement.SelectSingleNode("ttml:head/ttml:metadata/ttml:title", namespaceManagerOriginal);
+                var nodeTitle = original.DocumentElement.SelectSingleNode("ttml:head/ttml:metadata/ttm:title", namespaceManagerOriginal) ??
+                                original.DocumentElement.SelectSingleNode("ttml:head/ttml:metadata/ttml:title", namespaceManagerOriginal);
                 if (nodeTitle != null)
                 {
                     xmlStructure = xmlStructure.Replace("[title]", nodeTitle.InnerXml);
@@ -105,10 +117,6 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 {
                     xmlStructure = xmlStructure.Replace("ttp:timeBase=\"media\"", $"ttp:timeBase=\"{attr.Value}\"");
                 }
-            }
-            catch 
-            {
-                // ignore
             }
 
             var xmlTitle = string.IsNullOrEmpty(subtitle.FileName) ? title : Path.GetFileNameWithoutExtension(subtitle.FileName);
@@ -126,10 +134,20 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             xml.LoadXml(xmlStructure);
             var namespaceManager = new XmlNamespaceManager(xml.NameTable);
             namespaceManager.AddNamespace("ttml", "http://www.w3.org/ns/ttml");
+            namespaceManager.AddNamespace("ttp", TimedText10.TtmlParameterNamespace);
+            namespaceManager.AddNamespace("tts", TimedText10.TtmlStylingNamespace);
+
+            if (original != null)
+            {
+                ApplyHeaderProperties(xml, original, namespaceManager);
+            }
+
             var div = xml.DocumentElement.SelectSingleNode("ttml:body", namespaceManager).SelectSingleNode("ttml:div", namespaceManager);
+            var body = xml.DocumentElement.SelectSingleNode("ttml:body", namespaceManager);
+            var defaultRegion = body?.Attributes?["region"]?.Value;
             foreach (var p in subtitle.Paragraphs)
             {
-                var paragraphNode = MakeParagraph(xml, p);
+                var paragraphNode = MakeParagraph(xml, p, defaultRegion);
                 div.AppendChild(paragraphNode);
             }
 
@@ -138,7 +156,126 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             return xmlString;
         }
 
-        private static XmlNode MakeParagraph(XmlDocument xml, Paragraph p)
+        private static XmlDocument TryLoadOriginalHeader(string header)
+        {
+            if (string.IsNullOrWhiteSpace(header))
+            {
+                return null;
+            }
+
+            try
+            {
+                var original = new XmlDocument { XmlResolver = null };
+                original.LoadXml(header);
+                return original;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static void ApplyHeaderProperties(XmlDocument xml, XmlDocument original, XmlNamespaceManager namespaceManager)
+        {
+            CopyAttribute(original.DocumentElement, xml.DocumentElement, "xml:lang");
+            CopyAttribute(original.DocumentElement, xml.DocumentElement, "ttp:timeBase");
+            CopyAttribute(original.DocumentElement, xml.DocumentElement, "ttp:frameRate");
+            CopyAttribute(original.DocumentElement, xml.DocumentElement, "ttp:frameRateMultiplier");
+            CopyAttribute(original.DocumentElement, xml.DocumentElement, "ttp:dropMode");
+
+            var originalNamespaceManager = new XmlNamespaceManager(original.NameTable);
+            originalNamespaceManager.AddNamespace("ttml", TimedText10.TtmlNamespace);
+            originalNamespaceManager.AddNamespace("ttp", TimedText10.TtmlParameterNamespace);
+            originalNamespaceManager.AddNamespace("tts", TimedText10.TtmlStylingNamespace);
+
+            var originalBody = original.DocumentElement.SelectSingleNode("ttml:body", originalNamespaceManager);
+            var body = xml.DocumentElement.SelectSingleNode("ttml:body", namespaceManager);
+            if (originalBody != null && body != null)
+            {
+                CopyAttribute(originalBody, body, "style");
+                CopyAttribute(originalBody, body, "region");
+            }
+
+            CopyHeaderNodes(original, xml, originalNamespaceManager, namespaceManager, "ttml:head/ttml:styling", "ttml:style");
+            CopyHeaderNodes(original, xml, originalNamespaceManager, namespaceManager, "ttml:head/ttml:layout", "ttml:region");
+        }
+
+        private static void CopyAttribute(XmlNode source, XmlNode target, string attributeName)
+        {
+            var sourceAttribute = source?.Attributes?[attributeName];
+            if (sourceAttribute == null)
+            {
+                return;
+            }
+
+            var targetAttribute = target.Attributes?
+                .Cast<XmlAttribute>()
+                .FirstOrDefault(p => p.LocalName == sourceAttribute.LocalName && p.NamespaceURI == sourceAttribute.NamespaceURI);
+
+            if (targetAttribute == null)
+            {
+                target.Attributes.Append((XmlAttribute)target.OwnerDocument.ImportNode(sourceAttribute, true));
+            }
+            else
+            {
+                targetAttribute.Value = sourceAttribute.Value;
+            }
+        }
+
+        private static void CopyHeaderNodes(XmlDocument sourceDocument, XmlDocument targetDocument, XmlNamespaceManager sourceNamespaceManager, XmlNamespaceManager targetNamespaceManager, string parentPath, string childPath)
+        {
+            var sourceParent = sourceDocument.DocumentElement.SelectSingleNode(parentPath, sourceNamespaceManager);
+            if (sourceParent == null)
+            {
+                return;
+            }
+
+            var targetParent = targetDocument.DocumentElement.SelectSingleNode(parentPath, targetNamespaceManager);
+            if (targetParent == null)
+            {
+                return;
+            }
+
+            foreach (XmlNode sourceNode in sourceParent.SelectNodes(childPath, sourceNamespaceManager))
+            {
+                var id = GetXmlId(sourceNode);
+                if (string.IsNullOrEmpty(id))
+                {
+                    continue;
+                }
+
+                var importedNode = targetDocument.ImportNode(sourceNode, true);
+                var targetNode = FindChildWithId(targetParent, childPath, id, targetNamespaceManager);
+                if (targetNode == null)
+                {
+                    targetParent.AppendChild(importedNode);
+                }
+                else
+                {
+                    targetParent.ReplaceChild(importedNode, targetNode);
+                }
+            }
+        }
+
+        private static XmlNode FindChildWithId(XmlNode parent, string childPath, string id, XmlNamespaceManager namespaceManager)
+        {
+            foreach (XmlNode node in parent.SelectNodes(childPath, namespaceManager))
+            {
+                if (GetXmlId(node) == id)
+                {
+                    return node;
+                }
+            }
+
+            return null;
+        }
+
+        private static string GetXmlId(XmlNode node)
+        {
+            return node.Attributes?["xml:id"]?.Value ?? node.Attributes?["id"]?.Value ?? string.Empty;
+        }
+
+        private static XmlNode MakeParagraph(XmlDocument xml, Paragraph p, string defaultRegion)
         {
             var timeCodeFormat = Configuration.Settings.SubtitleSettings.TimedTextImsc11TimeCodeFormat;
             if (string.IsNullOrEmpty(timeCodeFormat))
@@ -158,7 +295,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             paragraph.Attributes.Append(end);
 
             XmlAttribute region = xml.CreateAttribute("region");
-            region.InnerText = GetRegionFromText(p.Text);
+            region.InnerText = GetRegionFromText(p.Text, defaultRegion);
             paragraph.Attributes.Append(region);
 
             // Trying to parse and convert paragraph content
@@ -167,13 +304,22 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 text = Utilities.RemoveSsaTags(text);
                 text = string.Join("<br/>", text.SplitToLines());
                 var paragraphContent = new XmlDocument();
-                paragraphContent.LoadXml($"<root>{text.Replace("&", "&amp;")}</root>");
+                paragraphContent.LoadXml($"<root>{TimedText10.EscapeUnsupportedAngleBrackets(text.Replace("&", "&amp;"))}</root>");
                 ConvertParagraphNodeToTtmlNode(paragraphContent.DocumentElement, xml, paragraph);
             }
-            catch // Wrong markup, clear it
+            catch // Wrong markup (e.g. a literal "5 < 6"): keep the words and line breaks, drop the tags
             {
-                text = Regex.Replace(text, "[<>]", "");
-                paragraph.AppendChild(xml.CreateTextNode(text));
+                // Stripping every < and > turned the tags into text and lost the line break (see TimedText10).
+                var fallbackLines = text.Split(new[] { "<br/>" }, StringSplitOptions.None);
+                for (var i = 0; i < fallbackLines.Length; i++)
+                {
+                    if (i > 0)
+                    {
+                        paragraph.AppendChild(xml.CreateElement("br"));
+                    }
+
+                    paragraph.AppendChild(xml.CreateTextNode(HtmlUtil.RemoveHtmlTags(fallbackLines[i], true)));
+                }
             }
 
             return paragraph;
@@ -211,7 +357,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             }
         }
 
-        private static string GetRegionFromText(string text)
+        private static string GetRegionFromText(string text, string defaultRegion)
         {
             if (text.StartsWith(@"{\an7", StringComparison.Ordinal))
             {
@@ -255,10 +401,15 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 return "region.bottomRight";
             }
 
+            if (!string.IsNullOrEmpty(defaultRegion))
+            {
+                return defaultRegion;
+            }
+
             return "region.bottomCenter";
         }
 
-        private static string GetAssStyleFromRegion(string region)
+        private static string GetAssStyleFromRegionName(string region)
         {
             switch (region)
             {
@@ -274,35 +425,153 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             }
         }
 
-        private static List<string> GetStyles()
+        private static double? ParseRegionPercent(string value, bool useY)
         {
-            return TimedText10.GetStylesFromHeader(GetXmlStructure());
+            if (string.IsNullOrEmpty(value))
+            {
+                return null;
+            }
+
+            var parts = value.Split(' ');
+            var index = useY ? 1 : 0;
+            if (parts.Length > index)
+            {
+                var str = parts[index].TrimEnd('%');
+                if (double.TryParse(str, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var result))
+                {
+                    return result;
+                }
+            }
+
+            return null;
         }
+
+        private static string GetAssStyleFromRegion(string regionId, TtmlHeadIndex headIndex)
+        {
+            var nameResult = GetAssStyleFromRegionName(regionId);
+            if (!string.IsNullOrEmpty(nameResult))
+            {
+                return nameResult;
+            }
+
+            try
+            {
+                if (!headIndex.HasHead)
+                {
+                    return string.Empty;
+                }
+
+                foreach (var regionNode in headIndex.GetRegions(regionId))
+                {
+                    var displayAlign = regionNode.Attributes["tts:displayAlign"]?.Value ?? "after";
+                    var textAlign = regionNode.Attributes["tts:textAlign"]?.Value ?? "center";
+                    var originY = ParseRegionPercent(regionNode.Attributes["tts:origin"]?.Value, useY: true) ?? 10.0;
+                    var extentY = ParseRegionPercent(regionNode.Attributes["tts:extent"]?.Value, useY: true) ?? 80.0;
+
+                    // Compute the actual anchor Y and snap to screen thirds (same logic as TimedTextImscRosetta)
+                    double anchorY;
+                    switch (displayAlign)
+                    {
+                        case "before":
+                            anchorY = originY;
+                            break;
+                        case "center":
+                            anchorY = originY + extentY / 2.0;
+                            break;
+                        default: // after
+                            anchorY = originY + extentY;
+                            break;
+                    }
+
+                    string verticalPosition;
+                    if (anchorY <= 33)
+                    {
+                        verticalPosition = "top";
+                    }
+                    else if (anchorY >= 66)
+                    {
+                        verticalPosition = "bottom";
+                    }
+                    else
+                    {
+                        verticalPosition = "middle";
+                    }
+
+                    string horizontalPosition;
+                    if (textAlign == "left" || textAlign == "start")
+                    {
+                        horizontalPosition = "left";
+                    }
+                    else if (textAlign == "right" || textAlign == "end")
+                    {
+                        horizontalPosition = "right";
+                    }
+                    else
+                    {
+                        horizontalPosition = "center";
+                    }
+
+                    var anNumber = (verticalPosition, horizontalPosition) switch
+                    {
+                        ("bottom", "left") => 1,
+                        ("bottom", "center") => 2,
+                        ("bottom", "right") => 3,
+                        ("middle", "left") => 4,
+                        ("middle", "center") => 5,
+                        ("middle", "right") => 6,
+                        ("top", "left") => 7,
+                        ("top", "center") => 8,
+                        ("top", "right") => 9,
+                        _ => 2
+                    };
+
+                    return anNumber == 2 ? string.Empty : $@"{{\an{anNumber}}}";
+                }
+            }
+            catch (Exception e)
+            {
+                System.Diagnostics.Debug.WriteLine(e);
+            }
+
+            return string.Empty;
+        }
+
 
         public override void LoadSubtitle(Subtitle subtitle, List<string> lines, string fileName)
         {
             _errorCount = 0;
+            ResetLoadFrameRate();
 
-            var sb = new StringBuilder();
-            lines.ForEach(line => sb.AppendLine(line));
             var xml = new XmlDocument { XmlResolver = null, PreserveWhitespace = true };
             try
             {
-                xml.LoadXml(sb.ToString().RemoveControlCharactersButWhiteSpace().Trim());
+                xml.LoadXml(JoinLines(lines).RemoveControlCharactersButWhiteSpace().Trim());
             }
             catch
             {
-                xml.LoadXml(sb.ToString().Replace(" & ", " &amp; ").Replace("Q&A", "Q&amp;A").RemoveControlCharactersButWhiteSpace().Trim());
+                try
+                {
+                    xml.LoadXml(JoinLines(lines).Replace(" & ", " &amp; ").Replace("Q&A", "Q&amp;A").RemoveControlCharactersButWhiteSpace().Trim());
+                }
+                catch (Exception exception)
+                {
+                    // The retry is the last chance to make sense of the file; a truncated or
+                    // damaged one must read as "not mine", not throw out of the reader (and out
+                    // of IsMine, which runs for every format when a file is opened).
+                    System.Diagnostics.Debug.WriteLine(exception.Message);
+                    _errorCount = 1;
+                    return;
+                }
             }
 
             var frameRateAttr = xml.DocumentElement.Attributes["ttp:frameRate"];
             if (frameRateAttr != null)
             {
-                if (double.TryParse(frameRateAttr.Value, out var fr))
+                if (double.TryParse(frameRateAttr.Value, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var fr))
                 {
                     if (fr > 20 && fr < 100)
                     {
-                        Configuration.Settings.General.CurrentFrameRate = fr;
+                        SetLoadFrameRate(fr);
                     }
 
                     var frameRateMultiplier = xml.DocumentElement.Attributes["ttp:frameRateMultiplier"];
@@ -311,22 +580,23 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                         if ((frameRateMultiplier.InnerText == "999 1000" ||
                              frameRateMultiplier.InnerText == "1000 1001") && Math.Abs(fr - 30) < 0.01)
                         {
-                            Configuration.Settings.General.CurrentFrameRate = 29.97;
+                            SetLoadFrameRate(29.97);
                         }
                         else if ((frameRateMultiplier.InnerText == "999 1000" ||
                                   frameRateMultiplier.InnerText == "1000 1001") && Math.Abs(fr - 24) < 0.01)
                         {
-                            Configuration.Settings.General.CurrentFrameRate = 23.976;
+                            SetLoadFrameRate(23.976);
                         }
                         else
                         {
                             var arr = frameRateMultiplier.InnerText.Split();
                             if (arr.Length == 2 && Utilities.IsInteger(arr[0]) && Utilities.IsInteger(arr[1]) && int.Parse(arr[1]) > 0)
                             {
-                                fr = double.Parse(arr[0]) / double.Parse(arr[1]);
+                                // The multiplier scales ttp:frameRate (60 * 1000/1001 = 59.94); it is not a rate itself.
+                                fr = fr * double.Parse(arr[0], CultureInfo.InvariantCulture) / double.Parse(arr[1], CultureInfo.InvariantCulture);
                                 if (fr > 20 && fr < 100)
                                 {
-                                    Configuration.Settings.General.CurrentFrameRate = fr;
+                                    SetLoadFrameRate(fr);
                                 }
                             }
                         }
@@ -336,37 +606,61 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
             if (BatchSourceFrameRate.HasValue)
             {
-                Configuration.Settings.General.CurrentFrameRate = BatchSourceFrameRate.Value;
+                SetLoadFrameRate(BatchSourceFrameRate.Value);
             }
 
             Configuration.Settings.SubtitleSettings.TimedText10TimeCodeFormatSource = null;
-            subtitle.Header = sb.ToString();
+            subtitle.Header = JoinLines(lines);
 
             var namespaceManager = new XmlNamespaceManager(xml.NameTable);
             namespaceManager.AddNamespace("ttml", "http://www.w3.org/ns/ttml");
             var body = xml.DocumentElement.SelectSingleNode("ttml:body", namespaceManager);
+            var headIndex = TtmlHeadIndex.Build(xml);
             foreach (XmlNode node in body.SelectNodes("//ttml:p", namespaceManager))
             {
-                TimedText10.ExtractTimeCodes(node, subtitle, out var begin, out var end);
+                TimedText10.ExtractTimeCodes(node, subtitle, LoadFrameRate, out var begin, out var end);
                 var assStyle = string.Empty;
                 var region = node.Attributes?["region"];
                 if (region != null)
                 {
-                    assStyle = GetAssStyleFromRegion(region.InnerText);
+                    assStyle = GetAssStyleFromRegion(region.InnerText, headIndex);
                 }
 
-                var text = assStyle + ReadParagraph(node, xml);
-                var p = new Paragraph(begin, end, text);
+                var text = assStyle + ReadParagraph(node, headIndex);
+
+                // Keep the region name: the alignment tag above only snaps to the screen thirds,
+                // the video preview positions the line from the region box itself.
+                var p = new Paragraph(begin, end, text) { Region = region?.InnerText };
                 subtitle.Paragraphs.Add(p);
             }
 
             subtitle.Renumber();
         }
 
-        private static string ReadParagraph(XmlNode node, XmlDocument xml)
+        /// <summary>
+        /// Reads one TTML <c>p</c> element into subtitle text. Trailing source whitespace is
+        /// trimmed here, but the line breaks a trailing <br/> adds are content: in TTML they are
+        /// forced breaks with layout meaning, so dropping them changes the cue (#15289). Nested
+        /// spans are read raw - only the finished paragraph is trimmed, so a space inside the
+        /// last span still survives.
+        /// </summary>
+        private static string ReadParagraph(XmlNode node, TtmlHeadIndex headIndex)
+        {
+            var raw = BuildParagraph(node, headIndex, out var forcedBreakEnd);
+            if (forcedBreakEnd < 0)
+            {
+                return raw.TrimEnd();
+            }
+
+            // Everything before the last forced break already ends in a line break, so only the
+            // text behind it can be source formatting - that tail is trimmed as before.
+            return raw.Substring(0, forcedBreakEnd) + raw.Substring(forcedBreakEnd).TrimEnd();
+        }
+
+        private static string BuildParagraph(XmlNode node, TtmlHeadIndex headIndex, out int forcedBreakEnd)
         {
             var pText = new StringBuilder();
-            var styles = GetStyles();
+            forcedBreakEnd = -1;
             foreach (XmlNode child in node.ChildNodes)
             {
                 if (child.NodeType == XmlNodeType.Text)
@@ -376,6 +670,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 else if (child.Name == "br" || child.Name == "tt:br")
                 {
                     pText.AppendLine();
+                    forcedBreakEnd = pText.Length;
                 }
                 else if (child.Name == "#significant-whitespace" || child.Name == "tt:#significant-whitespace")
                 {
@@ -394,53 +689,43 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
                     if (child.Attributes["style"] != null)
                     {
-                        var styleName = child.Attributes["style"].Value;
+                        var styleAttr = child.Attributes["style"].Value;
+                        var styleNames = styleAttr.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
 
-                        if (styles.Contains(styleName))
+                        foreach (var styleName in styleNames)
                         {
                             try
                             {
-                                var nsmgr = new XmlNamespaceManager(xml.NameTable);
-                                nsmgr.AddNamespace("ttml", "http://www.w3.org/ns/ttml");
-                                XmlNode head = xml.DocumentElement.SelectSingleNode("ttml:head", nsmgr);
-                                foreach (XmlNode styleNode in head.SelectNodes("//ttml:style", nsmgr))
+                                if (!headIndex.HasHead)
                                 {
-                                    string currentStyle = null;
-                                    if (styleNode.Attributes["xml:id"] != null)
+                                    continue;
+                                }
+
+                                foreach (var styleNode in headIndex.GetStyles(styleName))
+                                {
+                                    if (styleNode.Attributes["tts:fontStyle"] != null && styleNode.Attributes["tts:fontStyle"].Value == "italic")
                                     {
-                                        currentStyle = styleNode.Attributes["xml:id"].Value;
+                                        isItalic = true;
                                     }
-                                    else if (styleNode.Attributes["id"] != null)
+
+                                    if (styleNode.Attributes["tts:fontWeight"] != null && styleNode.Attributes["tts:fontWeight"].Value == "bold")
                                     {
-                                        currentStyle = styleNode.Attributes["id"].Value;
+                                        isBold = true;
                                     }
 
-                                    if (currentStyle == styleName)
+                                    if (styleNode.Attributes["tts:textDecoration"] != null && styleNode.Attributes["tts:textDecoration"].Value == "underline")
                                     {
-                                        if (styleNode.Attributes["tts:fontStyle"] != null && styleNode.Attributes["tts:fontStyle"].Value == "italic")
-                                        {
-                                            isItalic = true;
-                                        }
+                                        isUnderlined = true;
+                                    }
 
-                                        if (styleNode.Attributes["tts:fontWeight"] != null && styleNode.Attributes["tts:fontWeight"].Value == "bold")
-                                        {
-                                            isBold = true;
-                                        }
+                                    if (styleNode.Attributes["tts:fontFamily"] != null)
+                                    {
+                                        fontFamily = styleNode.Attributes["tts:fontFamily"].Value;
+                                    }
 
-                                        if (styleNode.Attributes["tts:textDecoration"] != null && styleNode.Attributes["tts:textDecoration"].Value == "underline")
-                                        {
-                                            isUnderlined = true;
-                                        }
-
-                                        if (styleNode.Attributes["tts:fontFamily"] != null)
-                                        {
-                                            fontFamily = styleNode.Attributes["tts:fontFamily"].Value;
-                                        }
-
-                                        if (styleNode.Attributes["tts:color"] != null)
-                                        {
-                                            color = styleNode.Attributes["tts:color"].Value;
-                                        }
+                                    if (styleNode.Attributes["tts:color"] != null)
+                                    {
+                                        color = styleNode.Attributes["tts:color"].Value;
                                     }
                                 }
                             }
@@ -482,6 +767,13 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                     }
 
 
+                    if (fontFamily == "default")
+                    {
+                        // "default" is the generic IMSC font family (used by SE's own styles) -
+                        // not a real font the user chose, so don't surface it as a <font> tag
+                        fontFamily = null;
+                    }
+
                     // Applying styles
                     if (isItalic)
                     {
@@ -517,7 +809,13 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                         pText.Append(">");
                     }
 
-                    pText.Append(ReadParagraph(child, xml));
+                    var contentStart = pText.Length;
+                    var content = BuildParagraph(child, headIndex, out var nestedBreakEnd);
+                    pText.Append(content);
+                    if (nestedBreakEnd >= 0)
+                    {
+                        forcedBreakEnd = contentStart + nestedBreakEnd;
+                    }
 
                     if (!string.IsNullOrEmpty(fontFamily) || !string.IsNullOrEmpty(color))
                     {
@@ -541,7 +839,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 }
             }
 
-            return pText.ToString().TrimEnd();
+            return pText.ToString();
         }
 
         public static string RemoveTags(string text)

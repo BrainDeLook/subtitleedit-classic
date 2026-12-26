@@ -16,11 +16,13 @@ namespace Nikse.SubtitleEdit.Forms
         private readonly Label _status;
         private readonly Button _ok;
         private readonly bool _ru;
+        private readonly Action<string> _searchSettings;
         public ClassicPaletteCommand SelectedCommand => _list.CurrentRow?.Tag as ClassicPaletteCommand;
-        public ClassicCommandPaletteForm(IEnumerable<ClassicPaletteCommand> commands, Action configureShortcut = null)
+        public ClassicCommandPaletteForm(IEnumerable<ClassicPaletteCommand> commands, Action configureShortcut = null, Action<string> searchSettings = null)
         {
             UiUtil.PreInitialize(this);
             _commands = commands.ToList();
+            _searchSettings = searchSettings;
             _ru = (Configuration.Settings.General.Language ?? "").StartsWith("ru", StringComparison.OrdinalIgnoreCase);
             Text = _ru ? "Палитра команд" : "Command palette";
             StartPosition = FormStartPosition.CenterParent; ShowInTaskbar = false; MinimizeBox = false; MaximizeBox = false;
@@ -58,6 +60,13 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 var i = _list.Rows.Add(command.Name, command.Group, command.Shortcut); var row = _list.Rows[i]; row.Tag = command;
                 if (!command.Enabled) row.DefaultCellStyle.ForeColor = SystemColors.GrayText;
+            }
+            if (_list.Rows.Count == 0 && _searchSettings != null && !string.IsNullOrWhiteSpace(_search.Text))
+            {
+                var query = _search.Text.Trim();
+                var name = _ru ? "Искать в настройках" : "Search settings";
+                var row = _list.Rows.Add(name, string.Empty, string.Empty);
+                _list.Rows[row].Tag = new ClassicPaletteCommand { Id = "searchSettings", Name = name, Execute = () => { _searchSettings(query); return true; } };
             }
             if (_list.Rows.Count > 0) { _list.CurrentCell = _list.Rows[0].Cells[0]; _list.Rows[0].Selected = true; }
             _ok.Enabled = SelectedCommand?.Enabled == true;

@@ -17,6 +17,20 @@ namespace Nikse.SubtitleEdit.Controls
         public void ApplyExternalSpellingWord(string word,SpellCheckAction action)=>_uiTextBox?.ApplyExternalSpellingWord(word,action);
         private AdvancedTextBox _uiTextBox;
         private SimpleTextBox _simpleTextBox;
+        private Color _inlineErrorBorderColor;
+
+        internal Color InlineErrorBorderColor
+        {
+            get => _inlineErrorBorderColor;
+            set
+            {
+                if (_inlineErrorBorderColor != value)
+                {
+                    _inlineErrorBorderColor = value;
+                    UpdateBorderColor(ContainsFocus);
+                }
+            }
+        }
 
         public SETextBox()
         {
@@ -75,18 +89,40 @@ namespace Nikse.SubtitleEdit.Controls
         private void SimpleTextBox_VisibleChanged(object sender, EventArgs e)
         {
             Padding = new Padding(1);
-            BackColor = Color.DarkGray;
+            if (_inlineErrorBorderColor.IsEmpty)
+            {
+                BackColor = Color.DarkGray;
+            }
             Invalidate();
         }
 
-        private void ConfigureTextBoxEvents(Control textBox)
+        private void UpdateBorderColor(bool focused)
         {
+            BackColor = !_inlineErrorBorderColor.IsEmpty ? _inlineErrorBorderColor :
+                focused ? SystemColors.Highlight : SystemColors.WindowFrame;
+        }
+
+        private void ConfigureTextBoxEvents(TextBoxBase textBox)
+        {
+            textBox.AccessibleName = AccessibleName;
             Controls.Add(textBox);
             textBox.Dock = DockStyle.Fill;
-            textBox.Enter += (sender, args) => BackColor = SystemColors.Highlight;
-            textBox.Leave += (sender, args) => BackColor = SystemColors.WindowFrame;
+            textBox.Enter += (sender, args) => UpdateBorderColor(true);
+            textBox.Leave += (sender, args) => UpdateBorderColor(false);
             textBox.TextChanged += (sender, args) => OnTextChanged(args);
-            textBox.KeyDown += (sender, args) => OnKeyDown(args);
+            textBox.KeyDown += (sender, args) =>
+            {
+                var syncRtlCaret = textBox.RightToLeft == RightToLeft.Yes && textBox.SelectionLength != 0 &&
+                    !args.Shift && (args.KeyCode == Keys.Left || args.KeyCode == Keys.Right);
+                OnKeyDown(args);
+                if (syncRtlCaret && !args.Handled)
+                {
+                    textBox.BeginInvoke(new Action(() =>
+                    {
+                        if (textBox.Focused && textBox.SelectionLength == 0) textBox.ScrollToCaret();
+                    }));
+                }
+            };
             textBox.KeyPress += (sender,args)=>OnKeyPress(args);
             textBox.MouseClick += (sender, args) => OnMouseClick(args);
             textBox.Enter += (sender, args) => OnEnter(args);
@@ -103,23 +139,11 @@ namespace Nikse.SubtitleEdit.Controls
             }
 
             var gs = Configuration.Settings.General;
-            if (string.IsNullOrEmpty(gs.SubtitleFontName))
-            {
-                gs.SubtitleFontName = Font.Name;
-            }
-
-            try
-            {
-                var f = gs.SubtitleTextBoxFontBold ? new Font(gs.SubtitleFontName, gs.SubtitleTextBoxFontSize, FontStyle.Bold) : new Font(gs.SubtitleFontName, gs.SubtitleTextBoxFontSize);
-                TextBoxFont = f;
-                textBox.Font = f;
-                textBox.ForeColor = gs.SubtitleFontColor;
-                textBox.BackColor = gs.SubtitleBackgroundColor;
-            }
-            catch
-            {
-                // ignore
-            }
+            var font = UiUtil.CreateSubtitleFont(gs.SubtitleFontName, gs.SubtitleTextBoxFontSize, gs.SubtitleTextBoxFontBold);
+            TextBoxFont = font;
+            textBox.Font = font;
+            textBox.ForeColor = gs.SubtitleFontColor;
+            textBox.BackColor = gs.SubtitleBackgroundColor;
         }
 
         public Font TextBoxFont
@@ -313,6 +337,8 @@ namespace Nikse.SubtitleEdit.Controls
 
         public void SelectAll() => GetActiveTextBox()?.SelectAll();
 
+        public void Select(int start, int length) => GetActiveTextBox()?.Select(start, length);
+
         public void Clear() => GetActiveTextBox()?.Clear();
 
         public void Undo() => GetActiveTextBox()?.Undo();
@@ -327,7 +353,21 @@ namespace Nikse.SubtitleEdit.Controls
 
         public override bool Focused => GetActiveTextBox()?.Focused == true;
 
-        public new void Focus() => GetActiveTextBox()?.Focus();
+        internal Func<bool> PrepareFocus { get; set; }
+
+        public new void Focus()
+        {
+            if (PrepareFocus?.Invoke() != false)
+            {
+                GetActiveTextBox()?.Focus();
+            }
+        }
+
+        internal int GetCharacterAt(Point location)
+        {
+            var textBox = GetActiveTextBox();
+            return textBox.GetCharIndexFromPosition(textBox.PointToClient(PointToScreen(location)));
+        }
 
         #region LiveSpellCheck
 

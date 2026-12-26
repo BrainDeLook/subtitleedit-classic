@@ -21,12 +21,25 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
         public string Project { get; set; } = "";
         public string Bucket { get; set; } = "";
         public bool DynamicBatching { get; set; } = true;
+        public string AzureLocale { get; set; } = "";
+        public bool AzureDiarization { get; set; }
+        public string AzurePhraseList { get; set; } = "";
         public static string FileName(string id) => Path.Combine(ClassicSpeechCatalog.Root, "cloud-" + id + ".json");
         public static ClassicCloudAsrSettings Load(string id)
         {
             try { var saved=JsonConvert.DeserializeObject<ClassicCloudAsrSettings>(File.ReadAllText(FileName(id))); if(saved?.Api!=null)return saved; }
             catch (IOException) { } catch (JsonException) { }
             var s = new ClassicCloudAsrSettings();
+            if (id == ClassicAzureAsr.Backend)
+            {
+                s.Region = "";
+                s.Api.Url = "https://eastus.api.cognitive.microsoft.com";
+                s.Api.Model = ClassicAzureAsr.DefaultModel;
+                s.Api.ChunkSeconds = 600;
+                s.Api.TimeoutSeconds = 3600;
+                return s;
+            }
+
             s.Api.Url = id == "openrouter" ? "https://openrouter.ai/api/v1/audio/transcriptions" :
                 id == "dashscope" ? "https://dashscope-intl.aliyuncs.com" : "https://us-speech.googleapis.com";
             s.Api.Model = id == "openrouter" ? "openai/whisper-1" : id == "dashscope" ? "qwen3-asr-flash-filetrans" : "chirp_3";
@@ -35,10 +48,11 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
         }
         public void Save(string id)
         {
-            Api.Validate();
+            if (id == ClassicAzureAsr.Backend) ClassicAzureAsr.Validate(this);
+            else Api.Validate();
             Directory.CreateDirectory(ClassicSpeechCatalog.Root);
             var path = FileName(id); var part = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try { File.WriteAllText(part, JsonConvert.SerializeObject(this, Formatting.Indented)); if (File.Exists(path)) File.Replace(part, path, null); else File.Move(part, path); }
+            try { File.WriteAllText(part, JsonConvert.SerializeObject(this, Formatting.Indented)); if (File.Exists(path)) File.Replace(part, path, null, true); else File.Move(part, path); }
             finally { if (File.Exists(part)) File.Delete(part); }
         }
     }

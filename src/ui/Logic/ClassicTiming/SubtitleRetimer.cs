@@ -1,7 +1,6 @@
-﻿#nullable enable annotations
-// Algorithms adapted from stable Subtitle Edit v5.3.0; .NET Framework API substitutions only.
+#nullable enable annotations
+// Adapted from Subtitle Edit v5.5.0-beta16 for the Classic net48 runtime.
 using Nikse.SubtitleEdit.Core.Common;
-
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -11,14 +10,13 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Nikse.SubtitleEdit.Logic.ClassicTiming
-{
+namespace Nikse.SubtitleEdit.Logic.ClassicTiming;
 
 /// <summary>
 /// Tightens the time codes of a subtitle that is already roughly in sync, by running a
 /// forced aligner over small batches of lines cut out round where they currently sit.
 ///
-/// Unlike <see cref="ForcedAligner"/>, which has to find the script in the audio, this
+/// Unlike a script-to-audio aligner, which has to find the script in the audio, this
 /// starts from times that are nearly right. That allows short windows (so length is not
 /// a limit, and neither is memory) and lets every result be checked against the time it
 /// replaces: a line that would move further than the allowed shift keeps its old time.
@@ -51,8 +49,13 @@ public sealed partial class SubtitleRetimer
         /// <summary>Audio kept beyond a sentinel, so a slightly early or late sentinel is not clipped.</summary>
         public double SentinelPaddingSeconds { get; init; } = 1.0;
 
-        /// <summary>Stop a persistently crashing engine before launching it for every cue. 0 disables.</summary>
+        /// <summary>
+        /// When this many batches in a row fail because the engine itself failed, before any
+        /// batch has worked, the run stops: an engine that crashes on every window would
+        /// otherwise be started for the whole file before the error is shown. 0 never stops.
+        /// </summary>
         public int StopAfterEngineFailures { get; init; } = 3;
+
         public bool AdjustStart { get; init; } = true;
         public bool AdjustEnd { get; init; } = true;
 
@@ -96,6 +99,14 @@ public sealed partial class SubtitleRetimer
 
         /// <summary>The neighbours only count as agreeing when their shifts lie this close together.</summary>
         public double NeighbourSpreadSeconds { get; init; } = 0.25;
+
+        /// <summary>
+        /// Moves each start the aligner gave to where the sound of the speech rises out of the
+        /// quiet before it (see <see cref="SpeechOnset"/>) - far more precise than the aligner's
+        /// frame grid, and than wav2vec2's starts, which tend to come late. A start the aligner
+        /// put in the quiet before the speech is moved later, to where sustained sound begins.
+        /// </summary>
+        public bool RefineStartsWithAudioLevel { get; init; } = true;
     }
 
     public enum LineStatus
@@ -110,7 +121,7 @@ public sealed partial class SubtitleRetimer
         MovedWithNeighbours,
 
         /// <summary>
-        /// The aligner wants to move this line a long way while the lines round it stay put.
+        /// The aligner wants to move this line differently from the lines round it.
         /// That is either a line that really was mistimed or speech that is not in its text -
         /// the times are the aligner's, but it is for the user to confirm them.
         /// </summary>
@@ -148,6 +159,9 @@ public sealed partial class SubtitleRetimer
 
         /// <summary>Moved or resized by the user in the waveform.</summary>
         AdjustedByHand,
+
+        /// <summary>Placed at the start heard in the independent transcription.</summary>
+        PlacedBySpeech,
     }
 
     public readonly record struct Line(string Text, double StartSeconds, double EndSeconds);
@@ -171,6 +185,12 @@ public sealed partial class SubtitleRetimer
         /// the whole subtitle was synced first - a line that is not re-timed still keeps the sync.
         /// </summary>
         public (double StartSeconds, double EndSeconds)? Fallback { get; init; }
+
+        /// <summary>
+        /// The start was placed by the audio level (see <see cref="SpeechOnset"/>), which is more
+        /// precise than speech-to-text's word times - so those do not move it again.
+        /// </summary>
+        public bool StartFromAudioLevel { get; init; }
     }
 
     public sealed record Progress(int BatchIndex, int BatchCount, double Percent);
@@ -208,13 +228,20 @@ public sealed partial class SubtitleRetimer
     /// A word-level transcription of the same audio, when there is one: the aligner's moves are
     /// then checked against it (see <see cref="SpeechToTextCheck"/>).
     /// </param>
+    /// <param name="startRefiner">
+    /// With heard words: how to transcribe clips, so starts the aligner and speech-to-text
+    /// disagree on are measured by moving a cut in the audio (see <see cref="SpeechStartRefiner"/>).
+    /// </param>
+    /// <param name="speechRestarts">VAD onsets after at least one second of silence, on the same audio timeline.</param>
     public async Task<IReadOnlyList<LineResult>> RetimeAsync(
         IReadOnlyList<Line> lines,
         IProgress<Progress>? progress = null,
         CancellationToken cancellationToken = default,
-        IReadOnlyList<SpeechToTextCheck.HeardWord>? heardWords = null)
+        IReadOnlyList<SpeechToTextCheck.HeardWord>? heardWords = null,
+        SpeechStartRefiner.Context? startRefiner = null,
+        IReadOnlyList<double>? speechRestarts = null)
     {
-        if(lines==null)throw new ArgumentNullException(nameof(lines));
+        if (lines == null) throw new ArgumentNullException(nameof(lines));
 
         var results = lines
             .Select(l => new LineResult(l.StartSeconds, l.EndSeconds, LineStatus.NoSpeech))
@@ -265,8 +292,14 @@ public sealed partial class SubtitleRetimer
                     var index = alignable[k];
                     results[index] = new LineResult(lines[index].StartSeconds, lines[index].EndSeconds, LineStatus.Failed);
                 }
-                engineFailuresInRow = exception is ForcedAlignerException error && error.ExitCode.HasValue ? engineFailuresInRow + 1 : 0;
-                if (succeededBatches == 0 && _options.StopAfterEngineFailures > 0 && engineFailuresInRow >= _options.StopAfterEngineFailures) throw;
+
+                engineFailuresInRow = exception is ForcedAlignerException { ExitCode: not null } ? engineFailuresInRow + 1 : 0;
+                if (succeededBatches == 0 &&
+                    _options.StopAfterEngineFailures > 0 &&
+                    engineFailuresInRow >= _options.StopAfterEngineFailures)
+                {
+                    throw;
+                }
             }
 
             progress?.Report(new Progress(b + 1, batches.Count, (b + 1) / (double)batches.Count * 100.0));
@@ -279,16 +312,138 @@ public sealed partial class SubtitleRetimer
         }
 
         FollowNeighbours(lines, results, _options);
+        SpeechToTextCheck.LineEvidence?[]? evidence = null;
         if (heardWords != null)
         {
             // Words are looked for as far away as a line may move, plus room for a word's place
             // in a long line being guessed from its length.
-            var evidence = SpeechToTextCheck.Match(lines, heardWords, _options.MaxShiftSeconds + 3.0);
-            SpeechToTextCheck.Apply(lines, results, evidence);
+            evidence = SpeechToTextCheck.Match(lines, heardWords, _options.MaxShiftSeconds + 3.0);
+            var startCandidates = startRefiner != null ? new List<SpeechToTextCheck.StartCandidate>() : null;
+            SpeechToTextCheck.Apply(lines, results, evidence, _options, startCandidates);
+            if (startCandidates != null)
+            {
+                await SpeechStartRefiner
+                    .ApplyAsync(lines, results, startCandidates, startRefiner!, _options, cancellationToken)
+                    .ConfigureAwait(false);
+            }
         }
 
+        RequireSpeechForNeighbourOverride(results);
         Tidy(lines, results, _options, _audio.TotalSeconds);
+        if (_options.AdjustStart && evidence != null && speechRestarts is { Count: > 0 })
+        {
+            await ConfirmLateStartsAsync(lines, spoken, results, evidence, speechRestarts, cancellationToken).ConfigureAwait(false);
+        }
+
         return results;
+    }
+
+    internal static void RequireSpeechForNeighbourOverride(LineResult[] results)
+    {
+        for (var i = 0; i < results.Length; i++)
+        {
+            if (results[i].Status is (LineStatus.MovedWithNeighbours or LineStatus.DisputedBySpeech) &&
+                results[i].AlignerOwn is { } own)
+            {
+                // The aligner and the neighbours disagree. Without independent evidence,
+                // keep the aligner's times as an unchecked proposal. Left unticked, a line the
+                // neighbours vouch for still takes their offset: its old place is the one time
+                // nothing supports, and keeping it would cut into the next, re-timed line.
+                var fallback = results[i].Status == LineStatus.MovedWithNeighbours
+                    ? (results[i].StartSeconds, results[i].EndSeconds)
+                    : results[i].Fallback;
+                results[i] = results[i] with
+                {
+                    StartSeconds = own.StartSeconds,
+                    EndSeconds = own.EndSeconds,
+                    Status = IsUnconfirmed(results[i].Status) ? results[i].Status : LineStatus.LargeMoveUnconfirmed,
+                    AlignerOwn = null,
+                    Fallback = fallback,
+                };
+            }
+        }
+    }
+
+    private async Task ConfirmLateStartsAsync(
+        IReadOnlyList<Line> lines,
+        IReadOnlyList<string> spoken,
+        LineResult[] results,
+        IReadOnlyList<SpeechToTextCheck.LineEvidence?> evidence,
+        IReadOnlyList<double> speechRestarts,
+        CancellationToken cancellationToken)
+    {
+        const double onsetTolerance = 0.30;
+        const double proposalTolerance = 0.10;
+        const double minLag = 0.25;
+        const double minHeardRatio = 0.75;
+        var retry = new SubtitleRetimer(_runner, _audio, new Options
+        {
+            MaxShiftSeconds = onsetTolerance,
+            AdjustEnd = false,
+            RefineStartsWithAudioLevel = _options.RefineStartsWithAudioLevel,
+        });
+
+        for (var i = 0; i < results.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var proposal = results[i];
+            var line = lines[i];
+            if (proposal.Status != LineStatus.LargeMoveUnconfirmed ||
+                line.StartSeconds - proposal.StartSeconds < minLag ||
+                evidence[i] is not { AnchorSeconds: { } first, LastWordEndSeconds: { } last, AnchorFraction: 0, HeardRatio: >= minHeardRatio })
+            {
+                continue;
+            }
+
+            // Match the speech restart to both the recognized opening word and the original
+            // proposal. A VAD boundary can lag the actual first word by a few hundred ms.
+            var onset = speechRestarts
+                .Where(t => t >= 0 && t < last && line.StartSeconds - t >= minLag &&
+                            Math.Abs(t - first) <= 0.5 &&
+                            Math.Abs(t - proposal.StartSeconds) <= onsetTolerance + proposalTolerance)
+                .DefaultIfEmpty(double.NaN)
+                .OrderBy(t => Math.Abs(t - first)).First();
+            if (double.IsNaN(onset))
+            {
+                continue;
+            }
+
+            var retryLine = new Line(spoken[i], onset, last);
+            var measured = new[] { new LineResult(onset, last, LineStatus.Unchanged) };
+            try
+            {
+                await retry.RetimeBatchAsync(new Batch(0, 0, false, false), new[] { retryLine },
+                    new[] { spoken[i] }, new[] { 0 }, measured, cancellationToken, requireMeasuredStart: true).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is ForcedAlignerException or IOException or InvalidOperationException)
+            {
+                // A failed optional retry leaves the original proposal available for review.
+                continue;
+            }
+
+            var start = measured[0].StartSeconds;
+            var shift = start - line.StartSeconds;
+            var end = _options.AdjustEnd
+                ? Math.Max(line.EndSeconds + shift, start + GetHoldSeconds(line, _options))
+                : line.EndSeconds;
+            if (measured[0].Status != LineStatus.Retimed ||
+                Math.Abs(start - proposal.StartSeconds) > proposalTolerance ||
+                shift >= 0 || -shift > _options.MaxShiftSeconds ||
+                end <= start || end > _audio.TotalSeconds ||
+                (i > 0 && start < SettledEnd(lines, results, i - 1) + _options.MinGapSeconds) ||
+                (i + 1 < results.Length && end + _options.MinGapSeconds > SettledStart(lines, results, i + 1)))
+            {
+                continue;
+            }
+
+            results[i] = proposal with
+            {
+                StartSeconds = start,
+                EndSeconds = end,
+                Status = LineStatus.ConfirmedBySpeech,
+                StartFromAudioLevel = measured[0].StartFromAudioLevel,
+            };
+        }
     }
 
     private async Task RetimeBatchAsync(
@@ -297,7 +452,8 @@ public sealed partial class SubtitleRetimer
         IReadOnlyList<string> spoken,
         IReadOnlyList<int> alignable,
         LineResult[] results,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool requireMeasuredStart = false)
     {
         var firstFed = batch.LeadingSentinel ? batch.First - 1 : batch.First;
         var lastFed = batch.TrailingSentinel ? batch.Last + 1 : batch.Last;
@@ -338,7 +494,7 @@ public sealed partial class SubtitleRetimer
             .ExtractWindowAsync(windowStart, windowEnd - windowStart, cancellationToken)
             .ConfigureAwait(false);
         var textFileName = Path.ChangeExtension(audioFileName, ".txt");
-        await Task.Run(()=>File.WriteAllLines(textFileName,fed),cancellationToken).ConfigureAwait(false);
+        await Task.Run(() => File.WriteAllLines(textFileName, fed), cancellationToken).ConfigureAwait(false);
 
         var srt = await _runner.AlignAsync(audioFileName, textFileName, cancellationToken).ConfigureAwait(false);
         var cues = ClassicAlignerContracts.ParseCues(srt);
@@ -350,6 +506,10 @@ public sealed partial class SubtitleRetimer
 
         const double edgeSeconds = 0.25;
         var windowLength = windowEnd - windowStart;
+        var refineStart = _options.RefineStartsWithAudioLevel && _options.AdjustStart;
+        var levels = refineStart || _options.AdjustEnd
+            ? SpeechOnset.FromWaveFile(audioFileName)
+            : null;
 
         for (var k = batch.First; k <= batch.Last; k++)
         {
@@ -361,12 +521,17 @@ public sealed partial class SubtitleRetimer
             // come to rest inside the window; pinned to its edge they were never measured.
             var startMeasured = k > firstFed || cue.StartSeconds > edgeSeconds;
             var endMeasured = k < lastFed || cue.EndSeconds < windowLength - edgeSeconds;
+            if (requireMeasuredStart && !startMeasured)
+            {
+                continue;
+            }
 
             var newStart = windowStart + cue.StartSeconds;
             var newEnd = windowStart + cue.EndSeconds;
             // A start that wants to move too far means the aligner did not find this line where
             // the subtitle says it is - its text may not be what is said - so nothing of it is used.
             var start = line.StartSeconds;
+            var startFromAudioLevel = false;
             if (_options.AdjustStart && startMeasured)
             {
                 if (Math.Abs(newStart - line.StartSeconds) > _options.MaxShiftSeconds)
@@ -376,6 +541,19 @@ public sealed partial class SubtitleRetimer
                 }
 
                 start = newStart;
+
+                // The aligner found the line; the audio level says more exactly where it starts.
+                // Keep the correction between the previous speech and the end of this cue.
+                if (refineStart && levels != null)
+                {
+                    var earliest = k > firstFed ? cues[k - firstFed - 1].EndSeconds : 0;
+                    if (SpeechOnset.Find(levels, cue.StartSeconds, earliest) is { } onset && onset < cue.EndSeconds &&
+                        Math.Abs(windowStart + onset - line.StartSeconds) <= _options.MaxShiftSeconds)
+                    {
+                        start = windowStart + onset;
+                        startFromAudioLevel = true;
+                    }
+                }
             }
 
             // An end is different. Subtitles are held after the last word so they can be read, so
@@ -390,6 +568,16 @@ public sealed partial class SubtitleRetimer
             {
                 end = line.EndSeconds + (start - line.StartSeconds);
                 var speechEnd = newEnd + EndTailSeconds;
+
+                // A CTC aligner can stretch a last word over the pause to the next line: only
+                // hold the line for as long as the voice really goes on.
+                if (levels != null && speechEnd > end &&
+                    SpeechOnset.VoiceEnd(levels, end - windowStart, newEnd - windowStart) is { } voiceEnd)
+                {
+                    speechEnd = voiceEnd > end - windowStart
+                        ? Math.Min(speechEnd, windowStart + voiceEnd + EndTailSeconds)
+                        : end; // no voice going on past the end: nothing to hold it for
+                }
                 if (endMeasured && speechEnd > end && speechEnd - end <= MaxEndExtensionSeconds)
                 {
                     end = speechEnd;
@@ -402,7 +590,7 @@ public sealed partial class SubtitleRetimer
                 continue;
             }
 
-            results[index] = new LineResult(start, end, LineStatus.Retimed);
+            results[index] = new LineResult(start, end, LineStatus.Retimed) { StartFromAudioLevel = startFromAudioLevel };
         }
     }
 
@@ -514,6 +702,14 @@ public sealed partial class SubtitleRetimer
             var isOffset = Math.Abs(offset) > Math.Max(0.15, spread * 3.0);
             if (isOffset)
             {
+                // A narrow median spread can hide a second group of shifts. Require at
+                // least three quarters of the neighbours to support the borrowed offset.
+                var agreeing = neighbours.Count(shift => Math.Abs(shift - offset) <= options.NeighbourSpreadSeconds);
+                if (agreeing * 4 < neighbours.Count * 3)
+                {
+                    continue;
+                }
+
                 // "Adjust end times" off: the end stays, only the start takes the offset
                 results[i] = new LineResult(
                     Math.Max(0, lines[i].StartSeconds + offset),
@@ -656,6 +852,7 @@ public sealed partial class SubtitleRetimer
             or LineStatus.LargeMoveUnconfirmed
             or LineStatus.ConfirmedBySpeech
             or LineStatus.DisputedBySpeech
+            or LineStatus.PlacedBySpeech
             or LineStatus.MovedWithSync
             or LineStatus.AdjustedByHand;
 
@@ -670,12 +867,12 @@ public sealed partial class SubtitleRetimer
     private static double SettledStart(IReadOnlyList<Line> lines, LineResult[] results, int index)
         => IsMove(results[index].Status) && !IsUnconfirmed(results[index].Status)
             ? results[index].StartSeconds
-            : lines[index].StartSeconds;
+            : results[index].Fallback?.StartSeconds ?? lines[index].StartSeconds;
 
     private static double SettledEnd(IReadOnlyList<Line> lines, LineResult[] results, int index)
         => IsMove(results[index].Status) && !IsUnconfirmed(results[index].Status)
             ? results[index].EndSeconds
-            : lines[index].EndSeconds;
+            : results[index].Fallback?.EndSeconds ?? lines[index].EndSeconds;
 
     /// <summary>
     /// Whether two neighbouring lines overlapped on purpose in the subtitle as it came in - two
@@ -699,9 +896,10 @@ public sealed partial class SubtitleRetimer
     /// <summary>
     /// Puts every line that was moved on whole frames, keeping the minimum gap - in frame mode a
     /// time between two frames is shown a frame early or late, and a gap of two frames can come
-    /// out as one. A line left where it was is not touched.
+    /// out as one. A line left where it was is not touched. Frames start at
+    /// <paramref name="frameOffsetSeconds"/> - the video's first frame on the player's timeline (#17149).
     /// </summary>
-    public static void SnapToFrames(IReadOnlyList<Line> original, Placement[] placements, double framesPerSecond, double minGapSeconds)
+    public static void SnapToFrames(IReadOnlyList<Line> original, Placement[] placements, double framesPerSecond, double minGapSeconds, double frameOffsetSeconds = 0)
     {
         if (framesPerSecond < 1)
         {
@@ -709,6 +907,8 @@ public sealed partial class SubtitleRetimer
         }
 
         var frame = 1.0 / framesPerSecond;
+        double ToFrames(double seconds) => (seconds - frameOffsetSeconds) * framesPerSecond;
+        double FromFrames(double frames) => Math.Max(0, frames) * frame + frameOffsetSeconds;
         var moved = new bool[placements.Length];
         for (var i = 0; i < placements.Length; i++)
         {
@@ -725,8 +925,8 @@ public sealed partial class SubtitleRetimer
             }
 
             var p = placements[i];
-            var start = Math.Round(p.StartSeconds * framesPerSecond, MidpointRounding.AwayFromZero) * frame;
-            var end = Math.Round(p.EndSeconds * framesPerSecond, MidpointRounding.AwayFromZero) * frame;
+            var start = FrameNumberTime.Snap(p.StartSeconds, frame, frameOffsetSeconds);
+            var end = FrameNumberTime.Snap(p.EndSeconds, frame, frameOffsetSeconds);
 
             // A line left where it was need not sit on a frame, so rounding to the nearest frame
             // could cross the gap Settle kept to it: round away from it instead.
@@ -735,7 +935,7 @@ public sealed partial class SubtitleRetimer
                 var earliest = placements[i - 1].EndSeconds + minGapSeconds;
                 if (start < earliest - 0.0005 && p.StartSeconds >= earliest - 0.0005)
                 {
-                    start = Math.Ceiling(earliest * framesPerSecond - 0.0001) * frame;
+                    start = FromFrames(Math.Ceiling(ToFrames(earliest) - 0.0001));
                 }
             }
 
@@ -745,7 +945,7 @@ public sealed partial class SubtitleRetimer
                 var latest = placements[i + 1].StartSeconds - minGapSeconds;
                 if (end > latest + 0.0005 && p.EndSeconds <= latest + 0.0005)
                 {
-                    var flooredEnd = Math.Floor(latest * framesPerSecond + 0.0001) * frame;
+                    var flooredEnd = FromFrames(Math.Floor(ToFrames(latest) + 0.0001));
                     end = flooredEnd >= start + frame ? flooredEnd : Math.Max(p.EndSeconds, start + 0.001);
                 }
             }
@@ -776,6 +976,81 @@ public sealed partial class SubtitleRetimer
             {
                 placements[i - 1] = previous with { EndSeconds = end };
             }
+        }
+    }
+
+    /// <summary>A start this close before a shot change is moved on to it.</summary>
+    public const double ShotChangeSnapLaterSeconds = 0.1;
+
+    /// <summary>A start or end this close to a shot change is moved onto it (an end to just before it).</summary>
+    public const double ShotChangeSnapSeconds = 0.2;
+
+    /// <summary>
+    /// Puts the starts and ends of the lines that were moved on a shot change when they land very
+    /// close to one: a subtitle that appears or goes a few frames off a cut flickers across it.
+    /// A start moves back onto a cut up to <see cref="ShotChangeSnapSeconds"/> before it, but on
+    /// to one only <see cref="ShotChangeSnapLaterSeconds"/> - a late start is worse than an early
+    /// one. An end goes to <paramref name="minGapSeconds"/> before the cut, so the next line can
+    /// start on it. Lines left where they were, and lines placed by hand, are not touched; run
+    /// <see cref="Settle"/> afterwards.
+    /// </summary>
+    public static void SnapToShotChanges(IReadOnlyList<Line> original, Placement[] placements, IReadOnlyList<double> shotChanges, double minGapSeconds)
+    {
+        if (shotChanges.Count == 0)
+        {
+            return;
+        }
+
+        var cuts = shotChanges.OrderBy(c => c).ToArray();
+        for (var i = 0; i < placements.Length; i++)
+        {
+            var p = placements[i];
+
+            // Only a re-timed side snaps: with "Adjust start" (or "Adjust end") off, or when the
+            // aligner left that side where it was, it is not moved onto a cut either.
+            var startMoved = Math.Abs(p.StartSeconds - original[i].StartSeconds) >= 0.0005;
+            var endMoved = Math.Abs(p.EndSeconds - original[i].EndSeconds) >= 0.0005;
+            if (!p.CanMove || (!startMoved && !endMoved))
+            {
+                continue;
+            }
+
+            var start = p.StartSeconds;
+            var end = p.EndSeconds;
+
+            // The cut the start is closest to, preferring one it may reach.
+            double? startCut = null;
+            foreach (var cut in startMoved ? cuts : Array.Empty<double>())
+            {
+                var later = cut - start; // > 0: the cut comes after the start
+                var allowed = later >= 0 ? later <= ShotChangeSnapLaterSeconds : -later <= ShotChangeSnapSeconds;
+                if (allowed && (startCut == null || Math.Abs(cut - start) < Math.Abs(startCut.Value - start)))
+                {
+                    startCut = cut;
+                }
+            }
+
+            if (startCut is { } s && s < end - 0.5)
+            {
+                start = s;
+            }
+
+            double? endCut = null;
+            foreach (var cut in endMoved ? cuts : Array.Empty<double>())
+            {
+                if (Math.Abs(cut - minGapSeconds - end) <= ShotChangeSnapSeconds &&
+                    (endCut == null || Math.Abs(cut - end) < Math.Abs(endCut.Value - end)))
+                {
+                    endCut = cut;
+                }
+            }
+
+            if (endCut is { } e && e - minGapSeconds > start + 0.5)
+            {
+                end = e - minGapSeconds;
+            }
+
+            placements[i] = p with { StartSeconds = start, EndSeconds = end };
         }
     }
 
@@ -836,7 +1111,7 @@ public sealed partial class SubtitleRetimer
     /// What is actually said in a line: no tags, no sound descriptions, no music symbols, no
     /// dialogue dashes. Empty when nothing is left to align.
     /// </summary>
-    internal static string GetSpokenText(string? text)
+    public static string GetSpokenText(string? text)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -844,7 +1119,7 @@ public sealed partial class SubtitleRetimer
         }
 
         // Positioned text is a sign or a caption on screen, not speech.
-        if (text.IndexOf("\\pos(", StringComparison.Ordinal)>=0 || text.IndexOf("\\move(", StringComparison.Ordinal)>=0)
+        if (text.IndexOf("\\pos(", StringComparison.Ordinal) >= 0 || text.IndexOf("\\move(", StringComparison.Ordinal) >= 0)
         {
             return string.Empty;
         }
@@ -853,8 +1128,8 @@ public sealed partial class SubtitleRetimer
 
         // Song lyrics: sung words are no use to a speech aligner, and a song is timed to the music.
         var trimmed = s.Trim();
-        if (trimmed.StartsWith("♪",StringComparison.Ordinal) || trimmed.StartsWith("♫",StringComparison.Ordinal) || trimmed.EndsWith("♪",StringComparison.Ordinal) || trimmed.EndsWith("♫",StringComparison.Ordinal) ||
-            (trimmed.Length > 1 && trimmed.StartsWith("#",StringComparison.Ordinal) && trimmed.EndsWith("#",StringComparison.Ordinal)))
+        if (trimmed.StartsWith("♪", StringComparison.Ordinal) || trimmed.StartsWith("♫", StringComparison.Ordinal) || trimmed.EndsWith("♪", StringComparison.Ordinal) || trimmed.EndsWith("♫", StringComparison.Ordinal) ||
+            (trimmed.Length > 1 && trimmed.StartsWith("#", StringComparison.Ordinal) && trimmed.EndsWith("#", StringComparison.Ordinal)))
         {
             return string.Empty;
         }
@@ -881,6 +1156,4 @@ public sealed partial class SubtitleRetimer
 
     private static readonly Regex SpaceRegex=new Regex(@"\s+",RegexOptions.Compiled);
     private static Regex WhitespaceRegex()=>SpaceRegex;
-}
-
 }

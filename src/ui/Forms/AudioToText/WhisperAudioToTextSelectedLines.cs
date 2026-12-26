@@ -243,6 +243,8 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                     Configuration.Settings.Tools.WhisperPostProcessingFixShortDuration,
                     Configuration.Settings.Tools.WhisperPostProcessingSplitLines);
 
+                TranscribedSubtitle = WhisperAudioToText.FixSpeechCommonErrors(TranscribedSubtitle,
+                    checkBoxUsePostProcessing.Checked, checkBoxTranslateToEnglish.Checked ? "en" : _languageCode);
                 SaveToAudioClip(_batchFileNumber - 1);
                 TaskbarList.SetProgressValue(_parentForm.Handle, _batchFileNumber, listViewInputFiles.Items.Count);
             }
@@ -509,7 +511,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             using (var form = new WhisperModelDownload { AutoClose = true })
             {
                 var result = form.ShowDialog(this);
-                if (result == DialogResult.OK)
+                if (result == DialogResult.OK || form.ModelsDeleted)
                 {
                     WhisperAudioToText.FillModels(comboBoxModels, form.LastDownloadedModel != null ? form.LastDownloadedModel.Name : string.Empty);
                 }

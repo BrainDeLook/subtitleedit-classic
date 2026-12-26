@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -9,43 +9,68 @@ using Nikse.SubtitleEdit.Logic.ClassicCast;
 using Nikse.SubtitleEdit.Logic.SpeechToText;
 namespace Nikse.SubtitleEdit.Logic
 {
-    // Runtime and protocol pinned to stable Subtitle Edit v5.4.0.
+    // Shared audio.cpp v0.9.8, support-files build at upstream commit d6b1e19f.
     public static class ClassicAudioCpp
     {
-        private const string Release = "audiocpp-indextts25-2026-11-05";
-        private static readonly Dictionary<string,string> Hashes = new Dictionary<string,string> {
-            {"cpu","0eb04e64b47b2b40b720ca3e7d48b2096000a931ee737d23cf0df737477e0720"},
-            {"cuda","113b97aee3702bb8bf7584967bb8cc1fc48ba700274dff33292d1cf6ad9fe7d7"},
-            {"vulkan","b291e630839759545e20ee077a6b01926db549fdbaa3cf83e65ece68ad520df0"},
-        };
-        private static readonly Dictionary<string,long> Sizes=new Dictionary<string,long>{{"cpu",6179099L},{"cuda",837110935L},{"vulkan",33150010L}};
-        public static string Root(string variant) => Path.Combine(Configuration.DataDirectory, "audio.cpp", Release, variant);
+        public const string RuntimeVersion = "0.9.8-mr3-acemusic";
+        public const string RuntimeRelease = "audiocpp-indextts25-2026-12-14";
+        public const string KugelReferenceEncoder = "kugelaudio-0-open-acoustic-encoder.safetensors";
+        public const string KugelModelSpec = "kugelaudio-model-spec.json";
+        public static ClassicTtsRuntimeArchive GetRuntimeArchive(string variant)
+        {
+            string hash;
+            long bytes;
+            switch (variant)
+            {
+                case "cpu": hash = "35cded35f79e3268d6db2c9e7e95cab7820c69aa4bb3ad5a079cd0b91e6da7d6"; bytes = 10878971; break;
+                case "cuda": hash = "ad216cd48cc96448f1d6aa2854b6f9250e4c568de7efc56d10d21deb791c46d6"; bytes = 843616333; break;
+                case "vulkan": hash = "62769001ed931fd93b221c73404a5cc03ae54a9697ef118f7da8d28537067ef1"; bytes = 37940045; break;
+                default: throw new ArgumentException("audio.cpp supports CPU, Vulkan or CUDA (not CUDA13).", nameof(variant));
+            }
+            return new ClassicTtsRuntimeArchive
+            {
+                Variant = variant, Hash = hash, Bytes = bytes,
+                Url = "https://github.com/SubtitleEdit/support-files/releases/download/" + RuntimeRelease + "/audiocpp-indextts25-windows-x86_64-" + variant + ".zip"
+            };
+        }
+        public static string Root(string variant) => Path.Combine(Configuration.DataDirectory, "audio.cpp", RuntimeRelease, variant);
         public static string Executable(string variant) => Path.Combine(Root(variant), "audiocpp_server.exe");
-        private static readonly SemaphoreSlim InstallLock = new SemaphoreSlim(1,1);
+        private static readonly SemaphoreSlim InstallLock = new SemaphoreSlim(1, 1);
         public static async Task EnsureAsync(string variant, CancellationToken cancel, IProgress<SpeechProgress> progress)
         {
-            if (!Hashes.ContainsKey(variant)) throw new ArgumentException("audio.cpp supports CPU, Vulkan or CUDA (not CUDA13).");
+            var package = GetRuntimeArchive(variant);
             await InstallLock.WaitAsync(cancel).ConfigureAwait(false);
-            try {
+            try
+            {
                 if (File.Exists(Executable(variant)) && File.Exists(Path.Combine(Root(variant), "audiocpp_cli.exe"))) return;
-                var root = Root(variant); var staging = root + "." + Guid.NewGuid().ToString("N") + ".staging";
+                var root = Root(variant);
+                var staging = root + "." + Guid.NewGuid().ToString("N") + ".staging";
                 var archive = staging + ".zip";
-                try {
-                    var name = "audiocpp-indextts25-windows-x86_64-" + variant + ".zip";
-                    await ClassicSpeechDownload.DownloadFileAsync("https://github.com/SubtitleEdit/support-files/releases/download/" + Release + "/" + name, archive, false, cancel, progress).ConfigureAwait(false);
-                    await ClassicVoiceAssets.CheckHashAsync(archive, Hashes[variant], cancel).ConfigureAwait(false);
+                try
+                {
+                    await ClassicVoiceAssets.EnsureFileAsync(package.Url, archive, package.Bytes, package.Hash, false, cancel, progress).ConfigureAwait(false);
                     await Task.Run(() => ClassicSpeechDownload.Extract(archive, staging, cancel), cancel).ConfigureAwait(false);
-                    var exe = Directory.GetFiles(staging,"audiocpp_server.exe",SearchOption.AllDirectories).SingleOrDefault();
-                    if (exe == null) throw new InvalidDataException("audio.cpp server was not found in the archive.");
-                    cancel.ThrowIfCancellationRequested(); Directory.CreateDirectory(Path.GetDirectoryName(root));
+                    var exe = Directory.GetFiles(staging, "audiocpp_server.exe", SearchOption.AllDirectories).SingleOrDefault();
+                    if (exe == null || !File.Exists(Path.Combine(Path.GetDirectoryName(exe), "audiocpp_cli.exe")))
+                        throw new InvalidDataException("The audio.cpp archive must contain both the server and CLI.");
+                    cancel.ThrowIfCancellationRequested();
+                    Directory.CreateDirectory(Path.GetDirectoryName(root));
                     var source = Path.GetDirectoryName(exe);
-                    if (!Directory.Exists(root)) Directory.Move(source,root);
-                    else foreach(var file in Directory.GetFiles(source,"*",SearchOption.AllDirectories)) {
-                        var destination=ClassicSpeechDownload.SafeArchivePath(root,file.Substring(source.Length+1));
-                        Directory.CreateDirectory(Path.GetDirectoryName(destination)); File.Copy(file,destination,true);
+                    if (!Directory.Exists(root)) Directory.Move(source, root);
+                    else foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+                    {
+                        var destination = ClassicSpeechDownload.SafeArchivePath(root, file.Substring(source.Length + 1));
+                        Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                        File.Copy(file, destination, true);
                     }
-                } finally {if(File.Exists(archive))File.Delete(archive);if(Directory.Exists(staging))Directory.Delete(staging,true);}
-            } finally {InstallLock.Release();}
+                }
+                finally
+                {
+                    if (File.Exists(archive)) File.Delete(archive);
+                    if (Directory.Exists(staging)) Directory.Delete(staging, true);
+                }
+            }
+            finally { InstallLock.Release(); }
         }
         public static string[] License(string id)
         {
@@ -61,21 +86,42 @@ namespace Nikse.SubtitleEdit.Logic
             var codes="en|English,ar|Arabic,yue|Cantonese,zh|Chinese,cs|Czech,nl|Dutch,fi|Finnish,fr|French,de|German,el|Greek,hi|Hindi,id|Indonesian,it|Italian,ja|Japanese,ko|Korean,pl|Polish,pt|Portuguese,ro|Romanian,ru|Russian,es|Spanish,th|Thai,tr|Turkish,uk|Ukrainian,vi|Vietnamese";
             return codes.Split(',').Select(x=>x.Split('|')).FirstOrDefault(x=>x[0]==language || x[1]==language)?[1] ?? language;
         }
-        public static object Config(ClassicLocalTtsDefinition definition, ClassicLocalTtsSettings settings, int port) => new {
-            host="127.0.0.1", port, backend=settings.Variant, threads=Math.Max(1,Math.Min(8,Environment.ProcessorCount/2)), lazy_load=true,
-            models=new[]{new {id=definition.Id, family=definition.Backend, path=Path.Combine(ClassicLocalTtsSettings.Root(definition.Id),"models",definition.Model(settings.Model).Files[0].File), task=definition.Id=="firered" ? "clon" : "tts", mode="offline"}}
-        };
+        public static Dictionary<string, object> Config(ClassicLocalTtsDefinition definition, ClassicLocalTtsSettings settings, int port)
+        {
+            var folder = Path.Combine(ClassicLocalTtsSettings.Root(definition.Id), "models");
+            var model = new Dictionary<string, object>
+            {
+                {"id", definition.Id}, {"family", definition.Backend},
+                {"path", Path.Combine(folder, definition.Model(settings.Model).Files[0].File)},
+                {"task", definition.Id == "firered" ? "clon" : "tts"}, {"mode", "offline"}
+            };
+            if (definition.Id == "kugel")
+            {
+                var modelFolder = Path.GetDirectoryName((string)model["path"]);
+                model["model_spec_override"] = Path.Combine(modelFolder, KugelModelSpec);
+                model["session_options"] = new Dictionary<string, object>
+                {
+                    {"kugelaudio.reference_encoder_path", Path.Combine(modelFolder, KugelReferenceEncoder)}
+                };
+            }
+            return new Dictionary<string, object>
+            {
+                {"host", "127.0.0.1"}, {"port", port}, {"backend", settings.Variant},
+                {"threads", Math.Max(1, Math.Min(8, Environment.ProcessorCount / 2))},
+                {"lazy_load", true}, {"models", new[] {model}}
+            };
+        }
         public static Dictionary<string,object> Payload(ClassicLocalTtsDefinition definition, ClassicLocalTtsSettings settings, string text, string voice, string transcript, string referenceFolder)
         {
             var options = new Dictionary<string,object>();
             var body = new Dictionary<string,object>{{"model",definition.Id},{"input",text},{"response_format","wav"}};
-            if(definition.Id=="kugel" || definition.Id=="voxtraltts") {
-                if(!definition.Presets.Contains(voice))throw new ArgumentException("KugelAudio supports preset voices only.");
+            if(definition.Presets.Contains(voice) && (definition.Id=="kugel" || definition.Id=="voxtraltts")) {
                 options["voice_id"]=voice;
             } else if(!definition.Presets.Contains(voice)) {
+                if (definition.Id == "voxtraltts") throw new ArgumentException("Voxtral TTS supports preset voices only.");
                 if(definition.Id=="firered" && string.IsNullOrWhiteSpace(transcript))throw new ArgumentException("FireRedTTS3 requires the exact reference transcript.");
                 body["voice_ref"]=new Dictionary<string,object>{{"type","path"},{"path",Path.Combine(referenceFolder,voice+".wav")}};
-                if(!string.IsNullOrWhiteSpace(transcript))options["reference_text"]=transcript;
+                if(definition.Id != "kugel" && !string.IsNullOrWhiteSpace(transcript))options["reference_text"]=transcript;
                 else if(definition.Id=="fish" || definition.Id=="breeze")options["reference_text"]=" ";
             }
             if(definition.Id=="firered") {

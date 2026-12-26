@@ -4,7 +4,6 @@ using Nikse.SubtitleEdit.Logic;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Text;
 using System.Windows.Forms;
 using MessageBox = Nikse.SubtitleEdit.Forms.SeMsgBox.MessageBox;
 
@@ -79,25 +78,24 @@ namespace Nikse.SubtitleEdit.Forms.Translate
 
             try
             {
-                var log = new StringBuilder();
                 var selectedItems = listViewTranslate.SelectedItems;
                 var startIndex = selectedItems.Count <= 0 ? 0 : selectedItems[0].Index;
-                var start = startIndex;
-                int index = startIndex;
+                var index = startIndex;
                 var blocks = translator.BuildBlocks(maxTextSize, source, startIndex);
+                var previousTranslation = string.Empty;
                 for (int i = 0; i < blocks.Count; i++)
                 {
                     var block = blocks[i];
-                    using (var form = new TranslateBlock(block, string.Format(LanguageSettings.Current.GoogleTranslate.TranslateBlockXOfY, i + 1, blocks.Count), checkBoxAutoCopyToClipboard.Checked))
+                    using (var form = new TranslateBlock(block, string.Format(LanguageSettings.Current.GoogleTranslate.TranslateBlockXOfY, i + 1, blocks.Count), checkBoxAutoCopyToClipboard.Checked, previousTranslation))
                     {
                         if (form.ShowDialog(this) == DialogResult.OK)
                         {
                             var result = translator.GetTranslationResult(target, form.TargetText, block);
-                            FillTranslatedText(result, start, index);
+                            FillTranslatedText(result, index);
+                            previousTranslation = form.TargetText;
                             progressBarTranslate.Refresh();
                             Application.DoEvents();
                             index += block.Paragraphs.Count;
-                            start = index;
                             progressBarTranslate.Value = Math.Min(index, progressBarTranslate.Maximum);
                         }
                         else
@@ -121,7 +119,7 @@ namespace Nikse.SubtitleEdit.Forms.Translate
             }
         }
 
-        private void FillTranslatedText(List<string> translatedLines, int start, int end)
+        private void FillTranslatedText(List<string> translatedLines, int start)
         {
             int index = start;
             listViewTranslate.BeginUpdate();

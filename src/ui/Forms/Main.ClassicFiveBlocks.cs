@@ -60,7 +60,7 @@ namespace Nikse.SubtitleEdit.Forms
                 _classicXmlImport.Click += (s, e) => {
                     using (var dialog = new OpenFileDialog { Filter = "XML|*.xml;*.ttml|All files|*.*" })
                         if (dialog.ShowDialog(this) == DialogResult.OK)
-                            try { var result = new Logic.ClassicImport.UnknownFormatImporterXml().AutoGuessImport(System.IO.File.ReadAllLines(dialog.FileName).ToList()); if (result.Paragraphs.Count == 0) throw new System.IO.InvalidDataException(ClassicAssistedText.L("Реплики с тайм-кодами не найдены.", "No timed subtitles found.")); ImportClassicSubtitle(result); }
+                            try { var result = new UnknownFormatImporterXml().AutoGuessImport(System.IO.File.ReadAllLines(dialog.FileName).ToList()); if (result.Paragraphs.Count == 0) throw new System.IO.InvalidDataException(ClassicAssistedText.L("Реплики с тайм-кодами не найдены.", "No timed subtitles found.")); ImportClassicSubtitle(result); }
                             catch (Exception ex) { MessageBox.Show(this, ex.Message); }
                 };
                 toolStripMenuItemImport.DropDownItems.AddRange(new ToolStripItem[] { _classicSpreadsheet, _classicXmlImport, _classicCaptions });

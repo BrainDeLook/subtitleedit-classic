@@ -26,7 +26,7 @@ namespace Nikse.SubtitleEdit.Logic
         public static bool Handles(string id) => new[] { "f5", "pocket", "vibe", "index", "dots", "confucius", "moss", "omni", "kokoro", "omnicpp", "zonos" }.Contains(id);
         public static bool UsesRequestVoice(string id, string voice)
         {
-            if (id == "pocket" || id == "vibe") return true;
+            if (id == "pocket" || id == "vibe" || id == "zonos") return true;
             if (id != "moss" && id != "vox" && id != "cosy") return false;
             return IsPerLineVoice(voice);
         }
@@ -89,8 +89,12 @@ namespace Nikse.SubtitleEdit.Logic
             }
             var payload = new Dictionary<string, object> { { "input", text }, { "response_format", "wav" } };
             if (definition.SupportsSpeed) payload["speed"] = Math.Max(0.25, Math.Min(4, settings.Speed));
-            if (UsesRequestVoice(definition.Id, voice)) payload["voice"] = voice;
-            if (definition.Id == "confucius" || definition.Id == "omni" || definition.Id == "zonos")
+            if (definition.Id == "zonos")
+            {
+                if (definition.PresetIds.TryGetValue(voice, out var presetId)) payload["voice"] = presetId;
+            }
+            else if (UsesRequestVoice(definition.Id, voice)) payload["voice"] = voice;
+            if (definition.Id == "confucius" || definition.Id == "omni")
             {
                 if (!definition.Languages.Any(l => l.Split('|')[0] == settings.Language)) throw new ArgumentException("Select a supported target language for " + definition.Name);
                 if (settings.Language != "auto") payload["language"] = settings.Language;
@@ -124,7 +128,8 @@ namespace Nikse.SubtitleEdit.Logic
             if (definition.Id == "kokoro") return "-m " + Quote(model) + " -V " + Quote(Path.Combine(models, files[1].File)) + " --host 127.0.0.1 --port " + port;
             var args = "--server --backend " + Backend(definition, settings) + " -m " + Quote(model);
             if (definition.Codec) args += " --codec-model " + Quote(Path.Combine(models, files[1].File));
-            args += " --host 127.0.0.1 --port " + port + " --voice-dir " + Quote(job);
+            args += " --host 127.0.0.1 --port " + port + " --voice-dir " +
+                    Quote(definition.Id == "zonos" ? Path.Combine(models, "voices") : job);
             var imported = !definition.Presets.Contains(voice);
             if (imported && !UsesRequestVoice(definition.Id,voice)) args += " --voice " + Quote(Path.Combine(job, voice + ".wav"));
             if (imported && definition.ReferenceText)
@@ -132,7 +137,6 @@ namespace Nikse.SubtitleEdit.Logic
                 if (definition.RequiresReferenceTranscript && string.IsNullOrWhiteSpace(transcript)) throw new ArgumentException("Provide the exact reference transcript for " + definition.Name);
                 if (!string.IsNullOrWhiteSpace(transcript)) args += " --ref-text " + Quote(transcript);
             }
-            if (definition.Id == "zonos") args += " -l " + Quote(settings.Language);
             if (definition.Id == "confucius") args += " --tts-steps " + OdeSteps(definition.Id, settings);
             if (definition.Id == "moss" && settings.Language != "auto")
             {

@@ -1,7 +1,6 @@
 ﻿using Nikse.SubtitleEdit.Core.Common;
 using System;
 using System.Collections.Generic;
-using System.Text;
 using System.Xml;
 
 namespace Nikse.SubtitleEdit.Core.SubtitleFormats
@@ -41,20 +40,25 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         public override void LoadSubtitle(Subtitle subtitle, List<string> lines, string fileName)
         {
             _errorCount = 0;
-            var sb = new StringBuilder();
-            foreach (string line in lines)
-            {
-                sb.AppendLine(line);
-            }
-
-            string xml = sb.ToString();
+            string xml = JoinLines(lines);
             if (!xml.Contains("<transcript", StringComparison.Ordinal))
             {
                 return;
             }
 
             var doc = new XmlDocument { XmlResolver = null };
-            doc.LoadXml(xml);
+            try
+            {
+                doc.LoadXml(xml);
+            }
+            catch (Exception exception)
+            {
+                // A truncated or damaged file must read as "not mine", not throw out of the
+                // reader (and out of IsMine, which runs for every format when opening a file).
+                System.Diagnostics.Debug.WriteLine(exception.Message);
+                _errorCount = 1;
+                return;
+            }
             var content = doc.DocumentElement.SelectSingleNode("content");
             if (content == null)
             {

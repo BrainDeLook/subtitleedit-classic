@@ -25,14 +25,32 @@ namespace Nikse.SubtitleEdit.Forms
         }
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if (IsBareTextDelete(keyData))
+            {
+                return false;
+            }
+
             // Handle configured steps before WinForms menu shortcuts. AltGr must
             // remain available for keyboard-layout text input, including plugin menus.
             var keys = new KeyEventArgs(keyData);
             if (HandleClassicCustomShortcut(keys)) return true;
             if (ClassicRightAlt) return false;
             if(TryClassicEditor54Shortcut(keyData))return true;
+            if (keyData == (Keys.Control | Keys.Shift | Keys.W))
+            {
+                CycleClassicWaveformStyle();
+                return true;
+            }
             return base.ProcessCmdKey(ref msg, keyData);
         }
+
+        private static bool IsBareDelete(Keys keyData) => keyData == Keys.Delete || keyData == Keys.Back;
+
+        private bool IsBareTextDelete(Keys keyData) => IsBareDelete(keyData) &&
+            (UiUtil.FindFocusedControl(this) is TextBoxBase or ComboBox { DropDownStyle: ComboBoxStyle.DropDown } ||
+             textBoxListViewText.ContainsFocus ||
+             textBoxListViewTextOriginal.ContainsFocus || textBoxSource.ContainsFocus);
+
         private bool HandleClassicCustomShortcut(KeyEventArgs e)
         {
             if (_runningClassicSteps || _paletteAction != null || _customClassicShortcuts == null) return false;
@@ -95,6 +113,12 @@ namespace Nikse.SubtitleEdit.Forms
                 var altgr = new CheckBox { Text = "AltGr", AutoSize = true };
                 var capture = new Button { AutoSize = true };
                 var steps = new DataGridView { Dock = DockStyle.Fill, AutoGenerateColumns = false, AllowUserToAddRows = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill };
+                steps.KeyDown += (s, e) =>
+                {
+                    if (e.KeyData != Keys.Enter || steps.IsCurrentCellInEditMode || steps.CurrentCell == null) return;
+                    e.SuppressKeyPress = true;
+                    if (steps.BeginEdit(true) && steps.EditingControl is ComboBox choices) choices.DroppedDown = true;
+                };
                 steps.Columns.Add(new DataGridViewComboBoxColumn { HeaderText = ClassicAssistedText.L("Действие", "Action"), DataPropertyName = "Kind", DataSource = new[] { "command", "insert", "replace" } });
                 steps.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = ClassicAssistedText.L("Текст / команда / поиск", "Text / command / search"), DataPropertyName = "Value", FillWeight = 180 });
                 steps.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = ClassicAssistedText.L("Замена", "Replacement"), DataPropertyName = "Replacement" });

@@ -1,4 +1,5 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Http;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Core.Translate;
 using System;
@@ -28,11 +29,43 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
         /// </summary>
         public static string[] Models => new[]
         {
-            "llama-3.3-70b-versatile",
-            "llama-3.1-8b-instant",
-            "mixtral-8x7b-32768",
-            "gemma2-9b-it",
+            // High-Performance / Frontier Multilingual
+            "openai/gpt-oss-120b",                          // Extreme reasoning & nuance (Production)
+
+            // Medium / Efficient Multilingual
+            "openai/gpt-oss-20b",                           // High-speed reasoning model (Production)
+            "qwen/qwen3.8-27b",                             // Strong multilingual mid-size model (Preview)
+
+            // Enterprise only
+            "minimaxai/minimax-m2.7",
+            "meta-models/muse-spark-open",
         };
+
+        private static readonly HashSet<string> RetiredModels = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "llama-3.3-70b-versatile",                      // shut down 2026-08-16
+            "llama-3.1-8b-instant",                         // shut down 2026-08-16
+            "groq/compound",                                // shut down 2026-09-21
+            "groq/compound-mini",                           // shut down 2026-09-21
+            "qwen/qwen3.6-27b",                             // shut down 2026-09-14
+            "qwen/qwen3-32b",                               // shut down 2026-07-17
+            "meta-llama/llama-4-scout-17b-16e-instruct",    // shut down 2026-07-17
+            "meta-llama/llama-4-maverick-17b-128e-instruct",// shut down 2026-03-09
+            "moonshotai/kimi-k2-instruct-0905",             // shut down 2026-04-15
+        };
+
+        public static string ResolveModel(string model, string url)
+        {
+            if (string.IsNullOrWhiteSpace(model) ||
+                (RetiredModels.Contains(model) && AutoTranslateUrl.UsesDefaultHost(url, DefaultUrl)))
+            {
+                return Models[0];
+            }
+
+            return model;
+        }
+
+        public const string DefaultUrl = "https://api.groq.com/openai/v1/chat/completions";
 
         public void Initialize()
         {
@@ -40,7 +73,7 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
             _httpClient = HttpClientFactoryWithProxy.CreateHttpClientWithProxy();
             _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("Content-Type", "application/json");
             _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("accept", "application/json");
-            _httpClient.BaseAddress = new Uri(Configuration.Settings.Tools.GroqUrl.TrimEnd('/'));
+            _httpClient.BaseAddress = new Uri(AutoTranslateUrl.Complete(Configuration.Settings.Tools.GroqUrl, DefaultUrl));
             _httpClient.Timeout = TimeSpan.FromMinutes(15);
 
             if (!string.IsNullOrEmpty(Configuration.Settings.Tools.GroqApiKey))
@@ -66,12 +99,9 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
 
         public async Task<string> Translate(string text, string sourceLanguageCode, string targetLanguageCode, CancellationToken cancellationToken)
         {
-            var model = Configuration.Settings.Tools.GroqModel;
-            if (string.IsNullOrEmpty(model))
-            {
-                model = Models[0];
-                Configuration.Settings.Tools.GroqModel = model;
-            }
+            var tools = Configuration.Settings.Tools;
+            var model = ResolveModel(tools.GroqModel, tools.GroqUrl);
+            tools.GroqModel = model;
 
             if (string.IsNullOrEmpty(Configuration.Settings.Tools.GroqPrompt))
             {
@@ -81,7 +111,7 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
             var input = "{\"model\": \"" + model + "\",\"messages\": [{ \"role\": \"user\", \"content\": \"" + Json.EncodeJsonText(prompt) + "\\n\\n" + Json.EncodeJsonText(text.Trim()) + "\" }]}";
             var content = new StringContent(input, Encoding.UTF8);
             content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json");
-            var result = await _httpClient.PostAsync(string.Empty, content, cancellationToken);
+            var result = await ClassicHttpRetry.PostAsync(_httpClient, string.Empty, content, cancellationToken);
             var bytes = await result.Content.ReadAsByteArrayAsync();
             var json = Encoding.UTF8.GetString(bytes).Trim();
             if (!result.IsSuccessStatusCode)

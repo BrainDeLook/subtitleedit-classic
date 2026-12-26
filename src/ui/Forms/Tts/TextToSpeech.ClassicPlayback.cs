@@ -30,7 +30,45 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             _playSpeech.Click+=async(s,e)=>await PlayClassicSpeechAsync();
             var pause=new Button{AutoSize=true,Text=CL("Пауза / продолжить","Pause / resume")};pause.Click+=(s,e)=>{if(_playbackCancellation==null || PlaybackVideo==null)return;if(PlaybackVideo.IsPlaying)PlaybackVideo.Pause();else PlaybackVideo.Play();};
             _importSpeechSession=new Button{AutoSize=true,Text=CL("Импорт сессии…","Import session…"),Name="buttonImportSpeechSession"};_importSpeechSession.Click+=async(s,e)=>await ChooseSpeechSessionAsync();
-            bar.Controls.AddRange(new Control[]{_playSpeech,pause,_importSpeechSession});Controls.Add(bar);FormClosed+=(s,e)=>CleanupSessionReferences();ResumeLayout(false);Shown+=(s,e)=>_playSpeech.Text=CL("Озвучить со строки ","Speak from line ")+(PlaybackFromIndex+1)+"…";
+            var timing = new Button { Name = "buttonSpeechTiming", AutoSize = true, Text = CL("Тайминги речи…", "Speech timing…") };
+            timing.Click += (_, _) => ShowClassicSpeechTiming();
+            var spokenText = new Button { Name = "buttonSpokenText", AutoSize = true, Text = CL("Текст для озвучки…", "Spoken text…") };
+            spokenText.Click += (_, _) => EditSpokenText();
+            var dubbing = new Button { Name = "buttonDubbingWorkspace", AutoSize = true, Text = CL("Студия дубляжа…", "Dubbing workspace…") };
+            dubbing.Click += (_, _) => OpenDubbingWorkspace();
+            bar.Controls.AddRange(new Control[]{_playSpeech,pause,_importSpeechSession,timing,spokenText,dubbing});Controls.Add(bar);FormClosed+=(s,e)=>CleanupSessionReferences();ResumeLayout(false);Shown+=(s,e)=>_playSpeech.Text=CL("Озвучить со строки ","Speak from line ")+(PlaybackFromIndex+1)+"…";
+        }
+
+        private void ShowClassicSpeechTiming()
+        {
+            if (_converting) return;
+            using var dialog = new Form { Text = CL("Тайминги речи", "Speech timing"), StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ClientSize = new Size(435, 112) };
+            UiUtil.PreInitialize(dialog);
+            var quality = new CheckBox { Left = 12, Top = 12, AutoSize = true,
+                Text = CL("Качественное ускорение речи (Rubber Band)", "High-quality speech time stretch (Rubber Band)"),
+                Checked = Configuration.Settings.Tools.TextToSpeechHighQualityStretch };
+            var status = new Label { Left = 13, Top = 39, Width = 410, Height = 28, Text = LanguageSettings.Current.General.PleaseWait };
+            var accept = new Button { Left = 251, Top = 76, Width = 80, Text = LanguageSettings.Current.General.Ok, DialogResult = DialogResult.OK };
+            var cancel = new Button { Left = 342, Top = 76, Width = 80, Text = LanguageSettings.Current.General.Cancel, DialogResult = DialogResult.Cancel };
+            dialog.Controls.AddRange(new Control[] { quality, status, accept, cancel });
+            dialog.AcceptButton = accept;
+            dialog.CancelButton = cancel;
+            dialog.Shown += async (_, _) =>
+            {
+                var available = await VideoPreviewGenerator.IsRubberbandAvailableAsync();
+                if (!dialog.IsDisposed && !dialog.Disposing)
+                {
+                    status.Text = available
+                        ? CL("Фильтр доступен в текущем FFmpeg.", "The current FFmpeg includes the filter.")
+                        : CL("Фильтр недоступен. Будет использовано обычное ускорение.", "The filter is unavailable. Standard time stretch will be used.");
+                }
+            };
+            UiUtil.FixFonts(dialog);
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                Configuration.Settings.Tools.TextToSpeechHighQualityStretch = quality.Checked;
+            }
         }
         private async Task PlayClassicSpeechAsync()
         {
@@ -75,7 +113,16 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                         using(var engine=new ClassicOnlineTts(onlineId,config))await engine.SpeakAsync(text,ClassicOnlineTts.ResolveVoice(onlineId,row.Voice,config.Voice),output,token);return output;
                     }
                     if(choice=="API") {
-                        var config=ClassicCompatibleTtsSettings.Load().Selected();using(var engine=new ClassicCompatibleTts(config))await engine.SpeakAsync(text,string.IsNullOrWhiteSpace(row.Voice)?config.Voice:row.Voice,output,token,row.Instructions);return output;
+                        var config = ClassicCompatibleTtsSettings.Load().Selected();
+                        if (!string.IsNullOrWhiteSpace(row.Model)) config.Model = row.Model;
+                        var voice = string.IsNullOrWhiteSpace(row.Voice) ? config.Voice : row.Voice;
+                        var instructions = string.IsNullOrWhiteSpace(row.Instructions) ? null : row.Instructions;
+                        using (var engine = new ClassicCompatibleTts(config))
+                        {
+                            await engine.SpeakAsync(text, voice, output, token, instructions);
+                        }
+
+                        return output;
                     }
                     var single=new Subtitle();single.Paragraphs.Add(new Paragraph(line.Paragraph));if(!await GenerateParagraphAudioAsync(single,false,Path.GetFileName(output)))throw new OperationCanceledException();return output;
                 }

@@ -21,6 +21,7 @@ namespace Nikse.SubtitleEdit.Forms
     public sealed partial class GenerateVideoWithSoftSubs : Form
     {
         private bool _abort;
+        private bool _embedding;
         private readonly Subtitle _subtitle;
         private VideoInfo _videoInfo;
         private string _inputVideoFileName;
@@ -41,6 +42,12 @@ namespace Nikse.SubtitleEdit.Forms
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            listViewSubtitles.KeyDown += (s, e) =>
+            {
+                if (e.KeyData != Keys.Enter || listViewSubtitles.SelectedIndices.Count != 1) return;
+                e.SuppressKeyPress = true;
+                buttonSetLanguage_Click(s, e);
+            };
             UiUtil.FixFonts(this);
 
             _videoInfo = videoInfo;
@@ -83,6 +90,14 @@ namespace Nikse.SubtitleEdit.Forms
             labelNotSupported.Text = string.Empty;
             labelPleaseWait.Text = string.Empty;
 
+            var addCurrent = new ToolStripMenuItem(Configuration.Settings.General.Language.StartsWith("ru", StringComparison.OrdinalIgnoreCase)
+                ? "Добавить субтитры из редактора" : "Add current subtitles")
+            {
+                Name = "addCurrentSubtitles",
+                Enabled = _subtitle.Paragraphs.Count > 0
+            };
+            addCurrent.Click += (sender, args) => AddCurrentSubtitle();
+            contextMenuSubtitles.Items.Insert(1, addCurrent);
             LoadVideo(inputVideoFileName);
             AddCurrentSubtitle();
 
@@ -101,18 +116,21 @@ namespace Nikse.SubtitleEdit.Forms
                 var targetFormat = _subtitle.OriginalFormat ?? new SubRip();
                 var nameOnly = string.IsNullOrEmpty(_subtitle.FileName)
                     ? "Untitled" + targetFormat.Extension
-                    : _subtitle.FileName;
+                    : Path.GetFileName(_subtitle.FileName);
 
                 var fileName = Path.Combine(dir, nameOnly);
                 File.WriteAllText(fileName, targetFormat.ToText(_subtitle, string.Empty));
                 fileName = GetKnownFileNameOrConvertToSrtOrUtf8(fileName, _subtitle);
 
+                var count = listViewSubtitles.Items.Count;
                 AddListViewItem(fileName);
 
-                if (listViewSubtitles.Items.Count > 0)
+                if (listViewSubtitles.Items.Count > count)
                 {
-                    listViewSubtitles.Items[0].Selected = true;
-                    listViewSubtitles.Items[0].Focused = true;
+                    listViewSubtitles.SelectedIndices.Clear();
+                    listViewSubtitles.Items[count].Selected = true;
+                    listViewSubtitles.Items[count].Focused = true;
+                    listViewSubtitles.Items[count].EnsureVisible();
                 }
             }
         }
@@ -130,6 +148,10 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
+            listViewSubtitles.Items.Clear();
+            _softSubs.Clear();
+            _tracksToDelete.Clear();
+            labelNotSupported.Text = string.Empty;
             textBoxInputFileName.Text = inputVideoFileName;
             buttonGenerate.Enabled = true;
             _inputVideoFileName = inputVideoFileName;
@@ -142,7 +164,7 @@ namespace Nikse.SubtitleEdit.Forms
                     listViewSubtitles.BeginUpdate();
                     foreach (var track in matroska.GetTracks().Where(p => p.IsSubtitle))
                     {
-                        AddListViewItem(track, matroska);
+                        AddListViewItem(track);
                     }
 
                     listViewSubtitles.EndUpdate();
@@ -177,6 +199,7 @@ namespace Nikse.SubtitleEdit.Forms
                 Name = track.Mdia.HandlerName,
                 Language = track.Mdia.Mdhd.Iso639ThreeLetterCode,
                 Format = track.Mdia.HandlerType,
+                Title = track.Mdia.HandlerName,
                 IsNew = false,
                 IsForced = false,
                 IsDefault = false,
@@ -192,6 +215,10 @@ namespace Nikse.SubtitleEdit.Forms
                 Text = sub.SubtitleFormat ?? sub.Format,
             };
 
+            if (!sub.IsNew)
+            {
+                sub.SourceSubtitleIndex = _softSubs.Count(s => !s.IsNew);
+            }
             _softSubs.Add(sub);
 
             item.SubItems.Add(GetDisplayLanguage(sub));
@@ -200,7 +227,7 @@ namespace Nikse.SubtitleEdit.Forms
             item.SubItems.Add(sub.IsNew ? sub.FileName : string.Empty);
             listViewSubtitles.Items.Add(item);
 
-            labelSubtitles.Text = string.Format(LanguageSettings.Current.GenerateVideoWithEmbeddedSubs.SubtitlesX, listViewSubtitles.Items.Count);
+            labelSubtitles.Text = string.Format(LanguageSettings.Current.GenerateVideoWithEmbeddedSubs.SubtitlesX, _softSubs.Count - _tracksToDelete.Count);
         }
 
         private static string GetDisplayLanguage(VideoPreviewGeneratorSub sub)
@@ -228,59 +255,24 @@ namespace Nikse.SubtitleEdit.Forms
             return string.Empty;
         }
 
-        private void AddListViewItem(MatroskaTrackInfo track, MatroskaFile matroska)
+        private void AddListViewItem(MatroskaTrackInfo track)
         {
-            if (track.CodecId.Equals("S_HDMV/PGS", StringComparison.OrdinalIgnoreCase))
-            {
-                AddListViewItem(new VideoPreviewGeneratorSub
-                {
-                    Name = track.CodecId,
-                    Language = track.Language,
-                    Title = track.Name,
-                    IsNew = false,
-                    IsForced = track.IsForced,
-                    IsDefault = track.IsDefault,
-                    Tag = track,
-                    SubtitleFormat = track.CodecId,
-                });
-
-                return;
-            }
-
-            if (track.CodecId.Equals("S_VOBSUB", StringComparison.OrdinalIgnoreCase) ||
-                track.CodecId.Equals("S_HDMV/TEXTST", StringComparison.OrdinalIgnoreCase) ||
-                track.CodecId.Equals("S_DVBSUB", StringComparison.OrdinalIgnoreCase))
-            {
-                if (string.IsNullOrEmpty(labelNotSupported.Text))
-                {
-                    labelNotSupported.Text = $"Not supported: {track.CodecId}";
-                }
-                else
-                {
-                    labelNotSupported.Text += $", {track.CodecId}";
-                }
-
-                return; // not supported
-            }
-
-            var subtitle = new Subtitle();
-            var sub = matroska.GetSubtitle(track.TrackNumber, null);
-            var format = Utilities.LoadMatroskaTextSubtitle(track, matroska, sub, subtitle);
-
-            var fileName = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
-            File.WriteAllText(fileName, subtitle.ToText(format), Encoding.UTF8);
-
             AddListViewItem(new VideoPreviewGeneratorSub
             {
                 Name = track.CodecId,
                 Language = track.Language,
                 Title = track.Name,
-                IsNew = false,
                 IsForced = track.IsForced,
                 IsDefault = track.IsDefault,
                 Tag = track,
-                SubtitleFormat = format.GetType().Name,
-                FileName = fileName,
+                SubtitleFormat = track.CodecId switch
+                {
+                    "S_TEXT/UTF8" => "SubRip",
+                    "S_TEXT/ASS" or "S_ASS" => "AdvancedSubStationAlpha",
+                    "S_TEXT/SSA" or "S_SSA" => "SubStationAlpha",
+                    "S_TEXT/WEBVTT" or "S_WEBVTT" => "WebVTT",
+                    _ => track.CodecId
+                }
             });
         }
 
@@ -431,12 +423,12 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
-            _log?.AppendLine(outLine.Data);
+            lock (_log) _log.AppendLine(outLine.Data);
         }
 
         private void buttonGenerate_Click(object sender, EventArgs e)
         {
-            if (_softSubs.Count == 0)
+            if (_softSubs.Count == _tracksToDelete.Count)
             {
                 var res = MessageBox.Show("Generate video without any embedded subs?", "", MessageBoxButtons.YesNoCancel);
                 if (res != DialogResult.Yes)
@@ -466,70 +458,57 @@ namespace Nikse.SubtitleEdit.Forms
 
             if (VideoFileName.Equals(_inputVideoFileName, StringComparison.OrdinalIgnoreCase))
             {
+                buttonGenerate.Enabled = true;
                 MessageBox.Show(this, "Input video file name and output file name cannot be the same.", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
             var isMp4 = VideoFileName.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
-            if (isMp4 && _softSubs.Any(p => p.SubtitleFormat == "S_HDMV/PGS"))
+            var isWebm = VideoFileName.EndsWith(".webm", StringComparison.OrdinalIgnoreCase);
+            var unsupported = _softSubs.FirstOrDefault(p => !_tracksToDelete.Contains(p) &&
+                (p.SubtitleFormat ?? p.Format) is "S_HDMV/PGS" or "S_VOBSUB" or "S_DVBSUB" or "S_HDMV/TEXTST");
+            if ((isMp4 || isWebm) && unsupported != null)
             {
-                MessageBox.Show(this, "Cannot embed S_HDMV/PGS in MP4", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, $"Cannot embed {unsupported.SubtitleFormat ?? unsupported.Format} in {Path.GetExtension(VideoFileName)}", Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                buttonGenerate.Enabled = true;
                 return;
-            }
-
-            if (File.Exists(VideoFileName))
-            {
-                try
-                {
-                    File.Delete(VideoFileName);
-                }
-                catch
-                {
-                    MessageBox.Show(this, $"Cannot overwrite video file {VideoFileName} - probably in use!", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    buttonGenerate.Enabled = true;
-                    return;
-                }
             }
 
             _log = new StringBuilder();
             _log.AppendLine("Target file name: " + VideoFileName);
-
+            _embedding = true;
+            _abort = false;
             groupBoxSettings.Enabled = false;
-            buttonGenerate.Enabled = false;
-
+            buttonCancel.DialogResult = DialogResult.None;
             var stopWatch = Stopwatch.StartNew();
-
-            RunEmbedding();
-
-            MillisecondsEncoding = stopWatch.ElapsedMilliseconds;
-            groupBoxSettings.Enabled = true;
-
-            if (_abort)
+            try
             {
-                DialogResult = DialogResult.Cancel;
+                if (!RunEmbedding())
+                {
+                    if (_abort)
+                    {
+                        DialogResult = DialogResult.Cancel;
+                        return;
+                    }
+
+                    SeLogger.Error(Environment.NewLine + "Generate embedded video failed: " + Environment.NewLine + _log);
+                    MessageBox.Show(this, ClassicLocalization.Text("Не удалось создать видео. Журнал ошибок", "Could not generate video. Error log") +
+                        Environment.NewLine + SeLogger.ErrorFile, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception)
+            {
+                MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
-
-            if (!File.Exists(VideoFileName) || new FileInfo(VideoFileName).Length == 0)
+            finally
             {
-                SeLogger.Error(Environment.NewLine + "Generate embedded video failed: " + Environment.NewLine + _log);
-                MessageBox.Show(this, "Generate embedded video failed" + Environment.NewLine +
-                                "For more info see the error log: " + SeLogger.ErrorFile, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                buttonGenerate.Enabled = true;
+                MillisecondsEncoding = stopWatch.ElapsedMilliseconds;
+                _embedding = false;
                 groupBoxSettings.Enabled = true;
-                return;
-            }
-
-            var inputFileInfo = new FileInfo(_inputVideoFileName);
-            var outputFileInfo = new FileInfo(VideoFileName);
-            if (inputFileInfo.Length > 5_000_000 && outputFileInfo.Length < 9_000)
-            {
-                SeLogger.Error(Environment.NewLine + "Generate embedded video file very small: " + Environment.NewLine + _log);
-                MessageBox.Show(this, "Generate embedded video seems very small - it probably failed!" + Environment.NewLine +
-                                "For more info see the error log: " + SeLogger.ErrorFile, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
                 buttonGenerate.Enabled = true;
-                groupBoxSettings.Enabled = true;
-                return;
+                buttonCancel.DialogResult = DialogResult.Cancel;
             }
 
             if (checkBoxDeleteInputVideoAfterGeneration.Checked && File.Exists(_inputVideoFileName))
@@ -564,44 +543,53 @@ namespace Nikse.SubtitleEdit.Forms
 
         private string SuggestNewVideoFileName()
         {
-            var fileName = Path.GetFileNameWithoutExtension(_inputVideoFileName);
-
-            var suffixesToRemove = new List<string> { Configuration.Settings.Tools.GenVideoEmbedOutputSuffix };
-            if (Configuration.Settings.Tools.GenVideoEmbedOutputReplace != null)
+            var settings = Configuration.Settings.Tools;
+            var extension = settings.GenVideoEmbedOutputExt is ".mp4" or ".webm" ? settings.GenVideoEmbedOutputExt : ".mkv";
+            if (settings.GenVideoShareOutputSuffix)
             {
-                suffixesToRemove.AddRange(Configuration.Settings.Tools.GenVideoEmbedOutputReplace.SplitToLines());
+                return ClassicBurnIn.SuggestSharedOutputFileName(_inputVideoFileName, extension);
             }
 
-            foreach (var suffix in suffixesToRemove.Where(p => p.Length > 0).OrderByDescending(p => p.Length))
+            var stem = Path.GetFileNameWithoutExtension(_inputVideoFileName);
+            var suffix = settings.GenVideoEmbedOutputSuffix?.Trim();
+            var remove = (settings.GenVideoEmbedOutputReplace ?? string.Empty).SplitToLines()
+                .Concat(new[] { suffix }).Where(s => !string.IsNullOrWhiteSpace(s))
+                .Select(s => s.Trim()).OrderByDescending(s => s.Length);
+            foreach (var ending in remove)
             {
-                fileName = fileName.Replace("." + suffix, string.Empty);
-                fileName = fileName.Replace("_" + suffix, string.Empty);
-                fileName = fileName.Replace("-" + suffix, string.Empty);
-                fileName = fileName.Replace(suffix, string.Empty);
+                var index = stem.Length - ending.Length;
+                if (index > 1 && "._-".Contains(stem[index - 1]) && stem.EndsWith(ending, StringComparison.OrdinalIgnoreCase))
+                {
+                    stem = stem.Substring(0, index - 1);
+                }
             }
 
-            if (!string.IsNullOrWhiteSpace(Configuration.Settings.Tools.GenVideoEmbedOutputSuffix))
+            if (!string.IsNullOrEmpty(suffix))
             {
-                fileName = fileName.TrimEnd('_', '-', '.') + "-" + Configuration.Settings.Tools.GenVideoEmbedOutputSuffix;
+                stem = stem.TrimEnd('_', '-', '.') + "-" + suffix;
             }
 
-            fileName = fileName.Replace('.', '-');
+            var directory = Path.GetDirectoryName(Path.GetFullPath(_inputVideoFileName));
+            var candidate = Path.Combine(directory, stem + extension);
+            for (var number = 2; File.Exists(candidate); number++)
+            {
+                candidate = Path.Combine(directory, $"{stem}_{number}{extension}");
+            }
 
-            fileName += Configuration.Settings.Tools.GenVideoEmbedOutputExt == ".mp4" ? ".mp4" : ".mkv";
-
-            return fileName;
+            return candidate;
         }
 
-        private void RunEmbedding()
+        private bool RunEmbedding()
         {
             using var taskbarWork=new ClassicTaskbarWork(this);
             using var preventSleep=ClassicPowerRequest.Acquire("Processing subtitles and media");
-            var process = GetFfmpegProcess(_inputVideoFileName, VideoFileName);
+            var temporary = Path.Combine(Path.GetDirectoryName(VideoFileName), ".se-" + Guid.NewGuid().ToString("N") + Path.GetExtension(VideoFileName));
+            using var process = GetFfmpegProcess(_inputVideoFileName, temporary);
             _log.AppendLine("ffmpeg arguments: " + process.StartInfo.Arguments);
             if (!CheckForPromptParameters(process))
             {
                 _abort = true;
-                return;
+                return false;
             }
 
             try
@@ -618,16 +606,28 @@ namespace Nikse.SubtitleEdit.Forms
                     Application.DoEvents();
                     WindowsHelper.PreventStandBy();
                     System.Threading.Thread.Sleep(100);
-                    if (_abort)
+                    if (_abort && !process.HasExited)
                     {
                         process.Kill();
+                        break;
                     }
                 }
+
+                process.WaitForExit();
+                if (_abort || process.ExitCode != 0 || !File.Exists(temporary)) return false;
+                var size = new FileInfo(temporary).Length;
+                if (size == 0 || (new FileInfo(_inputVideoFileName).Length > 5_000_000 && size < 9_000)) return false;
+                if (File.Exists(VideoFileName))
+                    File.Replace(temporary, VideoFileName, null);
+                else
+                    File.Move(temporary, VideoFileName);
+                return true;
             }
             finally
             {
                 Cursor = Cursors.Default;
                 labelPleaseWait.Text = string.Empty;
+                if (File.Exists(temporary)) File.Delete(temporary);
             }
         }
 
@@ -697,20 +697,22 @@ namespace Nikse.SubtitleEdit.Forms
                 }
                 e.SuppressKeyPress = true;
             }
-            else if (e.KeyCode == Keys.Escape && _log == null)
+            else if (e.KeyCode == Keys.Escape)
             {
-                DialogResult = DialogResult.Cancel;
-                e.SuppressKeyPress = true;
-            }
-            else if (e.KeyCode == Keys.Escape && _log == null)
-            {
-                DialogResult = DialogResult.Cancel;
+                _abort = true;
+                if (!_embedding) DialogResult = DialogResult.Cancel;
                 e.SuppressKeyPress = true;
             }
         }
 
         private void GenerateVideoWithHardSubs_FormClosing(object sender, FormClosingEventArgs e)
         {
+            if (_embedding)
+            {
+                _abort = true;
+                e.Cancel = true;
+                return;
+            }
             if (!string.IsNullOrEmpty(VideoFileName))
             {
                 Configuration.Settings.Tools.GenVideoEmbedOutputExt = Path.GetExtension(VideoFileName).ToLowerInvariant();
@@ -761,7 +763,6 @@ namespace Nikse.SubtitleEdit.Forms
                     return;
                 }
 
-                buttonClear_Click(null, null);
                 LoadVideo(openFileDialog1.FileName);
             }
 
@@ -836,18 +837,26 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void listViewSubtitles_DragEnter(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop, false))
+            if (!_embedding && e.Data.GetDataPresent(DataFormats.FileDrop, false))
             {
-                e.Effect = DragDropEffects.All;
+                e.Effect = DragDropEffects.Copy;
             }
         }
 
         private void listViewSubtitles_DragDrop(object sender, DragEventArgs e)
         {
-            var fileNames = (string[])e.Data.GetData(DataFormats.FileDrop);
+            if (_embedding || !(e.Data.GetData(DataFormats.FileDrop) is string[] fileNames)) return;
+            var video = fileNames.FirstOrDefault(path => File.Exists(path) &&
+                new[] { ".mkv", ".mp4", ".m4v", ".webm", ".mov" }.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase));
+            if (video != null)
+            {
+                LoadVideo(video);
+                listViewSubtitles_SelectedIndexChanged(null, null);
+            }
+
             foreach (var fileName in fileNames)
             {
-                if (!FileUtil.IsDirectory(fileName))
+                if (fileName != video && !FileUtil.IsDirectory(fileName))
                 {
                     AddListViewItem(fileName);
                 }
@@ -856,132 +865,43 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ButtonRemoveSubtitles_Click(object sender, EventArgs e)
         {
-            if (listViewSubtitles.Items.Count <= 0)
+            foreach (ListViewItem item in listViewSubtitles.SelectedItems)
             {
-                return;
+                var track = (VideoPreviewGeneratorSub)item.Tag;
+                MarkDeleted(item, !_tracksToDelete.Contains(track));
+            }
+        }
+
+        private void MarkDeleted(ListViewItem item, bool deleted)
+        {
+            var track = (VideoPreviewGeneratorSub)item.Tag;
+            _tracksToDelete.Remove(track);
+            if (deleted)
+            {
+                _tracksToDelete.Add(track);
             }
 
-            var list = new List<int>();
-            foreach (int index in listViewSubtitles.SelectedIndices)
-            {
-                list.Add(index);
-            }
-
-            foreach (var index in list.OrderByDescending(p => p))
-            {
-                _tracksToDelete.Add(_softSubs[index]);
-                _softSubs.RemoveAt(index);
-                listViewSubtitles.Items.RemoveAt(index);
-            }
-
-            var newIndex = list.Min(p => p);
-            if (newIndex < listViewSubtitles.Items.Count)
-            {
-                listViewSubtitles.Items[newIndex].Selected = true;
-            }
-            else
-            {
-                newIndex--;
-                if (newIndex >= 0 && newIndex < listViewSubtitles.Items.Count)
-                {
-                    listViewSubtitles.Items[newIndex].Selected = true;
-                }
-            }
-
-            labelSubtitles.Text = string.Format(LanguageSettings.Current.GenerateVideoWithEmbeddedSubs.SubtitlesX, listViewSubtitles.Items.Count);
+            item.Text = (deleted ? "✕ " : "") + (track.SubtitleFormat ?? track.Format);
+            item.ForeColor = deleted ? System.Drawing.SystemColors.GrayText : listViewSubtitles.ForeColor;
+            labelSubtitles.Text = string.Format(LanguageSettings.Current.GenerateVideoWithEmbeddedSubs.SubtitlesX, _softSubs.Count - _tracksToDelete.Count);
         }
 
         private void buttonClear_Click(object sender, EventArgs e)
         {
-            listViewSubtitles.Items.Clear();
-            _tracksToDelete.AddRange(_softSubs);
-            _softSubs.Clear();
-            labelSubtitles.Text = string.Format(LanguageSettings.Current.GenerateVideoWithEmbeddedSubs.SubtitlesX, listViewSubtitles.Items.Count);
-        }
-
-        private void MoveUp(ListView listView)
-        {
-            if (listView.SelectedItems.Count != 1)
+            foreach (ListViewItem item in listViewSubtitles.Items)
             {
-                return;
+                MarkDeleted(item, true);
             }
-
-            var idx = listView.SelectedItems[0].Index;
-            if (idx == 0)
-            {
-                return;
-            }
-
-            var item = listView.SelectedItems[0];
-            listView.Items.RemoveAt(idx);
-            var style = _softSubs[idx];
-            _softSubs.RemoveAt(idx);
-            _softSubs.Insert(idx - 1, style);
-
-            idx--;
-            listView.Items.Insert(idx, item);
-        }
-
-        private void MoveDown(ListView listView)
-        {
-            if (listView.SelectedItems.Count != 1)
-            {
-                return;
-            }
-
-            var idx = listView.SelectedItems[0].Index;
-            if (idx >= listView.Items.Count - 1)
-            {
-                return;
-            }
-
-            listView.BeginUpdate();
-            var item = listView.SelectedItems[0];
-            listView.Items.RemoveAt(idx);
-
-            var style = _softSubs[idx];
-            _softSubs.RemoveAt(idx);
-            _softSubs.Insert(idx + 1, style);
-
-            idx++;
-            listView.Items.Insert(idx, item);
-            listView.EndUpdate();
-        }
-
-        private void MoveToTop(ListView listView)
-        {
-            if (listView.SelectedItems.Count != 1)
-            {
-                return;
-            }
-
-            var idx = listView.SelectedItems[0].Index;
-            if (idx == 0)
-            {
-                return;
-            }
-
-            listView.BeginUpdate();
-            var item = listView.SelectedItems[0];
-            listView.Items.RemoveAt(idx);
-
-            var style = _softSubs[idx];
-            _softSubs.RemoveAt(idx);
-            _softSubs.Insert(0, style);
-
-            idx = 0;
-            listView.Items.Insert(idx, item);
-            listView.EndUpdate();
         }
 
         private void ButtonMoveSubUp_Click(object sender, EventArgs e)
         {
-            MoveUp(listViewSubtitles);
+            ClassicStyleTransfer.MoveRows(listViewSubtitles, _softSubs, "up");
         }
 
         private void ButtonMoveSubDown_Click(object sender, EventArgs e)
         {
-            MoveDown(listViewSubtitles);
+            ClassicStyleTransfer.MoveRows(listViewSubtitles, _softSubs, "down");
         }
 
         private void GenerateVideoWithSoftSubs_ResizeEnd(object sender, EventArgs e)
@@ -1011,20 +931,17 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             var selectedIndex = listViewSubtitles.SelectedItems[0].Index;
-            if (_softSubs[selectedIndex].IsDefault)
-            {
-                _softSubs[selectedIndex].IsDefault = false;
-                listViewSubtitles.Items[selectedIndex].SubItems[IndexDefault].Text = _softSubs[selectedIndex].IsDefault.ToString(CultureInfo.InvariantCulture);
-                return;
-            }
+            SetDefaultTrack(selectedIndex, !_softSubs[selectedIndex].IsDefault);
+        }
 
-            for (var index = 0; index < listViewSubtitles.Items.Count; index++)
+        private void SetDefaultTrack(int selectedIndex, bool value)
+        {
+            for (var index = 0; index < _softSubs.Count; index++)
             {
-                _softSubs[index].IsDefault = index == selectedIndex;
+                if (index != selectedIndex && !value) continue;
+                _softSubs[index].IsDefault = index == selectedIndex && value;
                 listViewSubtitles.Items[index].SubItems[IndexDefault].Text = _softSubs[index].IsDefault.ToString(CultureInfo.InvariantCulture);
             }
-
-            MoveToTop(listViewSubtitles);
         }
 
         private void toggleDefaultToolStripMenuItem_DropDownOpening(object sender, EventArgs e)
@@ -1041,18 +958,22 @@ namespace Nikse.SubtitleEdit.Forms
 
             var first = _softSubs[listViewSubtitles.SelectedIndices[0]];
 
-            using (var cl = new GenerateVideoWithSoftSubsLanguage(first.Language, first.Title))
+            using var dialog = new GenerateVideoWithSoftSubsLanguage(first.Language, first.Title);
+            var single = listViewSubtitles.SelectedIndices.Count == 1;
+            if (single) dialog.ShowFlags(first.IsDefault, first.IsForced);
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+            var result = dialog.Result;
+            foreach (int index in listViewSubtitles.SelectedIndices)
             {
-                if (cl.ShowDialog(this) == DialogResult.OK)
-                {
-                    foreach (int index in listViewSubtitles.SelectedIndices)
-                    {
-                        var ss = _softSubs[index];
-                        ss.Language = cl.Result.ThreeLetterLanguageCode;
-                        ss.Title = cl.Result.Title;
-                        listViewSubtitles.Items[index].SubItems[IndexLanguage].Text = ss.Language + "/" + ss.Title;
-                    }
-                }
+                var track = _softSubs[index];
+                track.Language = result.ThreeLetterLanguageCode;
+                track.Title = result.Title;
+                listViewSubtitles.Items[index].SubItems[IndexLanguage].Text = GetDisplayLanguage(track);
+                if (!single) continue;
+                track.IsForced = dialog.IsForced;
+                listViewSubtitles.Items[index].SubItems[IndexForced].Text = track.IsForced.ToString(CultureInfo.InvariantCulture);
+                SetDefaultTrack(index, dialog.IsDefault);
             }
         }
 
@@ -1062,8 +983,9 @@ namespace Nikse.SubtitleEdit.Forms
 
             ButtonRemoveSubtitles.Enabled = count > 0;
             buttonClear.Enabled = listViewSubtitles.Items.Count > 0;
-            ButtonMoveSubUp.Enabled = count == 1;
-            ButtonMoveSubDown.Enabled = count == 1;
+            var index = count == 1 ? listViewSubtitles.SelectedIndices[0] : -1;
+            ButtonMoveSubUp.Enabled = index > 0;
+            ButtonMoveSubDown.Enabled = index >= 0 && index < listViewSubtitles.Items.Count - 1;
             buttonToggleForced.Enabled = count > 0;
             buttonSetDefault.Enabled = count == 1;
             buttonSetLanguage.Enabled = count > 0;
@@ -1078,27 +1000,63 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             var softSub = _softSubs[selected[0].Index];
-            Subtitle subtitle = null;
-            List<IBinaryParagraphWithPosition> binSubtitles = null;
-            if (softSub.SubtitleFormat != null)
+            using var preview = CreateTrackPreview(softSub);
+            if (preview == null)
             {
-                subtitle = Subtitle.Parse(softSub.FileName);
-            }
-            else if (softSub.FileName.EndsWith(".sup", StringComparison.OrdinalIgnoreCase) && softSub.Format == "Blu-ray sup")
-            {
-                var bluRaySubtitles = BluRaySupParser.ParseBluRaySup(softSub.FileName, new StringBuilder());
-                binSubtitles = new List<IBinaryParagraphWithPosition>(bluRaySubtitles);
+                MessageBox.Show(this, LanguageSettings.Current.Main.NoSubtitlesFound, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
             }
 
-            using (var cl = new SubtitleViewer(softSub.FileName, subtitle, binSubtitles))
+            preview.ShowDialog(this);
+        }
+
+        private SubtitleViewer CreateTrackPreview(VideoPreviewGeneratorSub track)
+        {
+            var path = track.IsNew ? track.FileName : _inputVideoFileName;
+            if (!File.Exists(path)) return null;
+
+            Subtitle subtitle = null;
+            List<IBinaryParagraphWithPosition> images = null;
+            if (track.Tag is MatroskaTrackInfo mkvTrack)
             {
-                cl.ShowDialog(this);
+                using var mkv = new MatroskaFile(path);
+                if (!mkv.IsValid) return null;
+                if (mkvTrack.CodecId == "S_HDMV/PGS")
+                {
+                    images = new List<IBinaryParagraphWithPosition>(BluRaySupParser.ParseBluRaySupFromMatroska(mkvTrack, mkv));
+                }
+                else if (mkvTrack.CodecId != "S_VOBSUB" && mkvTrack.CodecId != "S_DVBSUB")
+                {
+                    var blocks = mkv.GetSubtitle(mkvTrack.TrackNumber, null);
+                    subtitle = new Subtitle();
+                    subtitle.OriginalFormat = Utilities.LoadMatroskaTextSubtitle(mkvTrack, mkv, blocks, subtitle) ?? new SubRip();
+                    if (mkvTrack.CodecId == "S_HDMV/TEXTST") Utilities.ParseMatroskaTextSt(mkvTrack, blocks, subtitle);
+                }
             }
+            else if (track.Tag is Trak mp4 && !mp4.Mdia.IsVobSubSubtitle)
+            {
+                subtitle = new Subtitle { OriginalFormat = new SubRip() };
+                subtitle.Paragraphs.AddRange(mp4.Mdia.Minf.Stbl.GetParagraphs());
+                subtitle.Renumber();
+            }
+            else if (track.IsNew && path.EndsWith(".sup", StringComparison.OrdinalIgnoreCase))
+            {
+                images = new List<IBinaryParagraphWithPosition>(BluRaySupParser.ParseBluRaySup(path, new StringBuilder()));
+            }
+            else if (track.IsNew)
+            {
+                subtitle = Subtitle.Parse(path);
+            }
+
+            if (!(subtitle?.Paragraphs.Count > 0) && !(images?.Count > 0)) return null;
+            return new SubtitleViewer(path, subtitle, images);
         }
 
         private void listViewSubtitles_MouseDoubleClick(object sender, MouseEventArgs e)
         {
-            viewToolStripMenuItem_Click(sender, e);
+            if (e.Button != MouseButtons.Left || listViewSubtitles.GetItemAt(e.X, e.Y) == null) return;
+            if (ModifierKeys == Keys.Control) viewToolStripMenuItem_Click(sender, e);
+            else buttonSetLanguage_Click(sender, e);
         }
 
         private void promptParameterBeforeGenerateToolStripMenuItem_Click(object sender, EventArgs e)
@@ -1114,6 +1072,13 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void setSuffixToolStripMenuItem_Click(object sender, EventArgs e)
         {
+            if (Configuration.Settings.Tools.GenVideoShareOutputSuffix)
+            {
+                using var shared = new GenerateVideoWithHardSubsOutFile();
+                shared.ShowDialog(this);
+                return;
+            }
+
             using (var form = new GenerateVideoWithSoftSubsOutFileName(Configuration.Settings.Tools.GenVideoEmbedOutputSuffix, Configuration.Settings.Tools.GenVideoEmbedOutputReplace))
             {
                 if (form.ShowDialog(this) == DialogResult.OK)

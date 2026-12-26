@@ -564,95 +564,36 @@ namespace Nikse.SubtitleEdit.Core.Common
 
         public int CropTransparentSidesAndBottom(int maximumCropping, bool bottom)
         {
-            var leftStart = 0;
-            var done = false;
-            var x = 0;
-            int y;
-            while (!done && x < Width)
+            var firstColumn = Width;
+            var lastColumn = -1;
+            var lastRow = -1;
+            var data = _bitmapData;
+            for (var y = Height - 1; y >= 0; y--)
             {
-                y = 0;
-                while (!done && y < Height)
+                var row = y * _widthX4;
+                for (var x = 0; x < firstColumn; x++)
                 {
-                    int alpha = GetAlpha(x, y);
-                    if (alpha != 0)
-                    {
-                        done = true;
-                        leftStart = x;
-                        if (leftStart > maximumCropping)
-                        {
-                            leftStart -= maximumCropping;
-                        }
-
-                        if (leftStart < 0)
-                        {
-                            leftStart = 0;
-                        }
-                    }
-
-                    y++;
+                    if (data[row + x * 4 + 3] == 0) continue;
+                    firstColumn = x;
+                    lastRow = Math.Max(lastRow, y);
+                    break;
                 }
 
-                x++;
-            }
-
-            var rightEnd = Width - 1;
-            done = false;
-            x = Width - 1;
-            while (!done && x >= 0)
-            {
-                y = 0;
-                while (!done && y < Height)
+                for (var x = Width - 1; x > lastColumn; x--)
                 {
-                    int alpha = GetAlpha(x, y);
-                    if (alpha != 0)
-                    {
-                        done = true;
-                        rightEnd = x;
-                        if (Width - rightEnd > maximumCropping)
-                        {
-                            rightEnd += maximumCropping;
-                        }
-
-                        if (rightEnd >= Width)
-                        {
-                            rightEnd = Width - 1;
-                        }
-                    }
-
-                    y++;
+                    if (data[row + x * 4 + 3] == 0) continue;
+                    lastColumn = x;
+                    lastRow = Math.Max(lastRow, y);
+                    break;
                 }
 
-                x--;
             }
 
-            //crop bottom
-            done = false;
-            var newHeight = Height;
-            if (bottom)
-            {
-                y = Height - 1;
-                while (!done && y > 0)
-                {
-                    x = 0;
-                    while (!done && x < Width)
-                    {
-                        int alpha = GetAlpha(x, y);
-                        if (alpha != 0)
-                        {
-                            done = true;
-                            newHeight = y + maximumCropping + 1;
-                            if (newHeight > Height)
-                            {
-                                newHeight = Height;
-                            }
-                        }
-
-                        x++;
-                    }
-
-                    y--;
-                }
-            }
+            var leftStart = firstColumn == Width ? 0 : firstColumn;
+            if (leftStart > maximumCropping) leftStart = Math.Max(0, leftStart - maximumCropping);
+            var rightEnd = lastColumn < 0 ? Width - 1 : lastColumn;
+            if (Width - rightEnd > maximumCropping) rightEnd = Math.Min(Width - 1, rightEnd + maximumCropping);
+            var newHeight = bottom && lastRow > 0 ? Math.Min(Height, lastRow + maximumCropping + 1) : Height;
 
             if (leftStart < 2 && rightEnd >= Width - 3)
             {
@@ -668,7 +609,7 @@ namespace Nikse.SubtitleEdit.Core.Common
             var newBitmapData = new byte[newWidth * newHeight * 4];
             var index = 0;
             var newWidthX4 = 4 * newWidth;
-            for (y = 0; y < newHeight; y++)
+            for (var y = 0; y < newHeight; y++)
             {
                 int pixelAddress = (leftStart * 4) + (y * _widthX4);
                 Buffer.BlockCopy(_bitmapData, pixelAddress, newBitmapData, index, newWidthX4);
@@ -1265,6 +1206,70 @@ namespace Nikse.SubtitleEdit.Core.Common
                 if (_bitmapData[i + 3] < minAlpha)
                 {
                     Buffer.BlockCopy(buffer, 0, _bitmapData, i, 4);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Separate a DVD palette's bright fill from its outline and darker antialias
+        /// colours. A single strong RGB channel can also belong to the outline (#16663).
+        /// </summary>
+        public void MakeBlackAndWhiteForVobSubOcr()
+        {
+            const int alphaThreshold = 100;
+            // Keep the fractional luminance until after the midpoint comparison.
+            static int Luminance(byte[] bgra, int i) =>
+                299 * bgra[i + 2] + 587 * bgra[i + 1] + 114 * bgra[i];
+
+            var data = _bitmapData;
+            var min = 255000;
+            var max = 0;
+            for (var i = 0; i < data.Length; i += 4)
+            {
+                if (data[i + 3] < alphaThreshold)
+                {
+                    continue;
+                }
+
+                var luminance = Luminance(data, i);
+                min = Math.Min(min, luminance);
+                max = Math.Max(max, luminance);
+            }
+
+            // Blank or nearly uniform frames have no reliable split between fill and outline.
+            if (max - min < 16 * 1000)
+            {
+                for (var p = 0; p < data.Length; p += 4)
+                {
+                    var dark = data[p + 3] >= alphaThreshold && Math.Max(data[p], Math.Max(data[p + 1], data[p + 2])) >= 90;
+                    data[p] = data[p + 1] = data[p + 2] = dark ? (byte)0 : (byte)255;
+                    data[p + 3] = 255;
+                }
+                return;
+            }
+
+            var midpoint = (min + max) / 2;
+            var edgeThreshold = midpoint - (max - min) / 20;
+            for (var y = 0; y < Height; y++)
+            {
+                var previousWasFill = false;
+                for (var x = 0; x < Width; x++)
+                {
+                    var p = y * Width + x;
+                    var i = p * 4;
+                    var luminance = data[i + 3] >= alphaThreshold ? Luminance(data, i) : -1;
+                    var isFill = luminance > midpoint;
+
+                    // Grey within 5% of the palette range below the midpoint is roughly
+                    // half-covered. Keep just the left edge to strengthen thin strokes
+                    // and accents without closing a one-pixel gap or thickening both sides.
+                    var keepEdge = !isFill && !previousWasFill && luminance >= edgeThreshold &&
+                                   data[i] == data[i + 1] && data[i] == data[i + 2] &&
+                                   x + 1 < Width && data[i + 7] >= alphaThreshold &&
+                                   Luminance(data, i + 4) > midpoint;
+                    data[i] = data[i + 1] = data[i + 2] = isFill || keepEdge ? (byte)0 : (byte)255;
+                    data[i + 3] = 255;
+                    previousWasFill = isFill;
                 }
             }
         }

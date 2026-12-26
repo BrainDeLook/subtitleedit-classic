@@ -45,7 +45,7 @@ namespace Nikse.SubtitleEdit.Forms
         private readonly DataGridView _lines=new DataGridView{Dock=DockStyle.Fill,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,MultiSelect=true,BackgroundColor=SystemColors.Window,AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells};
         private readonly Label _status=new Label{Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
         private readonly ProgressBar _progress=new ProgressBar{Dock=DockStyle.Fill};
-        private readonly Button _start=new Button(),_ok=new Button(),_cancel=new Button(),_test=new Button(),_download=new Button();
+        private readonly Button _start=new Button(),_ok=new Button(),_cancel=new Button(),_test=new Button(),_download=new Button(),_removeBurnedIn=new Button();
         private readonly GroupBox _settings=new GroupBox{Dock=DockStyle.Fill};
         private readonly Button _open=new Button();
         private CancellationTokenSource _operation;
@@ -57,6 +57,8 @@ namespace Nikse.SubtitleEdit.Forms
         private Stopwatch _watch;
         private string _phase="";
         private VideoInfo _info;
+        private MediaTimeline _timeline;
+        private double _playerEndSeconds;
         private bool _updating,_closeRequested;
         private PointF? _dragStart;
         private OcrFixEngine _fixEngine;
@@ -98,7 +100,7 @@ namespace Nikse.SubtitleEdit.Forms
             _ranges.Text = _options.TimeRanges;
             AddSetting(settings,L("Диапазоны, например 1:00-2:00; 5:00-", "Ranges, e.g. 1:00-2:00; 5:00-"),_ranges);
             _keepExisting.Text = L("Сохранить существующие реплики", "Keep existing lines"); _keepExisting.Checked = _options.KeepExistingLines;
-            AddSetting(settings,"",_keepExisting);
+            settings.RowCount++; settings.RowStyles.Add(new RowStyle(SizeType.AutoSize)); settings.Controls.Add(_keepExisting,0,settings.RowCount-1); settings.SetColumnSpan(_keepExisting,2);
             AddSetting(settings,L("Язык","Language"),_language); AddSetting(settings,L("Вычисления","Compute"),_variant); AddSetting(settings,L("Размер модели","Model size"),_mode);
             AddSetting(settings,L("Модуль CrispEmbed","CrispEmbed backend"),_crispBackend); AddSetting(settings,L("Модель CrispEmbed","CrispEmbed model"),_crispModel);
             settings.RowCount++; settings.RowStyles.Add(new RowStyle(SizeType.Absolute,30)); settings.Controls.Add(_download,0,settings.RowCount-1); settings.SetColumnSpan(_download,2);
@@ -108,11 +110,29 @@ namespace Nikse.SubtitleEdit.Forms
             var cropBar=new TableLayoutPanel{Dock=DockStyle.Top,ColumnCount=4,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink}; for(int i=0;i<4;i++) { cropBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25)); _crop[i].DecimalPlaces=1; cropBar.Controls.Add(_crop[i],i,0); }
             settings.RowCount++; settings.RowStyles.Add(new RowStyle(SizeType.AutoSize)); var cropLabel=new Label{Text=L("Область: X, Y, ширина, высота (%)","Area: X, Y, width, height (%)"),AutoSize=true}; settings.Controls.Add(cropLabel,0,settings.RowCount-1); settings.SetColumnSpan(cropLabel,2);
             settings.RowCount++; settings.RowStyles.Add(new RowStyle(SizeType.AutoSize)); settings.Controls.Add(cropBar,0,settings.RowCount-1); settings.SetColumnSpan(cropBar,2);
-            var presets=new TableLayoutPanel{Dock=DockStyle.Top,ColumnCount=3,RowCount=1,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink};
-            for(int i=0;i<3;i++) presets.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/3));
-            foreach(var preset in new[]{L("Низ","Bottom"),L("Верх","Top"),L("Весь кадр","Full frame")})
+            var presets = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, RowCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+            presets.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            presets.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            foreach (var preset in new[]
             {
-                var button=new Button{Text=preset,Dock=DockStyle.Top,Height=27}; button.Click+=(s,e)=> { _updating=true; _crop[0].Value=0; _crop[2].Value=100; _crop[1].Value=preset==L("Низ","Bottom") ? 66.7m : 0; _crop[3].Value=preset==L("Весь кадр","Full frame") ? 100 : 33.3m; _updating=false; _preview.Invalidate(); }; presets.Controls.Add(button);
+                (Name: "BottomThird", Title: L("Низ", "Bottom"), Top: 66.7m, Height: 33.3m),
+                (Name: "BottomHalf", Title: L("Нижняя половина", "Bottom half"), Top: 50m, Height: 50m),
+                (Name: "TopThird", Title: L("Верх", "Top"), Top: 0m, Height: 33.3m),
+                (Name: "FullFrame", Title: L("Весь кадр", "Full frame"), Top: 0m, Height: 100m)
+            })
+            {
+                var button = new Button { Name = "crop" + preset.Name, Text = preset.Title, Dock = DockStyle.Top, Height = 27 };
+                button.Click += (s, e) =>
+                {
+                    _updating = true;
+                    _crop[0].Value = 0;
+                    _crop[1].Value = preset.Top;
+                    _crop[2].Value = 100;
+                    _crop[3].Value = preset.Height;
+                    _updating = false;
+                    _preview.Invalidate();
+                };
+                presets.Controls.Add(button);
             }
             settings.RowCount++; settings.RowStyles.Add(new RowStyle(SizeType.AutoSize)); settings.Controls.Add(presets,0,settings.RowCount-1); settings.SetColumnSpan(presets,2);
             AddSetting(settings,L("Словарь","Dictionary"),_dictionary);
@@ -127,11 +147,12 @@ namespace Nikse.SubtitleEdit.Forms
             _lines.Columns[3].DefaultCellStyle.WrapMode=DataGridViewTriState.True;
             root.Controls.Add(_lines,0,2);
             var footer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2}; footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,70)); footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,30)); footer.Controls.Add(_status,0,0); footer.Controls.Add(_progress,1,0); root.Controls.Add(footer,0,3);
-            var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft,WrapContents=false}; foreach(var b in new[]{_cancel,_ok,_start}){b.Width=140;b.Height=27;buttons.Controls.Add(b);} root.Controls.Add(buttons,0,4); Controls.Add(root);
+            _removeBurnedIn.Text=L("Удалить вшитые…","Remove burned-in…");
+            var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft,WrapContents=false,AutoScroll=true}; foreach(var b in new[]{_cancel,_ok,_start,_removeBurnedIn}){b.Width=160;b.Height=27;buttons.Controls.Add(b);} root.Controls.Add(buttons,0,4); Controls.Add(root);
             var findReplace=new Button{Text=L("Найти и заменить…","Find and replace…"),Width=165,Height=27};findReplace.Click+=(s,e)=>ShowOcrFindReplace();buttons.Controls.Add(findReplace);
             foreach(var lang in ClassicVideoOcrLanguages.GetLanguages()) _language.Items.Add(lang);
             _language.SelectedItem=_language.Items.Cast<OcrLanguage2>().FirstOrDefault(l=>l.Code==_options.Language) ?? _language.Items.Cast<OcrLanguage2>().First(l=>l.Code=="en");
-            _engine.Items.AddRange(new object[]{"Paddle OCR","CrispEmbed"}); _engine.SelectedItem=_options.Engine; if(_engine.SelectedIndex<0)_engine.SelectedIndex=0;
+            _engine.Items.AddRange(new object[]{"Paddle OCR","CrispEmbed",ClassicVideoOcrOptions.VisionEngine}); _engine.SelectedItem=_options.Engine; if(_engine.SelectedIndex<0)_engine.SelectedIndex=0;
             foreach(var backend in ClassicCrispOcrCatalog.VideoBackends()) _crispBackend.Items.Add(backend);
             _crispBackend.SelectedItem=_crispBackend.Items.Cast<CrispEmbedBackend>().FirstOrDefault(b=>b.Name==_options.CrispBackend) ?? _crispBackend.Items[0];
             RefreshEngineOptions(); RefreshCrispModels();
@@ -144,17 +165,47 @@ namespace Nikse.SubtitleEdit.Forms
             _fix.Checked=_options.FixOcrErrors; _positionTag.Checked=_options.AddAssaPositionTag;
             _open.Click+=async(s,e)=> { using(var open=new OpenFileDialog{Filter=L("Видео|*.mp4;*.mkv;*.mov;*.avi;*.webm;*.ts|Все файлы|*.*","Video|*.mp4;*.mkv;*.mov;*.avi;*.webm;*.ts|All files|*.*")}) if(open.ShowDialog(this)==DialogResult.OK){_file.Text=open.FileName;await LoadVideo();} };
             Shown+=async(s,e)=> { if(File.Exists(_file.Text)) await LoadVideo(); };
-            _position.MouseUp+=async(s,e)=> { if(_info==null) return; _updating=true; _seconds.Value=(decimal)(_info.TotalSeconds*_position.Value/10000.0); _updating=false; await UpdatePreview(); };
-            _seconds.ValueChanged+=async(s,e)=> { if(_updating || _info==null) return; _updating=true; _position.Value=Math.Min(10000,(int)((double)_seconds.Value/_info.TotalSeconds*10000)); _updating=false; await UpdatePreview(); };
+            _position.MouseUp+=async(s,e)=> { if(_info==null) return; _updating=true; _seconds.Value=Math.Min(_seconds.Maximum,(decimal)_timeline.ToPlayer((_playerEndSeconds-_timeline.OffsetSeconds)*_position.Value/10000.0)); _updating=false; await UpdatePreview(); };
+            _seconds.ValueChanged+=async(s,e)=> { if(_updating || _info==null) return; _updating=true; _position.Value=Math.Min(10000,(int)(_timeline.ToFfmpeg((double)_seconds.Value)/(_playerEndSeconds-_timeline.OffsetSeconds)*10000)); _updating=false; await UpdatePreview(); };
             foreach(var crop in _crop) crop.ValueChanged+=(s,e)=> {if(!_updating) _preview.Invalidate();};
             _preview.Paint+=PaintCrop; _preview.MouseDown+=(s,e)=> {if(_operation==null && e.Button==MouseButtons.Left) _dragStart=PointOnImage(e.Location);};
             _preview.MouseMove+=(s,e)=>DragCrop(e.Location); _preview.MouseUp+=(s,e)=> {_dragStart=null;};
-            _test.Click+=async(s,e)=>await Run(true,false); _download.Click+=async(s,e)=>await Run(false,true); _start.Click+=async(s,e)=>await Run(false,false);
+            _test.Click+=async(s,e)=>await Run(true,false); _download.Click += async (s, e) =>
+            {
+                if (_engine.Text == ClassicVideoOcrOptions.VisionEngine)
+                {
+                    using var dialog = new Nikse.SubtitleEdit.Forms.Ocr.ClassicBitmapForm("compatible");
+                    dialog.ShowDialog(this);
+                }
+                else
+                {
+                    await Run(false, true);
+                }
+            }; _start.Click+=async(s,e)=>await Run(false,false);
             _cancel.Click+=(s,e)=> {if(_operation!=null){_operation.Cancel();_status.Text=L("Отмена…","Cancelling…");}else Close();};
             _ok.Click+=(s,e)=> { if(_operation!=null) return; CollectRows(); if(SubtitleFromOcr.Paragraphs.Count>0) DialogResult=DialogResult.OK; };
+            _removeBurnedIn.Click+=(s,e)=>
+            {
+                if(_operation!=null || _info==null) return;
+                CaptureOptions(); CollectRows();
+                var lines=SubtitleFromOcr.Paragraphs.Count>0 ? SubtitleFromOcr : _existing;
+                using(var removal=new ClassicBurnedInRemoval(_file.Text,_info,_options,lines)) removal.ShowDialog(this);
+            };
             _lines.CellEndEdit+=(s,e)=> {if(e.RowIndex>=0) MarkSpelling(_lines.Rows[e.RowIndex]);};
             _lines.CellPainting+=PaintSpelling;
-            _lines.CellDoubleClick+=async(s,e)=> {if(e.RowIndex>=0 && _operation==null){ var p=_lines.Rows[e.RowIndex].Tag as Paragraph; if(p!=null) _seconds.Value=(decimal)Math.Min(_info.TotalSeconds,p.StartTime.TotalSeconds+0.05); await UpdatePreview(); }};
+            async Task PreviewLine(int row)
+            {
+                if (row < 0 || _operation != null || !(_lines.Rows[row].Tag is Paragraph p)) return;
+                _seconds.Value = Math.Max(_seconds.Minimum, Math.Min(_seconds.Maximum, (decimal)(p.StartTime.TotalSeconds + 0.05)));
+                await UpdatePreview();
+            }
+            _lines.CellDoubleClick += async (s, e) => { if (e.ColumnIndex >= 0) await PreviewLine(e.RowIndex); };
+            _lines.KeyDown += async (s, e) =>
+            {
+                if (e.KeyData != Keys.Enter || _lines.IsCurrentCellInEditMode || _lines.CurrentCell == null) return;
+                e.SuppressKeyPress = true;
+                await PreviewLine(_lines.CurrentCell.RowIndex);
+            };
             var menu=new ContextMenuStrip(); var italic=menu.Items.Add(L("Курсив","Italic")); italic.Click+=(s,e)=> {foreach(DataGridViewRow row in _lines.SelectedRows) row.Cells[3].Value="<i>"+row.Cells[3].Value+"</i>";};
             var delete=menu.Items.Add(L("Удалить","Delete")); delete.Click+=(s,e)=> {foreach(DataGridViewRow row in _lines.SelectedRows.Cast<DataGridViewRow>().ToArray()) _lines.Rows.Remove(row);}; _lines.ContextMenuStrip=menu;
             _lines.KeyDown+=(s,e)=> {if(e.KeyCode==Keys.Delete && !_lines.IsCurrentCellInEditMode){foreach(DataGridViewRow row in _lines.SelectedRows.Cast<DataGridViewRow>().ToArray()) _lines.Rows.Remove(row);e.Handled=true;}};
@@ -192,9 +243,12 @@ namespace Nikse.SubtitleEdit.Forms
                 var file=_file.Text;
                 _info=await Task.Run(()=>UiUtil.GetVideoInfo(file));
                 if(_info.Width<=0 || _info.Height<=0 || _info.TotalSeconds<=0) throw new InvalidDataException(L("Не удалось прочитать видео","Could not read the video"));
+                _timeline=await Task.Run(()=>MediaTimeline.ForFile(file));
+                _playerEndSeconds=_timeline.GetPlayerEnd(_info.TotalSeconds);
                 if(_lifetime.IsCancellationRequested) return;
-                _updating=true; _seconds.Maximum=(decimal)_info.TotalSeconds; _seconds.Value=(decimal)Math.Min(_info.TotalSeconds*.2,120); _position.Value=Math.Min(10000,(int)((double)_seconds.Value/_info.TotalSeconds*10000)); _updating=false;
-                _status.Text=_info.Width+" × "+_info.Height+" · "+TimeSpan.FromSeconds(_info.TotalSeconds); await UpdatePreview();
+                _updating=true; _seconds.Minimum=0; _seconds.Maximum=(decimal)Math.Max(_timeline.OffsetSeconds,_playerEndSeconds-.001); _seconds.Minimum=(decimal)_timeline.OffsetSeconds;
+                _seconds.Value=Math.Min(_seconds.Maximum,(decimal)_timeline.ToPlayer(Math.Min((_playerEndSeconds-_timeline.OffsetSeconds)*.2,120))); _position.Value=Math.Min(10000,(int)(_timeline.ToFfmpeg((double)_seconds.Value)/(_playerEndSeconds-_timeline.OffsetSeconds)*10000)); _updating=false;
+                _status.Text=_info.Width+" × "+_info.Height+" · "+TimeSpan.FromSeconds(_playerEndSeconds-_timeline.OffsetSeconds); await UpdatePreview();
             }
             catch(Exception ex) { _updating=false; _info=null; ShowError(ex); }
         }
@@ -210,7 +264,7 @@ namespace Nikse.SubtitleEdit.Forms
             try
             {
                 if(_info==null) return; Directory.CreateDirectory(_previewFolder);
-                await VideoOcrProcess.RunFfmpegAsync("-nostdin -y -ss "+((double)_seconds.Value).ToString("0.###",CultureInfo.InvariantCulture)+" -i "+VideoOcrProcess.Quote(_file.Text)+" -frames:v 1 -q:v 2 "+VideoOcrProcess.Quote(path),_previewFolder,request.Token);
+                await VideoOcrProcess.RunFfmpegAsync("-nostdin -y -ss "+_timeline.ToFfmpeg((double)_seconds.Value).ToString("0.###",CultureInfo.InvariantCulture)+" -i "+VideoOcrProcess.Quote(_file.Text)+" -frames:v 1 -q:v 2 "+VideoOcrProcess.Quote(path),_previewFolder,request.Token);
                 if(request.IsCancellationRequested || IsDisposed) return;
                 using(var image=Image.FromFile(path)){var old=_preview.Image;_preview.Image=new Bitmap(image);old?.Dispose();}
             }
@@ -249,7 +303,7 @@ namespace Nikse.SubtitleEdit.Forms
             if(_operation!=null) return;
             if(!downloadOnly && _info==null){MessageBox.Show(this,L("Открой видео","Open a video"),Text);return;}
             CaptureOptions();
-            if (!probe && !downloadOnly && VideoOcrTimeRanges.Parse(_options.TimeRanges, _info.TotalSeconds, out var invalidRange) == null)
+            if (!probe && !downloadOnly && VideoOcrTimeRanges.Parse(_options.TimeRanges, _playerEndSeconds, out var invalidRange) == null)
             { MessageBox.Show(this, L("Некорректный диапазон: ", "Invalid time range: ") + invalidRange); return; }
             _operation=new CancellationTokenSource(); var cancel=_operation.Token;
             SetRunning(true); var watch=Stopwatch.StartNew(); _watch=watch; _elapsedTimer.Start(); long last=0;
@@ -273,7 +327,7 @@ namespace Nikse.SubtitleEdit.Forms
                 if(probe)
                 {
                     Directory.CreateDirectory(job); var file=Path.Combine(job,"frame.jpg");
-                    await VideoOcrProcess.RunFfmpegAsync("-nostdin -y -ss "+((double)_seconds.Value).ToString("0.###",CultureInfo.InvariantCulture)+" -i "+VideoOcrProcess.Quote(_file.Text)+" -vf "+VideoOcrProcess.Quote(_options.CropFilter(_info))+" -frames:v 1 -q:v 2 "+VideoOcrProcess.Quote(file),job,cancel);
+                    await VideoOcrProcess.RunFfmpegAsync("-nostdin -y -ss "+_timeline.ToFfmpeg((double)_seconds.Value).ToString("0.###",CultureInfo.InvariantCulture)+" -i "+VideoOcrProcess.Quote(_file.Text)+" -vf "+VideoOcrProcess.Quote(_options.CropFilter(_info))+" -frames:v 1 -q:v 2 "+VideoOcrProcess.Quote(file),job,cancel);
                     var group=new VideoOcrFrameGroup{RepresentativeFileName=file};
                     await ClassicVideoOcrPipeline.RecognizeAsync(new[]{group},job,_options,cancel,progress);
                     _status.Text=FixRecognizedText(VideoOcrLineBuilder.CleanOcrResult(group.Text),new Subtitle(),0);
@@ -315,15 +369,17 @@ namespace Nikse.SubtitleEdit.Forms
         }
         private void SetRunning(bool running)
         {
-            _settings.Enabled=_open.Enabled=_position.Enabled=_seconds.Enabled=_test.Enabled=_start.Enabled=_lines.Enabled=!running;
+            _settings.Enabled=_open.Enabled=_position.Enabled=_seconds.Enabled=_test.Enabled=_start.Enabled=_lines.Enabled=_removeBurnedIn.Enabled=!running;
             _ok.Enabled=!running && _lines.Rows.Count>0; _progress.Style=running ? ProgressBarStyle.Marquee : ProgressBarStyle.Blocks;
         }
         private void RefreshEngineOptions()
         {
             var crisp=_engine.Text=="CrispEmbed";
+            var vision = _engine.Text == ClassicVideoOcrOptions.VisionEngine;
+            _download.Text = vision ? L("Настройки Vision…", "Vision settings…") : L("Скачать движок и модели", "Download engine and models");
             _variant.Items.Clear();_variant.Items.AddRange(crisp ? new object[]{"cpu","vulkan","cuda"} : new object[]{"cpu","cuda12"});
             _variant.SelectedItem=crisp ? _options.CrispVariant : _options.Variant; if(_variant.SelectedIndex<0)_variant.SelectedIndex=0;
-            SetSettingRowVisible(_mode,!crisp);SetSettingRowVisible(_crispBackend,crisp);SetSettingRowVisible(_crispModel,crisp);
+            SetSettingRowVisible(_variant,!vision);SetSettingRowVisible(_mode,!crisp && !vision);SetSettingRowVisible(_crispBackend,crisp);SetSettingRowVisible(_crispModel,crisp);
         }
         private void SetSettingRowVisible(Control control,bool visible)
         {

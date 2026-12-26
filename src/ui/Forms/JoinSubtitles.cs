@@ -42,6 +42,7 @@ namespace Nikse.SubtitleEdit.Forms
 
             Text = LanguageSettings.Current.JoinSubtitles.Title;
             groupBoxPreview.Text = LanguageSettings.Current.JoinSubtitles.Information;
+            buttonJoin.Enabled = false;
             buttonJoin.Text = LanguageSettings.Current.JoinSubtitles.Join;
             buttonCancel.Text = LanguageSettings.Current.General.Cancel;
 
@@ -298,8 +299,8 @@ namespace Nikse.SubtitleEdit.Forms
                 lvi.Tag = fileName;
                 if (sub.Paragraphs.Count > 0)
                 {
-                    lvi.SubItems.Add(sub.Paragraphs[0].StartTime.ToString());
-                    lvi.SubItems.Add(sub.Paragraphs[sub.Paragraphs.Count - 1].StartTime.ToString());
+                    lvi.SubItems.Add(new TimeCode(sub.Paragraphs.Min(p => p.StartTime.TotalMilliseconds)).ToString());
+                    lvi.SubItems.Add(new TimeCode(sub.Paragraphs.Max(p => p.EndTime.TotalMilliseconds)).ToString());
                 }
                 else
                 {
@@ -311,6 +312,7 @@ namespace Nikse.SubtitleEdit.Forms
                 i++;
             }
             listViewParts.EndUpdate();
+            buttonJoin.Enabled = listViewParts.Items.Count > 1;
 
             JoinedSubtitle = new Subtitle();
             if (JoinedFormat != null && JoinedFormat.FriendlyName != SubRip.NameOfFormat)
@@ -319,18 +321,20 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             var addTime = radioButtonJoinAddTime.Checked;
+            var latestEnd = 0d;
             foreach (var sub in subtitles)
             {
                 double addMs = 0;
                 if (addTime && JoinedSubtitle.Paragraphs.Count > 0)
                 {
-                    addMs = JoinedSubtitle.Paragraphs.Last().EndTime.TotalMilliseconds + Convert.ToDouble(numericUpDownAddMs.Value);
+                    addMs = latestEnd + Convert.ToDouble(numericUpDownAddMs.Value);
                 }
                 foreach (var p in sub.Paragraphs)
                 {
                     p.StartTime.TotalMilliseconds += addMs;
                     p.EndTime.TotalMilliseconds += addMs;
                     JoinedSubtitle.Paragraphs.Add(p);
+                    latestEnd = Math.Max(latestEnd, p.EndTime.TotalMilliseconds);
                 }
             }
 
@@ -373,6 +377,8 @@ namespace Nikse.SubtitleEdit.Forms
         {
             openFileDialog1.Title = LanguageSettings.Current.General.OpenSubtitle;
             openFileDialog1.FileName = string.Empty;
+            var previousFile = _fileNamesToJoin.LastOrDefault(File.Exists);
+            openFileDialog1.InitialDirectory = previousFile == null ? string.Empty : Path.GetDirectoryName(Path.GetFullPath(previousFile));
             openFileDialog1.Filter = UiUtil.SubtitleExtensionFilter.Value;
             openFileDialog1.Multiselect = true;
             if (openFileDialog1.ShowDialog(this) == DialogResult.OK)
@@ -412,6 +418,12 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ButtonRemoveSubtitle_Click(object sender, EventArgs e)
         {
+            if (listViewParts.SelectedIndices.Count == 0)
+            {
+                return;
+            }
+
+            var first = listViewParts.SelectedIndices[0];
             for (int i = listViewParts.SelectedIndices.Count - 1; i >= 0; i--)
             {
                 _fileNamesToJoin.RemoveAt(listViewParts.SelectedIndices[i]);
@@ -423,6 +435,7 @@ namespace Nikse.SubtitleEdit.Forms
             else
             {
                 SortAndLoad();
+                listViewParts.SelectAfterRemoval(first);
             }
         }
 
@@ -430,7 +443,9 @@ namespace Nikse.SubtitleEdit.Forms
         {
             _fileNamesToJoin.Clear();
             listViewParts.Items.Clear();
+            buttonJoin.Enabled = false;
             JoinedSubtitle = new Subtitle();
+            labelTotalLines.Text = string.Format(LanguageSettings.Current.JoinSubtitles.TotalNumberOfLinesX, 0);
         }
 
         private void JoinSubtitles_Shown(object sender, EventArgs e)

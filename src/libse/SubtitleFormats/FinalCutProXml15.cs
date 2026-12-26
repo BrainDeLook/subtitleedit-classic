@@ -457,17 +457,27 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                     {
                         try
                         {
-                            var text = GetInnerText(node.ParentNode);
                             var p = new Paragraph();
-                            p.Text = text.Trim();
-                            if (node.ParentNode.InnerXml.Contains("bold=\"1\""))
+                            if (node.SelectNodes("text-style")?.Count > 0)
                             {
-                                p.Text = "<b>" + p.Text + "</b>";
+                                // Styled runs referencing per-title text-style-defs - keep
+                                // the styling per run instead of flattening any italic/bold
+                                // in the title onto the whole paragraph.
+                                p.Text = GetCaptionText(node.ParentNode);
                             }
-
-                            if (node.ParentNode.InnerXml.Contains("italic=\"1\""))
+                            else
                             {
-                                p.Text = "<i>" + p.Text + "</i>";
+                                var text = GetInnerText(node.ParentNode);
+                                p.Text = text.Trim();
+                                if (node.ParentNode.InnerXml.Contains("bold=\"1\""))
+                                {
+                                    p.Text = "<b>" + p.Text + "</b>";
+                                }
+
+                                if (node.ParentNode.InnerXml.Contains("italic=\"1\""))
+                                {
+                                    p.Text = "<i>" + p.Text + "</i>";
+                                }
                             }
 
                             p.StartTime = DecodeTime(node.ParentNode.Attributes["offset"]);
@@ -498,6 +508,85 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             {
                 _errorCount = 1;
             }
+        }
+
+        private static string GetCaptionText(XmlNode captionNode)
+        {
+            // Map text-style-def id -> italic/bold
+            var italicDefs = new HashSet<string>();
+            var boldDefs = new HashSet<string>();
+            foreach (XmlNode def in captionNode.SelectNodes("text-style-def"))
+            {
+                var id = def.Attributes?["id"]?.Value;
+                if (id == null)
+                {
+                    continue;
+                }
+
+                var styleNode = def.SelectSingleNode("text-style");
+                if (styleNode?.Attributes?["italic"]?.Value == "1")
+                {
+                    italicDefs.Add(id);
+                }
+
+                if (styleNode?.Attributes?["bold"]?.Value == "1")
+                {
+                    boldDefs.Add(id);
+                }
+            }
+
+            var sb = new StringBuilder();
+            var placementTop = false;
+            var first = true;
+            foreach (XmlNode textNode in captionNode.SelectNodes("text"))
+            {
+                if (!first)
+                {
+                    sb.Append(Environment.NewLine);
+                }
+
+                first = false;
+                if (textNode.Attributes?["placement"]?.Value == "top")
+                {
+                    placementTop = true;
+                }
+
+                foreach (XmlNode child in textNode.ChildNodes)
+                {
+                    if (child.Name == "text-style")
+                    {
+                        var run = child.InnerText;
+                        var reference = child.Attributes?["ref"]?.Value;
+                        if (reference != null && italicDefs.Contains(reference) && !string.IsNullOrWhiteSpace(run))
+                        {
+                            run = "<i>" + run + "</i>";
+                        }
+
+                        if (reference != null && boldDefs.Contains(reference) && !string.IsNullOrWhiteSpace(run))
+                        {
+                            run = "<b>" + run + "</b>";
+                        }
+
+                        sb.Append(run);
+                    }
+                    else if (child.NodeType == XmlNodeType.Text || child.NodeType == XmlNodeType.CDATA)
+                    {
+                        sb.Append(child.InnerText);
+                    }
+                }
+            }
+
+            var text = sb.ToString()
+                .Replace("\r\n", "\n")
+                .Replace("\r", "\n")
+                .Replace("\n", Environment.NewLine)
+                .Trim();
+            if (placementTop && text.Length > 0)
+            {
+                text = "{\\an8}" + text;
+            }
+
+            return text;
         }
 
         private static string GetInnerText(XmlNode node)

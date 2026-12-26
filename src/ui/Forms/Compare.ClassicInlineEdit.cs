@@ -15,6 +15,7 @@ namespace Nikse.SubtitleEdit.Forms
         private NikseTimeUpDown _classicInlineStart, _classicInlineEnd;
         private Label _classicInlineCaption;
         private string _classicInlineId, _classicInlineReferenceId;
+        private int? _classicInlineViewportOffset;
         private int _classicReferencePreviewHeight;
         private bool ClassicInlineEditing => _classicInlineId != null;
 
@@ -48,6 +49,12 @@ namespace Nikse.SubtitleEdit.Forms
             var pair = SelectedClassicPair(); var cue = pair == null ? null : _subtitle1.GetParagraphOrDefault(pair.Left);
             if (cue == null) return;
             CancelClassicSync();
+            var selected = subtitleListView1.SelectedItems.Cast<ListViewItem>().FirstOrDefault();
+            var topItem = subtitleListView1.TopItem;
+            _classicInlineViewportOffset = selected != null && topItem != null && selected.Index >= topItem.Index &&
+                subtitleListView1.ClientRectangle.IntersectsWith(selected.Bounds)
+                ? (int?)(selected.Index - topItem.Index)
+                : null;
             _classicInlineId = cue.Id; _classicInlineReferenceId = _subtitle2?.GetParagraphOrDefault(pair.Right)?.Id;
             _classicInlineCaption.Text = C("Правка реплики #", "Editing cue #") + cue.Number;
             _classicInlineText.Text = cue.Text; _classicInlineStart.TimeCode = new TimeCode(cue.StartTime.TotalMilliseconds); _classicInlineEnd.TimeCode = new TimeCode(cue.EndTime.TotalMilliseconds);
@@ -61,7 +68,7 @@ namespace Nikse.SubtitleEdit.Forms
             var cue = _subtitle1.GetParagraphOrDefaultById(_classicInlineId);
             if (cue == null) { CancelClassicInlineEdit(); return; }
             var start = _classicInlineStart.TimeCode.TotalMilliseconds; var end = _classicInlineEnd.TimeCode.TotalMilliseconds;
-            if (start < 0 || end < start || end > TimeCode.MaxTimeTotalMilliseconds)
+            if (start < 0 || end < start || end > TimeCode.MaxSupportedTotalMilliseconds)
             {
                 _classicInlineCaption.Text = C("Ошибка: конец должен быть не раньше начала, время — в допустимом диапазоне.", "Invalid times: end must not precede start; times must be within bounds."); return;
             }
@@ -70,13 +77,17 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 RememberClassicCompareEdit(); cue.Text = _classicInlineText.Text; cue.StartTime.TotalMilliseconds = start; cue.EndTime.TotalMilliseconds = end;
             }
-            CancelClassicInlineEdit(); RecompareClassicMerge(); FocusClassicCurrentId(id);
+            var viewportOffset = _classicInlineViewportOffset;
+            CancelClassicInlineEdit();
+            RecompareClassicMerge();
+            FocusClassicCurrentId(id, viewportOffset);
         }
 
         private void CancelClassicInlineEdit()
         {
             if (_classicInlinePanel == null) return;
             _classicInlineId = _classicInlineReferenceId = null; _classicInlinePanel.Visible = false; richTextBox1.Visible = true;
+            _classicInlineViewportOffset = null;
             Compare_Resize(null, null); RefreshClassicMerge();
         }
 
@@ -88,12 +99,29 @@ namespace Nikse.SubtitleEdit.Forms
             if (part != "text") { _classicInlineStart.TimeCode = new TimeCode(cue.StartTime.TotalMilliseconds); _classicInlineEnd.TimeCode = new TimeCode(cue.EndTime.TotalMilliseconds); }
         }
 
-        private void FocusClassicCurrentId(string id)
+        private void FocusClassicCurrentId(string id, int? viewportOffset)
         {
             for (var row = 0; row < subtitleListView1.Items.Count; row++)
             {
                 var pair = subtitleListView1.Items[row].Tag as ClassicComparePair;
-                if (pair != null && _subtitle1.GetParagraphOrDefault(pair.Left)?.Id == id) { subtitleListView1.SelectIndexAndEnsureVisible(row); subtitleListView1.Focus(); break; }
+                if (pair == null || _subtitle1.GetParagraphOrDefault(pair.Left)?.Id != id)
+                {
+                    continue;
+                }
+
+                subtitleListView1.SelectIndexAndEnsureVisible(row, true);
+                subtitleListView1.Focus();
+                if (viewportOffset.HasValue)
+                {
+                    var top = Math.Max(0, row - viewportOffset.Value);
+                    subtitleListView1.TopItem = subtitleListView1.Items[top];
+                    if (top < subtitleListView2.Items.Count)
+                    {
+                        subtitleListView2.TopItem = subtitleListView2.Items[top];
+                    }
+                }
+
+                return;
             }
         }
 

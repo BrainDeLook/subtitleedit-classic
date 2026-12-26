@@ -28,15 +28,12 @@ namespace Nikse.SubtitleEdit.Core.Common
             FontSize = style.FontSize;
             Color = style.Color;
             BackgroundColor = style.BackgroundColor;
+            Italic = style.Italic;
             Bold = style.Bold;
             Underline = style.Underline;
             StrikeThrough = style.StrikeThrough;
             ShadowWidth = style.ShadowWidth;
             ShadowColor = style.ShadowColor;
-            Underline = style.Underline;
-            ShadowWidth = style.ShadowWidth;
-            StrikeThrough = style.StrikeThrough;
-            ShadowWidth = style.ShadowWidth;
         }
 
         public override string ToString()

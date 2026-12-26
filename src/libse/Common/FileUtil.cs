@@ -18,6 +18,20 @@ namespace Nikse.SubtitleEdit.Core.Common
     public static class FileUtil
     {
         /// <summary>
+        /// Decodes a shared text file with the framework's BOM and decoder handling.
+        /// </summary>
+        public static string ReadAllTextShared(string path, Encoding encoding, out Encoding currentEncoding)
+        {
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (var reader = new StreamReader(stream, encoding, true, 16 * 1024))
+            {
+                var text = reader.ReadToEnd();
+                currentEncoding = reader.CurrentEncoding;
+                return text;
+            }
+        }
+
+        /// <summary>
         /// Opens a binary file in read/write shared mode, reads the contents of the file into a
         /// byte array, and then closes the file.
         /// </summary>
@@ -382,6 +396,22 @@ namespace Nikse.SubtitleEdit.Core.Common
             }
         }
 
+        public static bool IsBluRaySupByContent(string fileName)
+        {
+            using (var stream = new FileStream(fileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (var reader = new BinaryReader(stream))
+            {
+                var header = reader.ReadBytes(13);
+                if (header.Length < 13 || header[0] != 'P' || header[1] != 'G') return false;
+                var segmentType = header[10];
+                if (segmentType != 0x80 && (segmentType < 0x14 || segmentType > 0x18)) return false;
+                var nextSegment = 13L + ((header[11] << 8) | header[12]);
+                if (nextSegment + 2 > stream.Length) return false;
+                stream.Position = nextSegment;
+                return reader.ReadByte() == 'P' && reader.ReadByte() == 'G';
+            }
+        }
+
         /// <summary>
         /// Determines if a file is a transport stream by inspecting its contents.
         /// </summary>
@@ -496,6 +526,20 @@ namespace Nikse.SubtitleEdit.Core.Common
                 if (fs.Read(buffer, 0, buffer.Length) != buffer.Length)
                 {
                     return false;
+                }
+
+                // A single complete SP packet has no following header. Require a
+                // control sequence with room for its time, pointer and a command.
+                if (fs.Position == fs.Length)
+                {
+                    var offset = header.ControlSequencePosition;
+                    if (offset < 0 || offset > buffer.Length - 5)
+                    {
+                        return false;
+                    }
+
+                    var next = VobSub.Helper.GetEndianWord(buffer, offset + 2) - 4;
+                    return next >= offset && next <= buffer.Length - 5 && buffer[offset + 4] <= 7;
                 }
 
                 buffer = new byte[SpHeader.SpHeaderLength];

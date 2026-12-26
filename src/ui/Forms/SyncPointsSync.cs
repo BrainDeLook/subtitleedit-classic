@@ -139,6 +139,21 @@ namespace Nikse.SubtitleEdit.Forms
             MinimumSize = new Size(Width - 50, MinimumSize.Height);
         }
 
+        internal void SelectWorkingRow(int index)
+        {
+            if (index >= 0 && index < subtitleListView1.Items.Count)
+            {
+                subtitleListView1.SelectNone();
+                var item = subtitleListView1.Items[index];
+                item.Selected = true;
+                if (subtitleListView1.IsHandleCreated)
+                {
+                    item.Focused = true;
+                    item.EnsureVisible();
+                }
+            }
+        }
+
         private void RefreshSynchronizationPointsUi()
         {
             buttonOK.Enabled = buttonApplySync.Enabled = !_classicLoading && _synchronizationPoints.Count > 0;
@@ -148,15 +163,15 @@ namespace Nikse.SubtitleEdit.Forms
 
             for (var i = 0; i < subtitleListView1.Items.Count; i++)
             {
-                if (_synchronizationPoints.ContainsKey(i))
+                if (_synchronizationPoints.TryGetValue(i, out var point))
                 {
-                    var p = new Paragraph { StartTime = { TotalMilliseconds = _synchronizationPoints[i].Time.TotalMilliseconds } };
+                    var p = new Paragraph { StartTime = { TotalMilliseconds = point.Time.TotalMilliseconds } };
                     p.EndTime.TotalMilliseconds = p.StartTime.TotalMilliseconds + _subtitle.Paragraphs[i].DurationTotalMilliseconds;
                     subtitleListView1.SetStartTimeAndDuration(i, p, _subtitle.GetParagraphOrDefault(i + 1), _subtitle.GetParagraphOrDefault(i - 1));
 
                     var item = new ListBoxSyncPoint { Index = i, Text = _subtitle.Paragraphs[i].Number + " - " + p.StartTime };
                     listBoxSyncPoints.Items.Add(item);
-                    subtitleListView1.SetNumber(i, "* * * *");
+                    subtitleListView1.SetNumber(i, _subtitle.Paragraphs[i].Number.ToString(CultureInfo.InvariantCulture) + " ✓");
                 }
                 else
                 {
@@ -165,8 +180,8 @@ namespace Nikse.SubtitleEdit.Forms
                 }
             }
 
-            SetViewColors(_otherSubtitle, subtitleListView2, _synchronizationPoints.Values.Select(v => v.OtherIndex), GetSelectedParagraph(_subtitle, subtitleListView1));
-            SetViewColors(_subtitle, subtitleListView1, _synchronizationPoints.Keys, GetSelectedParagraph(_otherSubtitle, subtitleListView2));
+            UpdateOtherListMatch();
+            subtitleListView2_SelectedIndexChanged(this, EventArgs.Empty);
             UpdateClassicGaps();
         }
 
@@ -196,12 +211,24 @@ namespace Nikse.SubtitleEdit.Forms
                 var index = subtitleListView1.SelectedItems[0].Index;
                 var indexOther = subtitleListView2.SelectedItems[0].Index;
 
-                _synchronizationPoints[index] = (TimeSpan.FromMilliseconds(_otherSubtitle.Paragraphs[indexOther].StartTime.TotalMilliseconds), indexOther);
+                SetSynchronizationPoint(index, _otherSubtitle.Paragraphs[indexOther].StartTime.TimeSpan, indexOther);
 
                 RefreshSynchronizationPointsUi();
             }
 
             SetSyncFactorLabel();
+        }
+
+        private void SetSynchronizationPoint(int index, TimeSpan time, int otherIndex)
+        {
+            var startTime = _originalSubtitle.Paragraphs[index].StartTime.TotalMilliseconds;
+            var replaced = _synchronizationPoints.Keys.Where(key => _originalSubtitle.Paragraphs[key].StartTime.TotalMilliseconds == startTime).ToArray();
+            foreach (var key in replaced)
+            {
+                _synchronizationPoints.Remove(key);
+            }
+
+            _synchronizationPoints[index] = (time, otherIndex);
         }
 
         private void buttonRemoveSyncPoint_Click(object sender, EventArgs e)
@@ -286,7 +313,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                 using (var gotoForm = new GoToLine())
                 {
-                    gotoForm.Initialize(1, subView.Items.Count);
+                    gotoForm.Initialize(subView);
                     if (gotoForm.ShowDialog() == DialogResult.OK)
                     {
                         subView.SelectIndexAndEnsureVisible(gotoForm.LineNumber - 1, true);
@@ -335,9 +362,11 @@ namespace Nikse.SubtitleEdit.Forms
                 MessageBox.Show(this, SP("Проверь порядок точек и границы тайм-кодов. Изменения не применены.", "Check the order of the points and time-code bounds. No changes were applied."), Text);
                 return;
             }
+            var selectedIndex = subtitleListView1.SelectedIndex;
             _subtitle = result;
             subtitleListView1.Fill(_subtitle);
             RefreshSynchronizationPointsUi();
+            SelectWorkingRow(selectedIndex);
         }
         private void listBoxSyncPoints_SelectedIndexChanged(object sender, EventArgs e)
         {
@@ -385,6 +414,7 @@ namespace Nikse.SubtitleEdit.Forms
         private void SyncPointsSyncShown(object sender, EventArgs e)
         {
             SyncPointsSyncResize(null, null);
+            RefreshSynchronizationPointsUi();
         }
 
         private void ButtonFindTextClick(object sender, EventArgs e)
@@ -415,13 +445,37 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void SubtitleListview1_SelectedIndexChanged(object sender, EventArgs e)
         {
-            SetViewColors(_otherSubtitle, subtitleListView2, _synchronizationPoints.Values.Select(v => v.OtherIndex), GetSelectedParagraph(_subtitle, subtitleListView1));
+            UpdateOtherListMatch();
         }
 
         private void subtitleListView2_SelectedIndexChanged(object sender, EventArgs e)
         {
-            SetViewColors(_subtitle, subtitleListView1, _synchronizationPoints.Keys, GetSelectedParagraph(_otherSubtitle, subtitleListView2));
+            var reference = GetSelectedParagraph(_otherSubtitle, subtitleListView2);
+            var targetTime = reference == null ? (double?)null : ProjectSyncTime(reference.StartTime.TotalMilliseconds, false);
+            SetViewColors(_originalSubtitle, subtitleListView1, _synchronizationPoints.Keys, targetTime,
+                reference?.DurationTotalMilliseconds ?? 0);
             UpdateClassicGaps();
+        }
+
+        private void UpdateOtherListMatch()
+        {
+            var working = GetSelectedParagraph(_originalSubtitle, subtitleListView1);
+            var targetTime = working == null ? (double?)null : ProjectSyncTime(working.StartTime.TotalMilliseconds, true);
+            SetViewColors(_otherSubtitle, subtitleListView2, _synchronizationPoints.Values.Select(v => v.OtherIndex),
+                targetTime, working?.DurationTotalMilliseconds ?? 0);
+        }
+
+        private double ProjectSyncTime(double time, bool fromWorking)
+        {
+            if (_synchronizationPoints.Count == 0)
+            {
+                return time;
+            }
+
+            var best = _synchronizationPoints.OrderBy(point => Math.Abs(time -
+                (fromWorking ? _originalSubtitle.Paragraphs[point.Key].StartTime.TotalMilliseconds : point.Value.Time.TotalMilliseconds))).First();
+            var offset = best.Value.Time.TotalMilliseconds - _originalSubtitle.Paragraphs[best.Key].StartTime.TotalMilliseconds;
+            return fromWorking ? time + offset : time - offset;
         }
 
         private static Paragraph GetSelectedParagraph(Subtitle subtitle, SubtitleListView view)
@@ -431,57 +485,47 @@ namespace Nikse.SubtitleEdit.Forms
         }
 
 
-        private void SetViewColors(Subtitle subtitle, SubtitleListView view, IEnumerable<int> marked, Paragraph syncParagraph = null)
+        private void SetViewColors(Subtitle subtitle, SubtitleListView view, IEnumerable<int> marked, double? location, double duration)
         {
             if (!view.Visible || subtitle == null) return;
             var markedHashSet = marked.Where(v => v != SubtitleListView.InvalidIndex).ToHashSet();
-            if (syncParagraph is null)
+            if (!location.HasValue)
             {
                 for (var i = 0; i < view.Items.Count; i++)
                 {
                     view.SetBackgroundColor(i, CalculateBackgroundColor(view.BackColor, markedHashSet.Contains(i), 1));
-                    view.SetForegroundColor(i, CalculateForegroundColor(view.ForeColor, view.GetBackgroundColor(i).Luminance(), 1));
+                    view.SetForegroundColor(i, CalculateForegroundColor(view.ForeColor, view.GetBackgroundColor(i).Luminance(), markedHashSet.Contains(i) ? 0 : 1));
                 }
                 return;
             }
 
-            var selectedLocation = syncParagraph.StartTime.TotalMilliseconds;
-            var selectedDuration = syncParagraph.DurationTotalMilliseconds;
-            if (selectedDuration == 0)
-                selectedDuration = 1000;
-
-
-            (int Index, double Dinstance) closesIndex = (SubtitleListView.InvalidIndex, 0d);
+            var selectedDuration = duration > 0 ? duration : 1000;
+            (int Index, double Distance) closest = (SubtitleListView.InvalidIndex, double.MaxValue);
             for (var i = 0; i < view.Items.Count; i++)
             {
-                var distanceFromSelected = Math.Abs(subtitle.Paragraphs[i].StartTime.TotalMilliseconds - selectedLocation);
+                var distanceFromSelected = Math.Abs(subtitle.Paragraphs[i].StartTime.TotalMilliseconds - location.Value);
                 var percentageDistance = distanceFromSelected / 5 / selectedDuration;
                 view.SetBackgroundColor(i, CalculateBackgroundColor(view.BackColor, markedHashSet.Contains(i), percentageDistance));
-                view.SetForegroundColor(i, CalculateForegroundColor(view.ForeColor, view.GetBackgroundColor(i).Luminance(), percentageDistance));
-                if (closesIndex.Dinstance > distanceFromSelected || closesIndex.Index == SubtitleListView.InvalidIndex)
+                view.SetForegroundColor(i, CalculateForegroundColor(view.ForeColor, view.GetBackgroundColor(i).Luminance(), markedHashSet.Contains(i) ? 0 : percentageDistance));
+                if (closest.Distance > distanceFromSelected)
                 {
-                    closesIndex = (i, distanceFromSelected);
+                    closest = (i, distanceFromSelected);
                 }
             }
 
-            if (closesIndex.Index == SubtitleListView.InvalidIndex)
+            if (closest.Index == SubtitleListView.InvalidIndex)
                 return;
-            view.SetBackgroundColor(closesIndex.Index, CalculateBackgroundColor(view.BackColor, markedHashSet.Contains(closesIndex.Index), 0));
-            view.SetForegroundColor(closesIndex.Index, CalculateForegroundColor(view.ForeColor, view.GetBackgroundColor(closesIndex.Index).Luminance(), 0));
-            view.Items[closesIndex.Index].EnsureVisible();
+            view.SetBackgroundColor(closest.Index, CalculateBackgroundColor(view.BackColor, markedHashSet.Contains(closest.Index), 0));
+            view.SetForegroundColor(closest.Index, CalculateForegroundColor(view.ForeColor, view.GetBackgroundColor(closest.Index).Luminance(), 0));
+            view.Items[closest.Index].EnsureVisible();
         }
         private Color MarkedBackgroundColor { get; } = ColorTranslator.FromHtml("#6ebe6e");
         private Color VisualMarkBackgroundColor { get; } = Configuration.Settings.General.UseDarkTheme ? Color.LightGray : Color.DarkGray;
 
         private Color CalculateBackgroundColor(Color baseColor, bool shouldUseSyncColor, double percentageDistance)
         {
-            var color = shouldUseSyncColor ? MarkedBackgroundColor : baseColor;
-            if (percentageDistance >= 1) return color;
-
-            var visualMarkedColorWithOffset = VisualMarkBackgroundColor.Blend(baseColor, percentageDistance);
-            return shouldUseSyncColor
-                ? visualMarkedColorWithOffset.Blend(MarkedBackgroundColor)
-                : visualMarkedColorWithOffset;
+            if (shouldUseSyncColor) return MarkedBackgroundColor;
+            return percentageDistance >= 1 ? baseColor : VisualMarkBackgroundColor.Blend(baseColor, percentageDistance);
         }
 
         private static Color CalculateForegroundColor(Color baseColor, double backGroundColorLuminance, double percentageDistance)

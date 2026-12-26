@@ -51,11 +51,11 @@ static class Assert {
 class Classic54Runner {
  [STAThread] static int Main(string[] args) {
   var testRoot=AppDomain.CurrentDomain.BaseDirectory;
-  foreach(var field in new[]{"DataDirectory","SettingsFileName","DictionariesDirectory","WaveformsDirectory","AutoBackupDirectory"})
+  foreach(var field in new[]{"DataDirectory","SettingsFileName","DictionariesDirectory","WaveformsDirectory","AutoBackupDirectory","ShotChangesDirectory","SpectrogramsDirectory"})
    typeof(Configuration).GetField(field).SetValue(null,field=="SettingsFileName"?Path.Combine(testRoot,"Settings.xml"):field=="DictionariesDirectory"?Path.Combine(testRoot,"Dictionaries")+Path.DirectorySeparatorChar:testRoot);
   Directory.CreateDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Dictionaries"));
   Configuration.Settings.General.Language="en";Configuration.Settings.General.CheckForUpdates=false;
-  Configuration.Settings.General.FFmpegLocation=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","upstream54","ffprobe","ffmpeg.exe"));
+  Configuration.Settings.General.FFmpegLocation=Environment.GetEnvironmentVariable("CLASSIC_TEST_FFMPEG") ?? Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","upstream54","ffprobe","ffmpeg.exe"));
   Nikse.SubtitleEdit.Logic.ClassicFormats.ClassicFormatRegistry.Register();
   int passed=0,failed=0;
   foreach(var type in Assembly.GetExecutingAssembly().GetTypes().Where(t=>t.Namespace=="Classic54Tests" && (args.Length==0 || args.Contains(t.Name))))

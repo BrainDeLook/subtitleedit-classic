@@ -55,7 +55,6 @@ namespace Nikse.SubtitleEdit.Forms
             this.toolStripSeparator2 = new System.Windows.Forms.ToolStripSeparator();
             this.setCurrentFixesAsDefaultToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.groupBox2 = new System.Windows.Forms.GroupBox();
-            this.labelLanguage2 = new System.Windows.Forms.Label();
             this.tabControl1 = new System.Windows.Forms.TabControl();
             this.tabPageFixes = new System.Windows.Forms.TabPage();
             this.splitContainerStep2 = new System.Windows.Forms.SplitContainer();
@@ -332,7 +331,6 @@ namespace Nikse.SubtitleEdit.Forms
             this.groupBox2.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
             | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
-            this.groupBox2.Controls.Add(this.labelLanguage2);
             this.groupBox2.Controls.Add(this.tabControl1);
             this.groupBox2.Location = new System.Drawing.Point(12, 12);
             this.groupBox2.Name = "groupBox2";
@@ -341,17 +339,6 @@ namespace Nikse.SubtitleEdit.Forms
             this.groupBox2.TabStop = false;
             this.groupBox2.Text = "Step 2/2 - Verify fixes";
             // 
-            // labelLanguage2
-            // 
-            this.labelLanguage2.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.labelLanguage2.ForeColor = System.Drawing.SystemColors.GrayText;
-            this.labelLanguage2.Location = new System.Drawing.Point(650, 14);
-            this.labelLanguage2.Name = "labelLanguage2";
-            this.labelLanguage2.Size = new System.Drawing.Size(160, 13);
-            this.labelLanguage2.TabIndex = 12;
-            this.labelLanguage2.Text = "Lang";
-            this.labelLanguage2.TextAlign = System.Drawing.ContentAlignment.TopRight;
-            // 
             // tabControl1
             // 
             this.tabControl1.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
@@ -359,10 +346,10 @@ namespace Nikse.SubtitleEdit.Forms
             | System.Windows.Forms.AnchorStyles.Right)));
             this.tabControl1.Controls.Add(this.tabPageFixes);
             this.tabControl1.Controls.Add(this.tabPageLog);
-            this.tabControl1.Location = new System.Drawing.Point(6, 20);
+            this.tabControl1.Location = new System.Drawing.Point(6, 46);
             this.tabControl1.Name = "tabControl1";
             this.tabControl1.SelectedIndex = 0;
-            this.tabControl1.Size = new System.Drawing.Size(810, 531);
+            this.tabControl1.Size = new System.Drawing.Size(810, 505);
             this.tabControl1.TabIndex = 7;
             // 
             // tabPageFixes
@@ -925,7 +912,6 @@ namespace Nikse.SubtitleEdit.Forms
         private System.Windows.Forms.ContextMenuStrip contextMenuStripRules;
         private System.Windows.Forms.ToolStripMenuItem toolStripMenuItemSelectAllRules;
         private System.Windows.Forms.ToolStripMenuItem toolStripMenuItemInverseRules;
-        private System.Windows.Forms.Label labelLanguage2;
         private System.Windows.Forms.ToolStripMenuItem selectDefaultToolStripMenuItem;
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator2;
         private System.Windows.Forms.ToolStripMenuItem setCurrentFixesAsDefaultToolStripMenuItem;

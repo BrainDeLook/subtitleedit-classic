@@ -24,6 +24,12 @@ public static class AiReviewContextGenerator
 {
     // llama.cpp is started with an 8192-token context - leave room for the prompt and the answer.
     public const int MaxTokensPerPart = 3000;
+    public const int MaxAnswerTokens = 1024;
+    public static int TokensPerPartForContextSize(int contextSize)
+    {
+        var budget = (contextSize - MaxAnswerTokens - 300) * 4 / 5;
+        return Math.Max(256, Math.Min(MaxTokensPerPart, budget));
+    }
     private const int MaxNames = 60;
     private const int MaxTerms = 60;
 

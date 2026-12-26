@@ -1,4 +1,4 @@
-{
+﻿{
   "Aligners": [
     {
       "Choice": "qwen3-forced",
@@ -19,6 +19,19 @@
             "Hash": "539df5dd0fe1721e378ac13bfac9a26b1260dafb62d892c518c1f21244762636"
           }
         ]
+      }
+    },
+    {
+      "Choice": "qwen3-forced-ultra",
+      "Language": "",
+      "Display": "Qwen3 forced aligner Ultra (10 languages)",
+      "Model": {
+        "Name": "qwen3-forced-aligner-ultra-f16.gguf",
+        "Size": "1.84 GB",
+        "Urls": [
+          "https://huggingface.co/cstr/qwen3-forced-aligner-ultra-GGUF/resolve/main/qwen3-forced-aligner-ultra-f16.gguf"
+        ],
+        "Aligner": true
       }
     },
     {
@@ -387,6 +400,36 @@
             "Repository": "cstr/mel-band-roformer-vocals-GGUF",
             "Bytes": 457014016,
             "Hash": "fe94b114bce12653dae4e94968d28cbab36dcdd0c783fc052c3b656218233f24"
+          }
+        ]
+      }
+    },
+    {
+      "Choice": "htdemucs",
+      "Model": {
+        "Name": "htdemucs-f16.gguf",
+        "Size": "81 MB",
+        "Assets": [
+          {
+            "File": "htdemucs-f16.gguf",
+            "Repository": "cstr/htdemucs-GGUF",
+            "Bytes": 84329376,
+            "Hash": "4e7c4dcb8ac6315115848ff642ff8465f56b96d0a8ac7450be82acfc3534f006"
+          }
+        ]
+      }
+    },
+    {
+      "Choice": "inworld",
+      "Model": {
+        "Name": "voice-isolator-f16.gguf",
+        "Size": "129 MB",
+        "Assets": [
+          {
+            "File": "voice-isolator-f16.gguf",
+            "Repository": "cstr/inworld-voice-isolator-GGUF",
+            "Bytes": 129092896,
+            "Hash": "7a7956654aebcc9b4d1c3e5b7c26c96204b3966a74f18f30bd403782d949b7ab"
           }
         ]
       }

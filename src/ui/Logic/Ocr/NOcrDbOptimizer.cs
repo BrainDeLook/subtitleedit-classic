@@ -66,7 +66,7 @@ public static class NOcrDbOptimizer
 {
     // Glyph rendering uses the classic System.Drawing backend and splitter.
     private const string TrainingCharacters="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?\"'()[]:;-+/%&$#@*="+
-        "æøåäöüßéèêëáàâíìîóòôúùûñçÆØÅÄÖÜÉÈÊËÁÀÂÍÌÎÓÒÔÚÙÛÑÇ";
+        "æøåäöüßéèêëáàâíìîïóòôúùûñçœÆØÅÄÖÜÉÈÊËÁÀÂÍÌÎÏÓÒÔÚÙÛÑÇŒ";
     private static Bitmap RenderCharacter(string text,string family,float size,bool bold,bool italic)
     {
         var style=(bold ? FontStyle.Bold : FontStyle.Regular)|(italic ? FontStyle.Italic : FontStyle.Regular);

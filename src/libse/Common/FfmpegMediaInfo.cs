@@ -16,9 +16,12 @@ namespace Nikse.SubtitleEdit.Core.Common
         public Dimension Dimension { get; set; }
         public TimeCode Duration { get; set; }
         public decimal FramesRate { get; set; } 
+        public double StartSeconds { get; private set; }
 
         private static readonly Regex ResolutionRegex = new Regex(@"\d\d+x\d\d+", RegexOptions.Compiled);
         private static readonly Regex DurationRegex = new Regex(@"Duration: \d+[:\.,]\d+[:\.,]\d+[:\.,]\d+", RegexOptions.Compiled);
+        private static readonly Regex StartRegex = new Regex(@"Duration: [^,\r\n]*, start: (?<start>-?\d+(?:\.\d+)?)", RegexOptions.Compiled);
+        private static readonly Regex TimeCodeTagRegex = new Regex(@"^\s*timecode\s*:\s*(?<tc>(?<h>\d{1,2}):(?<m>\d\d):(?<s>\d\d)[:;.,](?<f>\d{2,3}))\s*$", RegexOptions.Compiled | RegexOptions.Multiline | RegexOptions.IgnoreCase);
         private static readonly Regex Fps1Regex = new Regex(@" \d+\.\d+ fps", RegexOptions.Compiled);
         private static readonly Regex Fps2Regex = new Regex(@" \d+ fps", RegexOptions.Compiled);
 
@@ -47,6 +50,28 @@ namespace Nikse.SubtitleEdit.Core.Common
             return (long)((double)FramesRate * Duration.TotalMilliseconds / TimeCode.BaseUnit);
         }
 
+        public static VideoStartTimeCode TryGetStartTimeCode(string fileName, double fallbackFrameRate)
+        {
+            if (!File.Exists(fileName) || !File.Exists(Configuration.Settings.General.FFmpegLocation)) return null;
+            return ParseStartTimeCode(GetFfmpegLog(fileName), fallbackFrameRate);
+        }
+
+        public static VideoStartTimeCode ParseStartTimeCode(string log, double fallbackFrameRate)
+        {
+            var match = TimeCodeTagRegex.Match(log);
+            if (!match.Success) return null;
+            var hours = int.Parse(match.Groups["h"].Value, CultureInfo.InvariantCulture);
+            var minutes = int.Parse(match.Groups["m"].Value, CultureInfo.InvariantCulture);
+            var seconds = int.Parse(match.Groups["s"].Value, CultureInfo.InvariantCulture);
+            var frames = int.Parse(match.Groups["f"].Value, CultureInfo.InvariantCulture);
+            var rate = (double)ParseLog(log).FramesRate;
+            if (rate <= 0) rate = fallbackFrameRate > 0 && !double.IsInfinity(fallbackFrameRate) ? fallbackFrameRate : 25;
+            if (minutes >= 60 || seconds >= 60 || frames >= Math.Ceiling(rate)) return null;
+            var milliseconds = hours * 3600000L + minutes * 60000L + seconds * 1000L +
+                (long)Math.Round(frames * 1000.0 / rate, MidpointRounding.AwayFromZero);
+            return new VideoStartTimeCode(match.Groups["tc"].Value, TimeSpan.FromMilliseconds(milliseconds));
+        }
+
         public bool HasFrontCenterAudio(int trackNumber)
         {
             if (trackNumber < 0)
@@ -69,6 +94,10 @@ namespace Nikse.SubtitleEdit.Core.Common
         internal static FfmpegMediaInfo ParseLog(string log)
         {
             var info = new FfmpegMediaInfo();
+            var start = StartRegex.Match(log);
+            if (start.Success && double.TryParse(start.Groups["start"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var startSeconds) &&
+                !double.IsInfinity(startSeconds) && !double.IsNaN(startSeconds))
+                info.StartSeconds = startSeconds;
 
             var fpsMatch = Fps1Regex.Match(log);
             if (!fpsMatch.Success)
@@ -139,28 +168,21 @@ namespace Nikse.SubtitleEdit.Core.Common
 
         private static string GetFfmpegLog(string videoFileName)
         {
-            var sb = new StringBuilder();
             using (var process = GetFFmpegProcess(videoFileName))
             {
-                process.OutputDataReceived += (sender, args) =>
-                {
-                    sb.AppendLine(args.Data);
-                };
-                process.ErrorDataReceived += (sender, args) =>
-                {
-                    sb.AppendLine(args.Data);
-                };
                 process.StartInfo.RedirectStandardOutput = true;
                 process.StartInfo.RedirectStandardError = true;
                 process.Start();
-                process.BeginOutputReadLine();
-                process.BeginErrorReadLine();
-                process.WaitForExit(8000);
-                System.Threading.Thread.Sleep(400);
-            }
+                var output = process.StandardOutput.ReadToEndAsync();
+                var errors = process.StandardError.ReadToEndAsync();
+                if (!process.WaitForExit(8000))
+                {
+                    try { process.Kill(); }
+                    catch (InvalidOperationException) when (process.HasExited) { }
+                }
 
-            System.Threading.Thread.Sleep(100);
-            return sb.ToString();
+                return errors.GetAwaiter().GetResult() + Environment.NewLine + output.GetAwaiter().GetResult();
+            }
         }
 
         private static Process GetFFmpegProcess(string inputFileName)

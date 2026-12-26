@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Controls;
+using Nikse.SubtitleEdit.Controls;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Enums;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
@@ -12,6 +12,7 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 using Nikse.SubtitleEdit.Core.Settings;
@@ -250,11 +251,11 @@ namespace Nikse.SubtitleEdit.Logic
             throw new NotSupportedException("You need DirectX, or mpv media player, or VLC media player installed as well as Subtitle Edit dll files in order to use the video player!");
         }
 
-        public static bool InitializeVideoPlayerAndContainer(string fileName, VideoInfo videoInfo, VideoPlayerContainer videoPlayerContainer, EventHandler onVideoLoaded, EventHandler onVideoEnded)
+        public static bool InitializeVideoPlayerAndContainer(string fileName, VideoInfo videoInfo, VideoPlayerContainer videoPlayerContainer, EventHandler onVideoLoaded, EventHandler onVideoEnded, double startSeconds = 0)
         {
             try
             {
-                DoInitializeVideoPlayer(fileName, videoInfo, videoPlayerContainer, onVideoLoaded, onVideoEnded);
+                DoInitializeVideoPlayer(fileName, videoInfo, videoPlayerContainer, onVideoLoaded, onVideoEnded, startSeconds);
                 return true;
             }
             catch (Exception exception)
@@ -269,7 +270,7 @@ namespace Nikse.SubtitleEdit.Logic
                 {
                     try
                     {
-                        DoInitializeVideoPlayer(fileName, videoInfo, videoPlayerContainer, onVideoLoaded, onVideoEnded);
+                        DoInitializeVideoPlayer(fileName, videoInfo, videoPlayerContainer, onVideoLoaded, onVideoEnded, startSeconds);
                         return true;
                     }
                     catch
@@ -282,9 +283,10 @@ namespace Nikse.SubtitleEdit.Logic
             }
         }
 
-        private static void DoInitializeVideoPlayer(string fileName, VideoInfo videoInfo, VideoPlayerContainer videoPlayerContainer, EventHandler onVideoLoaded, EventHandler onVideoEnded)
+        private static void DoInitializeVideoPlayer(string fileName, VideoInfo videoInfo, VideoPlayerContainer videoPlayerContainer, EventHandler onVideoLoaded, EventHandler onVideoEnded, double startSeconds = 0)
         {
             videoPlayerContainer.VideoPlayer = GetVideoPlayer();
+            if (videoPlayerContainer.VideoPlayer is LibMpvDynamic mpv) mpv.InitialPositionSeconds = startSeconds;
             videoPlayerContainer.VideoPlayer.Initialize(videoPlayerContainer.PanelPlayer, fileName, onVideoLoaded, onVideoEnded);
             videoPlayerContainer.ShowStopButton = Configuration.Settings.General.VideoPlayerShowStopButton;
             videoPlayerContainer.ShowFullscreenButton = false;
@@ -326,6 +328,8 @@ namespace Nikse.SubtitleEdit.Logic
                         AllKeys.Add(k, val);
                     }
                 }
+                // KeysConverter (used by the native shortcut editors) writes "Ctrl".
+                AllKeys.Add("ctrl", Keys.Control);
                 if (!AllKeys.ContainsKey("pagedown"))
                 {
                     AllKeys.Add("pagedown", Keys.RButton | Keys.Space);
@@ -398,48 +402,55 @@ namespace Nikse.SubtitleEdit.Logic
         public static void InitializeSubtitleFont(Control control)
         {
             var gs = Configuration.Settings.General;
-
-            if (string.IsNullOrEmpty(gs.SubtitleFontName))
+            if (control is ListView)
             {
-                gs.SubtitleFontName = DefaultSystemFont.Name;
+                control.Font = CreateSubtitleFont(gs.SubtitleFontName, gs.SubtitleListViewFontSize, gs.SubtitleListViewFontBold);
+            }
+            else if (control is SETextBox seTextBox)
+            {
+                seTextBox.ConfigureTextBoxAppearance(seTextBox);
+            }
+            else if (control is TextBox)
+            {
+                control.Font = CreateSubtitleFont(gs.SubtitleFontName, gs.SubtitleTextBoxFontSize, gs.SubtitleTextBoxFontBold);
             }
 
-            try
-            {
-                if (control is ListView)
-                {
-                    if (gs.SubtitleListViewFontBold)
-                    {
-                        control.Font = new Font(gs.SubtitleFontName, gs.SubtitleListViewFontSize, FontStyle.Bold);
-                    }
-                    else
-                    {
-                        control.Font = new Font(gs.SubtitleFontName, gs.SubtitleListViewFontSize);
-                    }
-                }
-                else if (control is SETextBox seTextBox)
-                {
-                    seTextBox.ConfigureTextBoxAppearance(seTextBox);
-                }
-                else if (control is TextBox)
-                {
-                    if (gs.SubtitleTextBoxFontBold)
-                    {
-                        control.Font = new Font(gs.SubtitleFontName, gs.SubtitleTextBoxFontSize, FontStyle.Bold);
-                    }
-                    else
-                    {
-                        control.Font = new Font(gs.SubtitleFontName, gs.SubtitleTextBoxFontSize);
-                    }
-                }
+            control.BackColor = gs.SubtitleBackgroundColor;
+            control.ForeColor = gs.SubtitleFontColor;
+        }
 
-                control.BackColor = gs.SubtitleBackgroundColor;
-                control.ForeColor = gs.SubtitleFontColor;
-            }
-            catch
+        internal static Font CreateSubtitleFont(string savedFamily, float size, bool bold)
+        {
+            if (!(size > 0) || float.IsInfinity(size))
             {
-                // ignored
+                size = DefaultSystemFont.Size;
             }
+
+            var style = bold ? FontStyle.Bold : FontStyle.Regular;
+            if (!string.IsNullOrWhiteSpace(savedFamily))
+            {
+                try
+                {
+                    using var family = new FontFamily(savedFamily);
+                    // The OCR review list can use regular even when the editor uses bold.
+                    if (family.IsStyleAvailable(FontStyle.Regular) && family.IsStyleAvailable(style))
+                    {
+                        _ = family.GetLineSpacing(FontStyle.Regular);
+                        if (bold)
+                        {
+                            _ = family.GetLineSpacing(style);
+                        }
+
+                        return new Font(family.Name, size, style);
+                    }
+                }
+                catch (Exception ex) when (ex is ArgumentException || ex is ExternalException)
+                {
+                    // The saved family may have disappeared or failed to load. Keep the setting.
+                }
+            }
+
+            return new Font(DefaultSystemFont.Name, size, style);
         }
 
         private static Font _defaultSystemFont;
@@ -598,18 +609,63 @@ namespace Nikse.SubtitleEdit.Logic
         {
             var sb = new StringBuilder();
             var index = 0;
-            var favorites = (Configuration.Settings.General.FavoriteSubtitleFormats ?? string.Empty).Split(';');
-            var formats = SubtitleFormat.AllSubtitleFormats.OrderBy(format => Array.IndexOf(favorites, format.Name) < 0 ? int.MaxValue : Array.IndexOf(favorites, format.Name));
-            foreach (SubtitleFormat format in formats)
+            var selectedIndex = 1;
+            foreach (SubtitleFormat format in GetSaveDialogFormats())
             {
-                sb.Append(format.Name + "|*" + format.Extension + "|");
+                sb.Append(format.Name).Append('|').Append(string.Join(";", new[] { format.Extension }.Concat(format.AlternateExtensions).Select(extension => "*" + extension))).Append('|');
                 if (currentFormat.Name == format.Name)
                 {
-                    saveFileDialog.FilterIndex = index + 1;
+                    selectedIndex = index + 1;
                 }
                 index++;
             }
             saveFileDialog.Filter = sb.ToString().TrimEnd('|');
+            saveFileDialog.FilterIndex = selectedIndex;
+            EnforceSaveDialogExtension(saveFileDialog);
+        }
+
+        public static void EnforceSaveDialogExtension(SaveFileDialog dialog)
+        {
+            dialog.FileOk -= SaveDialogFileOk;
+            dialog.FileOk += SaveDialogFileOk;
+        }
+
+        public static IEnumerable<SubtitleFormat> GetSaveDialogFormats()
+        {
+            var favorites = (Configuration.Settings.General.FavoriteSubtitleFormats ?? string.Empty).Split(';');
+            return SubtitleFormat.AllSubtitleFormats.OrderBy(format => Array.IndexOf(favorites, format.Name) < 0 ? int.MaxValue : Array.IndexOf(favorites, format.Name));
+        }
+
+        public static string EnsureSaveExtension(string fileName, IEnumerable<string> allowedExtensions)
+        {
+            if (string.IsNullOrEmpty(fileName)) return fileName;
+            string defaultExtension = null;
+            foreach (var allowed in allowedExtensions)
+            {
+                var extension = (allowed ?? string.Empty).Trim().TrimStart('*').TrimStart('.');
+                if (extension.Length == 0 || extension.Contains('*')) continue;
+                extension = "." + extension;
+                if (defaultExtension == null) defaultExtension = extension;
+                if (fileName.Length > extension.Length && fileName.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) return fileName;
+            }
+            return defaultExtension == null ? fileName : fileName.TrimEnd('.') + defaultExtension;
+        }
+
+        private static void SaveDialogFileOk(object sender, System.ComponentModel.CancelEventArgs args)
+        {
+            var dialog = (SaveFileDialog)sender;
+            var extensions = dialog.Filter.Split('|')[(dialog.FilterIndex - 1) * 2 + 1].Split(';');
+            var fileName = EnsureSaveExtension(dialog.FileName, extensions);
+            if (fileName.Equals(dialog.FileName, StringComparison.OrdinalIgnoreCase)) return;
+            // The native overwrite prompt saw the typed name. Confirm the normalized destination too.
+            if (dialog.OverwritePrompt && File.Exists(fileName) &&
+                MessageBox.Show(string.Format(LanguageSettings.Current.SubStationAlphaStyles.OverwriteX, fileName),
+                    dialog.Title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            {
+                args.Cancel = true;
+                return;
+            }
+            dialog.FileName = fileName;
         }
 
         public static void GetLineLengths(Label label, string text)
@@ -720,7 +776,7 @@ namespace Nikse.SubtitleEdit.Logic
             comboBox.EndUpdate();
         }
 
-        public static void InitializeTextEncodingComboBox(NikseComboBox comboBox)
+        public static void InitializeTextEncodingComboBox(NikseComboBox comboBox, bool localizeUtf8 = true)
         {
             var defaultEncoding = Configuration.Settings.General.DefaultEncoding;
             var selectedItem = (TextEncoding)null;
@@ -746,14 +802,16 @@ namespace Nikse.SubtitleEdit.Logic
                         }
                         if (encoding.CodePage.Equals(Encoding.UTF8.CodePage))
                         {
-                            item = new TextEncoding(Encoding.UTF8, TextEncoding.Utf8WithBom);
+                            item = new TextEncoding(Encoding.UTF8, TextEncoding.Utf8WithBom,
+                                localizeUtf8 ? ClassicLocalization.Text("UTF-8 с BOM", TextEncoding.Utf8WithBom) : null);
                             encList.Insert(TextEncoding.Utf8WithBomIndex, item);
                             if (item.Equals(defaultEncoding))
                             {
                                 selectedItem = item;
                             }
 
-                            item = new TextEncoding(Encoding.UTF8, TextEncoding.Utf8WithoutBom);
+                            item = new TextEncoding(Encoding.UTF8, TextEncoding.Utf8WithoutBom,
+                                localizeUtf8 ? ClassicLocalization.Text("UTF-8 без BOM", TextEncoding.Utf8WithoutBom) : null);
                             encList.Insert(TextEncoding.Utf8WithoutBomIndex, item);
                             if (item.Equals(defaultEncoding))
                             {
@@ -835,128 +893,160 @@ namespace Nikse.SubtitleEdit.Logic
             richTextBox.Invalidate();
         }
 
-        private const string BreakChars = "\",:;.¡!¿?()[]{}<>♪♫-–—/#*|؟،";
-
         public static void ApplyControlBackspace(TextBox textBox)
         {
+            ApplyControlBackspace(textBox, textBox.Text);
+        }
+
+        internal static void ApplyControlBackspace(TextBoxBase textBox, string text)
+        {
+            if (textBox.ReadOnly)
+            {
+                return;
+            }
+
             if (textBox.SelectionLength == 0)
             {
-                var text = textBox.Text;
-                var deleteUpTo = textBox.SelectionStart;
-                if (deleteUpTo > 0 && deleteUpTo <= text.Length)
+                var end = textBox.SelectionStart;
+                var start = GetControlBackspaceStart(text, end);
+                if (start == end)
                 {
-                    text = text.Substring(0, deleteUpTo);
-                    var textElementIndices = StringInfo.ParseCombiningCharacters(text);
-                    var index = textElementIndices.Length;
-                    var textIndex = deleteUpTo;
-                    var deleteFrom = -1;
-                    while (index > 0)
-                    {
-                        index--;
-                        textIndex = textElementIndices[index];
-                        if (!IsSpaceCategory(CharUnicodeInfo.GetUnicodeCategory(text, textIndex)))
-                        {
-                            break;
-                        }
-                    }
-                    if (index > 0) // HTML tag?
-                    {
-                        if (text[textIndex] == '>')
-                        {
-                            var openingBracketIndex = text.LastIndexOf('<', textIndex - 1);
-                            if (openingBracketIndex >= 0 && text.IndexOf('>', openingBracketIndex + 1) == textIndex)
-                            {
-                                deleteFrom = openingBracketIndex; // delete whole tag
-                            }
-                        }
-                        else if (text[textIndex] == '}')
-                        {
-                            var startIdx = text.LastIndexOf(@"{\", textIndex - 1, StringComparison.Ordinal);
-                            if (startIdx >= 0 && text.IndexOf('}', startIdx + 1) == textIndex)
-                            {
-                                deleteFrom = startIdx;
-                            }
-                        }
-                    }
-                    if (deleteFrom < 0)
-                    {
-                        if (BreakChars.Contains(text[textIndex]))
-                        {
-                            deleteFrom = -2;
-                        }
+                    return;
+                }
 
-                        while (index > 0)
-                        {
-                            index--;
-                            textIndex = textElementIndices[index];
-                            if (IsSpaceCategory(CharUnicodeInfo.GetUnicodeCategory(text, textIndex)))
-                            {
-                                if (deleteFrom > -2)
-                                {
-                                    if (deleteFrom < 0)
-                                    {
-                                        deleteFrom = textElementIndices[index + 1];
-                                    }
-                                    break;
-                                }
-                                deleteFrom = textElementIndices[index + 1];
-                                if (!":!?".Contains(text[deleteFrom]))
-                                {
-                                    break;
-                                }
-                            }
-                            else if (BreakChars.Contains(text[textIndex]))
-                            {
-                                if (deleteFrom > -2)
-                                {
-                                    if (deleteFrom < 0)
-                                    {
-                                        deleteFrom = textElementIndices[index + 1];
-                                    }
-                                    break;
-                                }
-                            }
-                            else
-                            {
-                                deleteFrom = -1;
-                            }
-                        }
-                    }
-                    if (deleteFrom < deleteUpTo)
-                    {
-                        if (deleteFrom < 0)
-                        {
-                            deleteFrom = 0;
-                        }
-                        textBox.Select(deleteFrom, deleteUpTo - deleteFrom);
-                        textBox.Paste(string.Empty);
-                    }
+                textBox.Select(start, end - start);
+            }
+
+            if (textBox is TextBox plain)
+            {
+                plain.Paste(string.Empty);
+            }
+            else
+            {
+                textBox.SelectedText = string.Empty;
+            }
+        }
+
+        internal static int GetControlBackspaceStart(string text, int end)
+        {
+            var start = end;
+            while (start > 0 && text[start - 1] != '\n' && text[start - 1] != '\r' && char.IsWhiteSpace(text[start - 1]))
+            {
+                start--;
+            }
+
+            if (start == 0)
+            {
+                return 0;
+            }
+
+            var last = text[start - 1];
+            if (last == '\n' || last == '\r')
+            {
+                return last == '\n' && start > 1 && text[start - 2] == '\r' ? start - 2 : start - 1;
+            }
+
+            if (start > 1 && last == '>')
+            {
+                var tag = text.LastIndexOf('<', start - 2);
+                if (tag >= 0 && text.IndexOf('>', tag + 1) == start - 1)
+                {
+                    return tag;
                 }
             }
+            else if (start > 1 && last == '}')
+            {
+                var tag = text.LastIndexOf(@"{\", start - 1, StringComparison.Ordinal);
+                if (tag >= 0 && text.IndexOf('}', tag + 1) == start - 1)
+                {
+                    return tag;
+                }
+            }
+
+            var stops = StringInfo.ParseCombiningCharacters(text.Substring(0, start));
+            var index = stops.Length - 1;
+            var isWord = IsEditorWordCharacter(text, stops[index]);
+            while (index > 0 && !char.IsWhiteSpace(text[stops[index - 1]]) &&
+                   IsEditorWordCharacter(text, stops[index - 1]) == isWord)
+            {
+                index--;
+            }
+
+            return stops[index];
         }
 
         public static void SelectWordAtCaret(TextBox textBox)
         {
             var text = textBox.Text;
-            var endIndex = textBox.SelectionStart;
-            var startIndex = endIndex;
-
-            while (startIndex > 0 && !IsSpaceCategory(CharUnicodeInfo.GetUnicodeCategory(text[startIndex - 1])) && !BreakChars.Contains(text[startIndex - 1]))
+            if (text.Length == 0)
             {
-                startIndex--;
+                return;
             }
-            textBox.SelectionStart = startIndex;
 
-            while (endIndex < text.Length && !IsSpaceCategory(CharUnicodeInfo.GetUnicodeCategory(text[endIndex])) && !BreakChars.Contains(text[endIndex]))
+            var stops = StringInfo.ParseCombiningCharacters(text);
+            var index = Array.BinarySearch(stops, Math.Min(textBox.SelectionStart, text.Length - 1));
+            index = index < 0 ? ~index - 1 : index;
+            var first = index;
+            var last = index + 1;
+            if (IsEditorWordCharacter(text, stops[index]))
             {
-                endIndex++;
+                while (first > 0 && IsEditorWordCharacter(text, stops[first - 1]))
+                {
+                    first--;
+                }
+
+                while (last < stops.Length && IsEditorWordCharacter(text, stops[last]))
+                {
+                    last++;
+                }
             }
-            textBox.SelectionLength = endIndex - startIndex;
+
+            var end = last < stops.Length ? stops[last] : text.Length;
+            textBox.Select(stops[first], end - stops[first]);
         }
 
-        private static bool IsSpaceCategory(UnicodeCategory c)
+        private static bool IsEditorWordCharacter(string text, int index)
         {
-            return c == UnicodeCategory.SpaceSeparator || c == UnicodeCategory.Control || c == UnicodeCategory.LineSeparator || c == UnicodeCategory.ParagraphSeparator;
+            switch (CharUnicodeInfo.GetUnicodeCategory(text, index))
+            {
+                case UnicodeCategory.UppercaseLetter:
+                case UnicodeCategory.LowercaseLetter:
+                case UnicodeCategory.TitlecaseLetter:
+                case UnicodeCategory.ModifierLetter:
+                case UnicodeCategory.OtherLetter:
+                case UnicodeCategory.DecimalDigitNumber:
+                case UnicodeCategory.LetterNumber:
+                case UnicodeCategory.OtherNumber:
+                case UnicodeCategory.NonSpacingMark:
+                case UnicodeCategory.SpacingCombiningMark:
+                case UnicodeCategory.EnclosingMark:
+                case UnicodeCategory.ConnectorPunctuation:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        internal static void MoveEditorCaretAtVerticalEdge(TextBoxBase textBox, KeyEventArgs e)
+        {
+            if (!textBox.Multiline || e.Handled || textBox.SelectionLength != 0)
+            {
+                return;
+            }
+
+            var current = textBox.SelectionStart;
+            var last = textBox.TextLength;
+            var line = textBox.GetLineFromCharIndex(current);
+            if (e.KeyData == Keys.Up && line == 0)
+            {
+                textBox.SelectionStart = 0;
+                e.SuppressKeyPress = true;
+            }
+            else if (e.KeyData == Keys.Down && line == textBox.GetLineFromCharIndex(last))
+            {
+                textBox.SelectionStart = last;
+                e.SuppressKeyPress = true;
+            }
         }
 
         public static void AddExtension(StringBuilder sb, string extension)
@@ -996,6 +1086,8 @@ namespace Nikse.SubtitleEdit.Logic
             AddExtension(sb, ".mks");
             AddExtension(sb, ".mxf");
             AddExtension(sb, ".sup");
+            AddExtension(sb, ".doc");
+            AddExtension(sb, ".docx");
             AddExtension(sb, new FinalDraftTemplate2().Extension);
             AddExtension(sb, new Ayato().Extension);
             AddExtension(sb, new PacUnicode().Extension);
@@ -1077,6 +1169,19 @@ namespace Nikse.SubtitleEdit.Logic
             lv.EndUpdate();
         }
 
+        public static void SelectAfterRemoval(this ListView list, int firstRemoved)
+        {
+            if (list.Items.Count == 0)
+            {
+                return;
+            }
+
+            var next = list.Items[Math.Min(firstRemoved, list.Items.Count - 1)];
+            next.Selected = true;
+            next.Focused = true;
+            next.EnsureVisible();
+        }
+
         public static void SelectFirstSelectedItemOnly(this ListView lv)
         {
             if (lv.SelectedIndices.Count > 1)
@@ -1138,9 +1243,9 @@ namespace Nikse.SubtitleEdit.Logic
             }
         }
 
-        public static Color BackColor => Configuration.Settings.General.UseDarkTheme ? Configuration.Settings.General.DarkThemeBackColor : Control.DefaultBackColor;
+        public static Color BackColor => Configuration.Settings.General.UseDarkTheme ? DarkTheme.BackColor : Control.DefaultBackColor;
 
-        public static Color ForeColor => Configuration.Settings.General.UseDarkTheme ? Configuration.Settings.General.DarkThemeForeColor : Control.DefaultForeColor;
+        public static Color ForeColor => Configuration.Settings.General.UseDarkTheme ? DarkTheme.ForeColor : Control.DefaultForeColor;
 
         public static Color WarningColor => Configuration.Settings.General.UseDarkTheme ? Color.Yellow : Color.DarkGoldenrod;
 

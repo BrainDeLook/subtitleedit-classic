@@ -90,6 +90,12 @@ namespace Nikse.SubtitleEdit.Controls
             };
             KeyDown += (sender, args) =>
             {
+                UiUtil.MoveEditorCaretAtVerticalEdge(this, args);
+                if (args.Handled)
+                {
+                    return;
+                }
+
                 // fix annoying "beeps" when moving cursor position
                 var startOfLineDirection = Keys.Left;
                 var endOfLineDirection = Keys.Right;
@@ -100,10 +106,6 @@ namespace Nikse.SubtitleEdit.Controls
                 }
 
                 if ((args.KeyData == startOfLineDirection || args.KeyData == Keys.PageUp) && SelectionStart == 0 && SelectionLength == 0)
-                {
-                    args.SuppressKeyPress = true;
-                }
-                else if (args.KeyData == Keys.Up && SelectionStart <= Text.IndexOf('\n'))
                 {
                     args.SuppressKeyPress = true;
                 }
@@ -131,10 +133,6 @@ namespace Nikse.SubtitleEdit.Controls
                         TextChangedHighlight(this, EventArgs.Empty);
                     }
 
-                    args.SuppressKeyPress = true;
-                }
-                else if (args.KeyData == Keys.Down && SelectionStart >= Text.Length)
-                {
                     args.SuppressKeyPress = true;
                 }
                 else if (args.KeyData == Keys.PageDown && SelectionStart >= Text.Length)
@@ -401,18 +399,18 @@ namespace Nikse.SubtitleEdit.Controls
                 }
                 else if (ch == '{' && i < textLength - 1 && text[i + 1] == '\\' && text.IndexOf('}', i) > 0)
                 {
-                    var s = text.Substring(i);
+                    var length = text.IndexOf('}', i) - i;
                     assaTagOn = true;
                     tagOn = i;
                     assaTagStart = i;
-                    assaPrimaryColorTagOn = s.Contains("\\c", StringComparison.OrdinalIgnoreCase) || s.Contains("\\1c", StringComparison.OrdinalIgnoreCase);
-                    assaSecondaryColorTagOn = s.Contains("\\2c", StringComparison.OrdinalIgnoreCase);
-                    assaBorderColorTagOn = s.Contains("\\3c", StringComparison.OrdinalIgnoreCase);
-                    assaShadowColorTagOn = s.Contains("\\4c", StringComparison.OrdinalIgnoreCase);
+                    assaPrimaryColorTagOn = text.IndexOf("\\c", i, length, StringComparison.OrdinalIgnoreCase) >= 0 || text.IndexOf("\\1c", i, length, StringComparison.OrdinalIgnoreCase) >= 0;
+                    assaSecondaryColorTagOn = text.IndexOf("\\2c", i, length, StringComparison.OrdinalIgnoreCase) >= 0;
+                    assaBorderColorTagOn = text.IndexOf("\\3c", i, length, StringComparison.OrdinalIgnoreCase) >= 0;
+                    assaShadowColorTagOn = text.IndexOf("\\4c", i, length, StringComparison.OrdinalIgnoreCase) >= 0;
                 }
                 else if (ch == '<')
                 {
-                    var s = text.Substring(i);
+                    var s = text.AsSpan(i);
                     if (s.StartsWith("<i>", StringComparison.OrdinalIgnoreCase) ||
                         s.StartsWith("<b>", StringComparison.OrdinalIgnoreCase) ||
                         s.StartsWith("<u>", StringComparison.OrdinalIgnoreCase) ||
@@ -454,7 +452,7 @@ namespace Nikse.SubtitleEdit.Controls
                     try
                     {
                         var c = HtmlUtil.GetColorFromString(color);
-                        SetForeColorAndChangeBackColorIfClose(colorStart, colorEnd, c);
+                        SetReadableForeColor(colorStart, colorEnd, c);
                     }
                     catch
                     {
@@ -493,7 +491,7 @@ namespace Nikse.SubtitleEdit.Controls
                         if (color.Length == 6)
                         {
                             var rgbColor = string.Concat("#", color[4], color[5], color[2], color[3], color[0], color[1]); var c = ColorTranslator.FromHtml(rgbColor);
-                            SetForeColorAndChangeBackColorIfClose(colorStart, colorEnd, c);
+                            SetReadableForeColor(colorStart, colorEnd, c);
                         }
                     }
                     catch
@@ -504,22 +502,21 @@ namespace Nikse.SubtitleEdit.Controls
             }
         }
 
-        private void SetForeColorAndChangeBackColorIfClose(int colorStart, int colorEnd, Color c)
+        private void SetReadableForeColor(int colorStart, int colorEnd, Color color)
         {
-            var backColor = BackColor;
             SelectionStart = colorStart;
             SelectionLength = colorEnd - colorStart;
-            SelectionColor = c;
-
-            var diff = Math.Abs(c.R - backColor.R) + Math.Abs(c.G - backColor.G) + Math.Abs(c.B - backColor.B);
-            if (diff < 60)
-            {
-                SelectionBackColor = Color.FromArgb(byte.MaxValue - c.R, byte.MaxValue - c.G, byte.MaxValue - c.B, byte.MaxValue - c.R);
-            }
+            SelectionColor = ClassicGridPainter.ContrastRatio(color, BackColor) < 1.2 ? ForeColor : color;
         }
 
         private const int WM_PAINT = 0x0F;
         private const int WM_LBUTTONDBLCLK = 0x0203;
+
+        private static bool IsWordCharacter55(char c)
+        {
+            var category = char.GetUnicodeCategory(c);
+            return char.IsLetterOrDigit(c) || category == System.Globalization.UnicodeCategory.NonSpacingMark || category == System.Globalization.UnicodeCategory.SpacingCombiningMark || category == System.Globalization.UnicodeCategory.EnclosingMark;
+        }
 
         protected override void WndProc(ref Message m)
         {
@@ -527,15 +524,15 @@ namespace Nikse.SubtitleEdit.Controls
             {
                 var text = Text;
                 var posStart = SelectionStart;
-                if (posStart >= 0 && posStart < text.Length && char.IsLetterOrDigit(text[posStart]))
+                if (posStart >= 0 && posStart < text.Length && IsWordCharacter55(text[posStart]))
                 {
                     var posEnd = posStart;
-                    while (posStart > 0 && char.IsLetterOrDigit(text[posStart - 1]))
+                    while (posStart > 0 && IsWordCharacter55(text[posStart - 1]))
                     {
                         posStart--;
                     }
 
-                    while (posEnd < text.Length && char.IsLetterOrDigit(text[posEnd]))
+                    while (posEnd < text.Length && IsWordCharacter55(text[posEnd]))
                     {
                         posEnd++;
                     }
@@ -857,6 +854,13 @@ namespace Nikse.SubtitleEdit.Controls
 
         private void UiTextBox_KeyDown(object sender, KeyEventArgs e)
         {
+            if (e.KeyData == (Keys.Control | Keys.Back))
+            {
+                UiUtil.ApplyControlBackspace(this, base.Text);
+                e.SuppressKeyPress = true;
+                return;
+            }
+
             if (IsLiveSpellCheckEnabled && e.KeyCode == Keys.Apps && _wrongWords?.Count > 0)
             {
                 var cursorPos = SelectionStart;

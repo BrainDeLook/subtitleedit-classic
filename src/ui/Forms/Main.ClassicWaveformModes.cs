@@ -14,12 +14,14 @@ namespace Nikse.SubtitleEdit.Forms
 {
     public sealed partial class Main
     {
-        private sealed class WaveformModePreferences { public bool Fast; public bool Speech; public bool HideShotChanges; public double Zoom = 1; public int? Grid; }
+        private sealed class WaveformModePreferences { public bool Fast; public bool Speech; public bool HideShotChanges; public bool SnapToFrames; public bool CenterZoomWhenPaused = true; public double Zoom = 1; public int? Grid; }
         private WaveformModePreferences _waveModes;
         private CancellationTokenSource _speechWaveJob;
         private WavePeakData _regularWavePeaks, _speechWavePeaks;
         private string _speechWaveSource;
         private ToolStripMenuItem _speechWaveMenu;
+        private string _classicFrameGridFile;
+        private double _classicFrameGridOffsetSeconds;
         private void InitializeClassicWaveformModes()
         {
             if (_waveModes != null) return;
@@ -31,6 +33,19 @@ namespace Nikse.SubtitleEdit.Forms
             _speechWaveMenu = new ToolStripMenuItem(ClassicAssistedText.L("Показывать только речь", "Show speech only")) { CheckOnClick = true };
             var fast = new ToolStripMenuItem(ClassicAssistedText.L("Быстрый рендерер (экспериментальный)", "Fast renderer (experimental)")) { CheckOnClick = true, Checked = _waveModes.Fast };
             var shotMarks = new ToolStripMenuItem(ClassicAssistedText.L("Показывать метки смены плана", "Show shot-change markers")) { Name = "classicShotChangeVisibility", CheckOnClick = true, Checked = !_waveModes.HideShotChanges };
+            var pausedZoom = new ToolStripMenuItem(ClassicAssistedText.L("Центрировать курсор при масштабировании на паузе", "Center playhead when zooming while paused"))
+            {
+                Name = "classicPausedZoom", CheckOnClick = true, Checked = _waveModes.CenterZoomWhenPaused
+            };
+            audioVisualizer.IsPlayingForZoom = () => mediaPlayer.VideoPlayer?.IsPlaying == true;
+            audioVisualizer.CenterZoomWhenPaused = pausedZoom.Checked;
+            pausedZoom.CheckedChanged += (_, _) => audioVisualizer.CenterZoomWhenPaused = _waveModes.CenterZoomWhenPaused = pausedZoom.Checked;
+            var snap = new ToolStripMenuItem(ClassicAssistedText.L("Привязывать курсор к кадрам", "Snap playhead to frames")) { Name = "classicWaveformSnapToFrames", CheckOnClick = true, Checked = _waveModes.SnapToFrames };
+            snap.CheckedChanged += async (s, e) =>
+            {
+                _waveModes.SnapToFrames = snap.Checked;
+                await RefreshClassicWaveformFrameOrigin();
+            };
             audioVisualizer.ShowShotChanges = shotMarks.Checked;
             shotMarks.CheckedChanged += (s,e) => { _waveModes.HideShotChanges = !shotMarks.Checked; audioVisualizer.ShowShotChanges = shotMarks.Checked; };
             var color = new ToolStripMenuItem(ClassicAssistedText.L("Цвет сетки…", "Grid color…"));
@@ -39,9 +54,10 @@ namespace Nikse.SubtitleEdit.Forms
             fast.CheckedChanged += (s,e) => { audioVisualizer.FastRenderer = _waveModes.Fast = fast.Checked; audioVisualizer.Invalidate(); };
             color.Click += (s,e) => { using (var d = new ColorDialog { Color = audioVisualizer.GridColor }) if (d.ShowDialog(this) == DialogResult.OK) { audioVisualizer.GridColor = d.Color; _waveModes.Grid = d.Color.ToArgb(); audioVisualizer.Invalidate(); } };
             _speechWaveMenu.CheckedChanged += async (s,e) => { _waveModes.Speech = _speechWaveMenu.Checked; await SetSpeechWaveform(_speechWaveMenu.Checked); };
-            menu.DropDownItems.AddRange(new ToolStripItem[] { _speechWaveMenu, fast, shotMarks, color }); optionsToolStripMenuItem.DropDownItems.Add(menu);
+            menu.DropDownItems.AddRange(new ToolStripItem[] { _speechWaveMenu, fast, shotMarks, snap, pausedZoom, color }); optionsToolStripMenuItem.DropDownItems.Add(menu);
             var watch = new System.Windows.Forms.Timer { Interval = 500 }; watch.Tick += async (s,e) =>
             {
+                await RefreshClassicWaveformFrameOrigin();
                 if (_speechWaveSource != SpeechWaveIdentity())
                 {
                     _speechWaveJob?.Cancel(); _speechWaveSource = SpeechWaveIdentity(); _regularWavePeaks = null; _speechWavePeaks = null;
@@ -53,7 +69,25 @@ namespace Nikse.SubtitleEdit.Forms
             FormClosed += (s,e) => { watch.Stop(); watch.Dispose(); _speechWaveJob?.Cancel(); _waveModes.Zoom = audioVisualizer.ZoomFactor; try { File.WriteAllText(file, JsonConvert.SerializeObject(_waveModes)); } catch (IOException) { } catch (UnauthorizedAccessException) { } };
             if (_waveModes.Speech) _speechWaveMenu.Checked = true;
         }
-        private string SpeechWaveIdentity() => File.Exists(_videoFileName) ? _videoFileName + "|" + File.GetLastWriteTimeUtc(_videoFileName).Ticks + "|" + ClassicSelectedAudioIndex() : null;
+
+        private async Task RefreshClassicWaveformFrameOrigin()
+        {
+            var source = _videoFileName;
+            if (!_waveModes.SnapToFrames || source == _classicFrameGridFile)
+            {
+                return;
+            }
+
+            _classicFrameGridFile = source;
+            _classicFrameGridOffsetSeconds = 0;
+            var timeline = await Task.Run(() => MediaTimeline.ForFile(source));
+            if (_classicFrameGridFile == source)
+            {
+                _classicFrameGridOffsetSeconds = timeline.OffsetSeconds;
+            }
+        }
+
+        private string SpeechWaveIdentity() => File.Exists(_videoFileName) ? _videoFileName + "|" + File.GetLastWriteTimeUtc(_videoFileName).Ticks + "|" + ClassicSelectedAudioIndex() + "|" + Configuration.Settings.General.FFmpegUseCenterChannelOnly : null;
         private void SwapWaveform(WavePeakData peaks)
         {
             var zoom = audioVisualizer.ZoomFactor; var start = audioVisualizer.StartPositionSeconds;
@@ -80,11 +114,13 @@ namespace Nikse.SubtitleEdit.Forms
                     await ClassicMediaJobs.Render("-i " + ClassicMediaJobs.Q(source) + " -map 0:a:" + index + " -vn -af aresample=async=1:first_pts=0 -ar 16000 -ac 1 -c:a pcm_s16le", wave, token);
                     var speechWave = await ClassicSpeechExtras.IsolateAsync(wave, job, ClassicSpeechOptions.Load().Variant, token, new Progress<SpeechProgress>(p => { if (!IsDisposed && !Disposing && _speechWaveJob == operation) ShowStatus(p.Message); }));
                     var staged = Path.Combine(job, "peaks.dat");
-                    await Task.Run(() => { using (var generator = new WavePeakGenerator(speechWave)) generator.GeneratePeaks(0, staged); }, token);
+                    await Task.Run(() => { using (var generator = new WavePeakGenerator(speechWave)) generator.GeneratePeaks(MediaTimeline.ForFile(source).OffsetMilliseconds, staged); }, token);
                     token.ThrowIfCancellationRequested(); Directory.CreateDirectory(Path.GetDirectoryName(peak)); File.Copy(staged, peak, true);
                 }
-                token.ThrowIfCancellationRequested(); if (IsDisposed || identity != SpeechWaveIdentity() || !_speechWaveMenu.Checked) return;
-                _regularWavePeaks = audioVisualizer.WavePeaks; _speechWavePeaks = WavePeakData.FromDisk(peak); SwapWaveform(_speechWavePeaks);
+                var speechPeaks = await Task.Run(() => WavePeakData.FromDisk(peak), token);
+                if (token.IsCancellationRequested || IsDisposed || Disposing || operation != _speechWaveJob ||
+                    identity != SpeechWaveIdentity() || !_speechWaveMenu.Checked) return;
+                _regularWavePeaks = audioVisualizer.WavePeaks; _speechWavePeaks = speechPeaks; SwapWaveform(_speechWavePeaks);
                 ShowStatus(ClassicAssistedText.L("Осциллограмма речи готова", "Speech-only waveform ready"));
             }
             catch (OperationCanceledException) { }

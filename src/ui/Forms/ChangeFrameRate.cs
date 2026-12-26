@@ -1,6 +1,6 @@
 ﻿using Nikse.SubtitleEdit.Logic;
 using System;
-using System.Globalization;
+using Nikse.SubtitleEdit.Core.Common;
 using System.Windows.Forms;
 using Nikse.SubtitleEdit.Controls;
 using MessageBox = Nikse.SubtitleEdit.Forms.SeMsgBox.MessageBox;
@@ -9,6 +9,8 @@ namespace Nikse.SubtitleEdit.Forms
 {
     public sealed partial class ChangeFrameRate : PositionAndSizeForm
     {
+        private double? _autoFrom;
+        private double? _autoTo;
         public double OldFrameRate { get; set; }
         public double NewFrameRate { get; set; }
 
@@ -20,6 +22,8 @@ namespace Nikse.SubtitleEdit.Forms
 
             InitializeCombobox(comboBoxFrameRateFrom);
             InitializeCombobox(comboBoxFrameRateTo);
+            comboBoxFrameRateFrom.Leave += CommitRate;
+            comboBoxFrameRateTo.Leave += CommitRate;
 
             var language = LanguageSettings.Current.ChangeFrameRate;
             Text = language.Title;
@@ -35,12 +39,37 @@ namespace Nikse.SubtitleEdit.Forms
         {
             comboBox.BeginUpdate();
             comboBox.Items.Clear();
-            comboBox.Items.Add(23.976);
-            comboBox.Items.Add(24.0);
-            comboBox.Items.Add(25.0);
-            comboBox.Items.Add(29.97);
-            comboBox.Items.Add(30);
+            foreach (var rate in FrameRateHelper.StandardRates)
+            {
+                comboBox.Items.Add(rate);
+            }
             comboBox.EndUpdate();
+        }
+
+        private void IncludeRate(double rate)
+        {
+            var items = comboBoxFrameRateFrom.Items;
+            int index = 0;
+            while (index < items.Count && (double)items[index] < rate)
+            {
+                index++;
+            }
+
+            if (index == items.Count || (double)items[index] != rate)
+            {
+                items.Insert(index, rate);
+                comboBoxFrameRateTo.Items.Insert(index, rate);
+            }
+        }
+
+        private void CommitRate(object sender, EventArgs e)
+        {
+            var box = (NikseComboBox)sender;
+            if (FrameRateHelper.TryParseTypedFrameRate(box.Text, out var rate))
+            {
+                IncludeRate(rate);
+                box.Text = rate.ToString("0.###");
+            }
         }
 
         private void FormChangeFrameRate_KeyDown(object sender, KeyEventArgs e)
@@ -51,9 +80,61 @@ namespace Nikse.SubtitleEdit.Forms
             }
         }
 
-        public void Initialize(string fromFrameRate)
+        public void Initialize(string fromFrameRate, string videoFileName = null, double videoRate = 0)
         {
-            comboBoxFrameRateFrom.Text = fromFrameRate;
+            var tools = Configuration.Settings.Tools;
+            var from = tools.ChangeFrameRateFrom;
+            if (FrameRateHelper.TryParseTypedFrameRate(fromFrameRate, out var current))
+            {
+                from = current;
+                _autoFrom = current;
+            }
+
+            if (!string.IsNullOrEmpty(videoFileName) && videoRate > 0)
+            {
+                videoRate = Math.Round(videoRate, 3);
+                if (!_autoFrom.HasValue)
+                {
+                    from = videoRate;
+                    _autoFrom = from;
+                }
+
+                var lineHeight = Font.Height + 7;
+                ClientSize = new System.Drawing.Size(ClientSize.Width, ClientSize.Height + lineHeight);
+                foreach (Control control in Controls)
+                {
+                    if (control != labelInfo)
+                    {
+                        control.Top += lineHeight;
+                    }
+                }
+
+                var video = new Label
+                {
+                    Name = "videoFrameRateInfo",
+                    AutoEllipsis = true,
+                    UseMnemonic = false,
+                    Text = $"{videoRate:0.###} fps  ·  {System.IO.Path.GetFileName(videoFileName)}",
+                };
+                video.SetBounds(labelInfo.Left, labelInfo.Bottom, ClientSize.Width - 2 * labelInfo.Left, lineHeight);
+                Controls.Add(video);
+                IncludeRate(videoRate);
+            }
+
+            var to = tools.ChangeFrameRateTo;
+            if (Math.Abs(from - to) < 0.001)
+            {
+                to = Math.Abs(from - 25) < 0.01 ? 23.976 : 25;
+                _autoTo = to;
+            }
+
+            foreach (var rate in new[] { from, to })
+            {
+                IncludeRate(rate);
+            }
+
+            comboBoxFrameRateFrom.Text = from.ToString("0.###");
+            comboBoxFrameRateTo.Text = to.ToString("0.###");
         }
 
         private string GetFrameRateFromVideoFile(string oldFrameRate)
@@ -67,7 +148,12 @@ namespace Nikse.SubtitleEdit.Forms
                 var info = UiUtil.GetVideoInfo(openFileDialog1.FileName);
                 if (info?.Success == true)
                 {
-                    return Math.Round(info.FramesPerSecond, 3).ToString();
+                    var rate = Math.Round(info.FramesPerSecond, 3);
+                    if (rate > 0)
+                    {
+                        IncludeRate(rate);
+                        return rate.ToString("0.###");
+                    }
                 }
             }
             return oldFrameRate;
@@ -85,15 +171,17 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ButtonOkClick(object sender, EventArgs e)
         {
-            if (comboBoxFrameRateFrom.Text.Trim() == comboBoxFrameRateTo.Text.Trim())
+            if (FrameRateHelper.TryParseTypedFrameRate(comboBoxFrameRateFrom.Text, out var from) &&
+                FrameRateHelper.TryParseTypedFrameRate(comboBoxFrameRateTo.Text, out var to))
             {
-                MessageBox.Show(LanguageSettings.Current.ChangeFrameRate.FrameRateNotChanged);
-                return;
-            }
+                if (from == to)
+                {
+                    MessageBox.Show(LanguageSettings.Current.ChangeFrameRate.FrameRateNotChanged);
+                    return;
+                }
 
-            if (double.TryParse(comboBoxFrameRateFrom.Text.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var from) &&
-                double.TryParse(comboBoxFrameRateTo.Text.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var to))
-            {
+                if (from != _autoFrom) Configuration.Settings.Tools.ChangeFrameRateFrom = from;
+                if (to != _autoTo) Configuration.Settings.Tools.ChangeFrameRateTo = to;
                 OldFrameRate = from;
                 NewFrameRate = to;
                 DialogResult = DialogResult.OK;

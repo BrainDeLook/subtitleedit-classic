@@ -61,6 +61,8 @@ namespace Nikse.SubtitleEdit.Forms
             public List<IBinaryParagraphWithPosition> BinaryParagraphs { get; set; }
             public string TargetFileName { get; set; }
             public Subtitle TranslationIdentity { get; set; }
+            public ForcedCuesMode ForcedCues { get; set; }
+            public bool BilingualMerged { get; set; }
             public ThreadDoWorkParameter Copy() => (ThreadDoWorkParameter)MemberwiseClone();
 
             public ThreadDoWorkParameter(
@@ -121,6 +123,9 @@ namespace Nikse.SubtitleEdit.Forms
         public static string FcpImageSubtitle => "FCP-image";
         private string _customTextTemplate;
         private readonly DurationsBridgeGaps _bridgeGaps;
+        private readonly NikseUpDown _sameTextGap = new NikseUpDown { Name = "sameTextGap", Maximum = 10000, Width = 75 };
+        private readonly CheckBox _sameTextIncrement = new CheckBox { Name = "sameTextIncrement", AutoSize = true };
+        private readonly CheckBox _sameTextRollUp = new CheckBox { Name = "sameTextRollUp", AutoSize = true };
         private const int ConvertMaxFileSize = 1024 * 1024 * 10; // 10 MB
         private Dictionary<string, List<BluRaySupParser.PcsData>> _bdLookup = new Dictionary<string, List<BluRaySupParser.PcsData>>();
         private Dictionary<string, List<IBinaryParagraphWithPosition>> _binaryParagraphLookup = new Dictionary<string, List<IBinaryParagraphWithPosition>>();
@@ -229,17 +234,11 @@ namespace Nikse.SubtitleEdit.Forms
 
             timeUpDownAdjust.MaskedTextBox.Text = "000000000";
 
-            comboBoxFrameRateFrom.Items.Add(23.976);
-            comboBoxFrameRateFrom.Items.Add(24.0);
-            comboBoxFrameRateFrom.Items.Add(25.0);
-            comboBoxFrameRateFrom.Items.Add(29.97);
-            comboBoxFrameRateFrom.Items.Add(30.0);
-
-            comboBoxFrameRateTo.Items.Add(23.976);
-            comboBoxFrameRateTo.Items.Add(24.0);
-            comboBoxFrameRateTo.Items.Add(25.0);
-            comboBoxFrameRateTo.Items.Add(29.97);
-            comboBoxFrameRateTo.Items.Add(30.0);
+            foreach (var rate in FrameRateHelper.StandardRates)
+            {
+                comboBoxFrameRateFrom.Items.Add(rate);
+                comboBoxFrameRateTo.Items.Add(rate);
+            }
 
             UiUtil.FixLargeFonts(this, buttonCancel);
 
@@ -265,6 +264,11 @@ namespace Nikse.SubtitleEdit.Forms
             formatNames.Add(LanguageSettings.Current.ExportCustomText.Title);
             formatNames.Add(LanguageSettings.Current.VobSubOcr.ImagesWithTimeCodesInFileName.Trim('.'));
             UiUtil.InitializeSubtitleFormatComboBox(comboBoxSubtitleFormats, formatNames, Configuration.Settings.Tools.BatchConvertFormat);
+            comboBoxSubtitleFormats.DropDown += (_, _) =>
+            {
+                var width = formatNames.Select(name => TextRenderer.MeasureText(name, comboBoxSubtitleFormats.Font).Width).DefaultIfEmpty().Max();
+                comboBoxSubtitleFormats.DropDownWidth = Math.Max(comboBoxSubtitleFormats.Width, width + SystemInformation.VerticalScrollBarWidth);
+            };
 
             UiUtil.InitializeTextEncodingComboBox(comboBoxEncoding);
             comboBoxEncoding.Items.Add(new TextEncoding(Encoding.UTF8, l.TryToUseSourceEncoding));
@@ -306,6 +310,10 @@ namespace Nikse.SubtitleEdit.Forms
             groupBoxChangeCasing.Text = LanguageSettings.Current.ChangeCasing.ChangeCasingTo;
             radioButtonNormal.Text = LanguageSettings.Current.ChangeCasing.NormalCasing;
             checkBoxFixNames.Text = LanguageSettings.Current.ChangeCasing.FixNamesCasing;
+            if (checkBoxFixNames.Text.StartsWith("Fix names casing (", StringComparison.Ordinal))
+            {
+                checkBoxFixNames.Text = "Fix names casing";
+            }
             checkBoxOnlyAllUpper.Text = LanguageSettings.Current.ChangeCasing.OnlyChangeAllUppercaseLines;
             checkBoxProperCaseOnlyUpper.Text = LanguageSettings.Current.ChangeCasing.OnlyChangeAllUppercaseLines;
             radioButtonFixOnlyNames.Text = LanguageSettings.Current.ChangeCasing.FixOnlyNamesCasing;
@@ -468,6 +476,18 @@ namespace Nikse.SubtitleEdit.Forms
 
             checkBoxOnlyContinuationLines.Checked = Configuration.Settings.Tools.MergeShortLinesOnlyContinuous;
 
+            var sameText = new GroupBox { Text = LanguageSettings.Current.MergeDoubleLines.Title, Visible = false };
+            var layout = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
+            layout.Controls.Add(new Label { Text = LanguageSettings.Current.MergeDoubleLines.MaxMillisecondsBetweenLines, AutoSize = true });
+            _sameTextGap.Value = Configuration.Settings.Tools.MergeLinesWithSameTextMaxMs;
+            _sameTextIncrement.Text = LanguageSettings.Current.MergeDoubleLines.IncludeIncrementing;
+            _sameTextIncrement.Checked = Configuration.Settings.Tools.MergeLinesWithSameTextIncrement;
+            _sameTextRollUp.Text = ClassicLocalization.Text("Бегущие строки (Roll-up)", "Include roll-up captions");
+            _sameTextRollUp.Checked = Configuration.Settings.Tools.MergeLinesWithSameTextRollUp;
+            layout.Controls.AddRange(new Control[] { _sameTextGap, _sameTextIncrement, _sameTextRollUp });
+            sameText.Controls.Add(layout);
+            groupBoxConvertOptions.Controls.Add(sameText);
+
             groupBoxMergeSameTimeCodes.Text = LanguageSettings.Current.MergeTextWithSameTimeCodes.Title;
             labelMergeSameTimeCodesMaxDifference.Text = LanguageSettings.Current.MergeTextWithSameTimeCodes.MaxDifferenceMilliseconds;
             checkBoxMergeSameTimeCodesMakeDialog.Text = LanguageSettings.Current.MergeTextWithSameTimeCodes.MakeDialog;
@@ -499,6 +519,21 @@ namespace Nikse.SubtitleEdit.Forms
             checkBoxApplyDurationLimitsMinDuration.Text = LanguageSettings.Current.Settings.DurationMinimumMilliseconds;
             checkBoxApplyDurationLimitsMaxDuration.Text = LanguageSettings.Current.Settings.DurationMaximumMilliseconds;
             checkBoxApplyDurationLimitsCheckShotChanges.Text = LanguageSettings.Current.ApplyDurationLimits.BatchCheckShotChanges;
+            if (Configuration.Settings.General.Language?.StartsWith("ru", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                checkBoxApplyDurationLimitsCheckShotChanges.Text = "Учитывать смены планов";
+                checkBoxAdjustDurationCheckShotChanges.Text = "Учитывать смены планов";
+                checkBoxFontSize.Text = "Масштабировать шрифт";
+                checkBoxOnlyContinuationLines.Text = "Только строки с многоточием";
+                checkBoxFixNames.Text = "Исправить регистр имён";
+                checkBoxOnlyAllUpper.Text = "Только строки из заглавных букв";
+                checkBoxProperCaseOnlyUpper.Text = "Только строки из заглавных букв";
+                checkBoxEnforceDurationLimits.Text = "Соблюдать пределы длительности";
+                checkBoxBeautifyTimeCodesAlignTimeCodes.Text = "Выровнять по кадрам";
+                checkBoxBeautifyTimeCodesUseExactTimeCodes.Text = "Точные тайм-коды, если доступны";
+                checkBoxBeautifyTimeCodesSnapToShotChanges.Text = "Привязать к сменам планов";
+            }
+
             checkBoxApplyDurationLimitsMinDuration.Checked = Configuration.Settings.Tools.ApplyMinimumDurationLimit;
             checkBoxApplyDurationLimitsMaxDuration.Checked = Configuration.Settings.Tools.ApplyMaximumDurationLimit;
             checkBoxApplyDurationLimitsCheckShotChanges.Checked = Configuration.Settings.Tools.ApplyMinimumDurationLimitCheckShotChanges;
@@ -634,6 +669,7 @@ namespace Nikse.SubtitleEdit.Forms
                     Text = LanguageSettings.Current.MergeDoubleLines.Title,
                     Checked = Configuration.Settings.Tools.BatchConvertMergeSameText,
                     Action = CommandLineConverter.BatchAction.MergeSameTexts,
+                    Control = sameText,
                 },
                 new FixActionItem
                 {
@@ -748,11 +784,13 @@ namespace Nikse.SubtitleEdit.Forms
                 new LmStudioTranslate(),
                 new NoLanguageLeftBehindServe(),
                 new NoLanguageLeftBehindApi(),
+                new DeepLTranslate(),
             };
             _autoTranslatorEngines.AddRange(ClassicNewTranslator.Ids.Select(id=>new ClassicNewTranslator(id)));
             InitializeClassicBatchTranslation();
             InitializeClassicBatchErrors();
             InitializeClassicBatch53();
+            InitializeClassicBatchLineFilters();
             nikseComboBoxEngine.Items.Clear();
             nikseComboBoxEngine.Items.AddItems(_autoTranslatorEngines.Select(p => p.Name));
             nikseComboBoxEngine.SelectedIndex = 0;
@@ -799,10 +837,9 @@ namespace Nikse.SubtitleEdit.Forms
                     Cursor = Cursors.WaitCursor;
                     labelStatus.Text = LanguageSettings.Current.General.PleaseWait;
                     listViewInputFiles.BeginUpdate();
-                    foreach (var fileName in openFileDialog1.FileNames)
+                    foreach (var input in PrefetchBatchSubtitles(openFileDialog1.FileNames))
                     {
-                        AddInputFile(fileName);
-                        Application.DoEvents();
+                        AddInputFile(input.FileName, input.Subtitle);
                     }
                 }
                 finally
@@ -816,8 +853,18 @@ namespace Nikse.SubtitleEdit.Forms
             buttonInputBrowse.Enabled = true;
         }
 
-        private void AddInputFile(string fileName)
+        private void AddInputFile(string fileName, Subtitle preloaded = null)
         {
+            if (Path.GetExtension(fileName).Equals(".idx", StringComparison.OrdinalIgnoreCase))
+            {
+                var subFile = Path.ChangeExtension(fileName, ".sub");
+                if (File.Exists(subFile) && FileUtil.IsVobSub(subFile))
+                {
+                    fileName = subFile;
+                    preloaded = null;
+                }
+            }
+
             _errors = 0;
             labelError.Visible = false;
 
@@ -853,15 +900,20 @@ namespace Nikse.SubtitleEdit.Forms
                 var isMp4 = false;
                 var mp4Files = new List<string>();
 
-                SubtitleFormat format = null;
-                var sub = new Subtitle();
-                if (fi.Length < ConvertMaxFileSize)
+                var sub = preloaded ?? new Subtitle();
+                var format = preloaded?.OriginalFormat;
+                if (format != null && _cache.Count < 100 && !_cache.ContainsKey(fileName))
                 {
-                    if (!FileUtil.IsBluRaySup(fileName) && !FileUtil.IsVobSub(fileName) &&
+                    _cache.Add(fileName, sub);
+                }
+
+                if (format == null && fi.Length < ConvertMaxFileSize)
+                {
+                    if (!FileUtil.IsBluRaySup(fileName) && !FileUtil.IsVobSub(fileName) && !FileUtil.IsSpDvdSup(fileName) &&
                         !((ext == ".mkv" || ext == ".mks") && FileUtil.IsMatroskaFile(fileName)) &&
-                        ext != ".mp4" && ext != ".mv4" && ext != ".m4s")
+                        !MP4Parser.SupportsExtension(ext))
                     {
-                        format = sub.LoadSubtitle(fileName, out var sub2, null);
+                        format = sub.LoadSubtitle(fileName, out var encoding, null, out var linesRead);
                         if (format != null && !_cache.ContainsKey(fileName) && _cache.Count < 100)
                         {
                             _cache.Add(fileName, sub);
@@ -888,8 +940,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                         if (format == null)
                         {
-                            var encoding = LanguageAutoDetect.GetEncodingFromFile(fileName);
-                            var lines = FileUtil.ReadAllTextShared(fileName, encoding).SplitToLines();
+                            var lines = linesRead ?? FileUtil.ReadAllTextShared(fileName, encoding).SplitToLines();
                             foreach (var f in SubtitleFormat.GetTextOtherFormats())
                             {
                                 if (f.IsMine(lines, fileName))
@@ -918,6 +969,10 @@ namespace Nikse.SubtitleEdit.Forms
                     else if (FileUtil.IsVobSub(fileName))
                     {
                         item.SubItems.Add("VobSub");
+                    }
+                    else if (FileUtil.IsSpDvdSup(fileName))
+                    {
+                        item.SubItems.Add("DVD SUP");
                     }
                     else if (ext == ".mkv" || ext == ".mks")
                     {
@@ -965,7 +1020,7 @@ namespace Nikse.SubtitleEdit.Forms
                             item.SubItems.Add(LanguageSettings.Current.UnknownSubtitle.Title);
                         }
                     }
-                    else if (ext == ".mp4" || ext == ".m4v" || ext == ".m4s")
+                    else if (MP4Parser.SupportsExtension(ext))
                     {
                         isMp4 = true;
                         var mp4Parser = new MP4Parser(fileName);
@@ -977,7 +1032,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                         foreach (var track in mp4SubtitleTracks)
                         {
-                            if (track.Mdia.IsTextSubtitle || track.Mdia.IsClosedCaption)
+                            if (track.Mdia.IsTextSubtitle || track.Mdia.IsClosedCaption || track.Mdia.IsVobSubSubtitle)
                             {
                                 mp4Files.Add($"MP4/#{mp4SubtitleTracks.IndexOf(track)} {track.Mdia.HandlerType} - {track.Mdia.Mdhd.Iso639ThreeLetterCode ?? track.Mdia.Mdhd.LanguageString}");
                             }
@@ -1037,6 +1092,25 @@ namespace Nikse.SubtitleEdit.Forms
                             item.SubItems.Add($"Matroska/{mkvSubFormat.Key} - {lang}");
                             item.SubItems.Add("-");
                             listViewInputFiles.Items.Add(item);
+                        }
+                    }
+                }
+                else if (item.SubItems[2].Text == "VobSub" && File.Exists(Path.ChangeExtension(fileName, ".idx")))
+                {
+                    var vobIndex = new Core.VobSub.Idx(Path.ChangeExtension(fileName, ".idx"));
+                    var vobTracks = vobIndex.IdxParagraphs.GroupBy(paragraph => paragraph.TrackIndex).ToArray();
+                    if (vobTracks.Length <= 1)
+                    {
+                        listViewInputFiles.Items.Add(item);
+                    }
+                    else
+                    {
+                        foreach (var track in vobTracks)
+                        {
+                            var row = (ListViewItem)item.Clone();
+                            row.Tag = (track.Key, track.First().LanguageCode);
+                            row.SubItems[2].Text = "VobSub · #" + (track.Key + 1) + " · " + track.First().LanguageCode;
+                            listViewInputFiles.Items.Add(row);
                         }
                     }
                 }
@@ -1176,15 +1250,16 @@ namespace Nikse.SubtitleEdit.Forms
                 var fileNames = (string[])e.Data.GetData(DataFormats.FileDrop);
                 labelStatus.Text = LanguageSettings.Current.General.PleaseWait;
                 listViewInputFiles.BeginUpdate();
-                foreach (var fileName in fileNames)
+                foreach (var input in PrefetchBatchSubtitles(fileNames))
                 {
+                    var fileName = input.FileName;
                     if (FileUtil.IsDirectory(fileName))
                     {
                         SearchFolder(fileName);
                     }
                     else
                     {
-                        AddInputFile(fileName);
+                        AddInputFile(fileName, input.Subtitle);
                     }
                 }
             }
@@ -1197,18 +1272,20 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void radioButtonSpeedCustom_CheckedChanged(object sender, EventArgs e)
         {
-            numericUpDownPercent.Enabled = true;
+            if (radioButtonSpeedCustom.Checked) numericUpDownPercent.Enabled = true;
         }
 
         private void radioButtonSpeedFromDropFrame_CheckedChanged(object sender, EventArgs e)
         {
-            numericUpDownPercent.Value = Convert.ToDecimal(099.98887);
+            if (!radioButtonSpeedFromDropFrame.Checked) return;
+            numericUpDownPercent.Value = 100.1001m;
             numericUpDownPercent.Enabled = false;
         }
 
         private void radioButtonToDropFrame_CheckedChanged(object sender, EventArgs e)
         {
-            numericUpDownPercent.Value = Convert.ToDecimal(100.1001001);
+            if (!radioButtonToDropFrame.Checked) return;
+            numericUpDownPercent.Value = 99.9001m;
             numericUpDownPercent.Enabled = false;
         }
 
@@ -1316,6 +1393,9 @@ namespace Nikse.SubtitleEdit.Forms
             progressBar1.Value = 0;
             progressBar1.Visible = progressBar1.Maximum > 2;
             var toFormat = ComboBoxSubtitleFormatText;
+            var imageOcrForcedCues = IsClassicOcrTextTarget(toFormat)
+                ? ClassicEditorPreferences.Load().BatchOcrForcedCues
+                : ForcedCuesMode.All;
             SetControlState(false);
 
             _count = 0;
@@ -1326,6 +1406,9 @@ namespace Nikse.SubtitleEdit.Forms
 
             listViewInputFiles.BeginUpdate();
             _batch53PriorStatuses.Clear();
+            _translationOutputs = IsActionEnabled(CommandLineConverter.BatchAction.AutoTranslate)
+                ? new BatchOutputNames(listViewInputFiles.Items.Cast<ListViewItem>().Select(item => item.Text))
+                : null;
             foreach (ListViewItem item in listViewInputFiles.Items)
             {
                 _batch53PriorStatuses[item] = item.SubItems[3].Text;
@@ -1347,7 +1430,7 @@ namespace Nikse.SubtitleEdit.Forms
                     SubtitleFormat fromFormat = null;
                     var sub = new Subtitle();
                     var fi = new FileInfo(fileName);
-                    if (fi.Length < ConvertMaxFileSize && !FileUtil.IsBluRaySup(fileName) && !FileUtil.IsVobSub(fileName) && !FileUtil.IsMatroskaFile(fileName))
+                    if (fi.Length < ConvertMaxFileSize && !FileUtil.IsBluRaySup(fileName) && !FileUtil.IsVobSub(fileName) && !FileUtil.IsSpDvdSup(fileName) && !FileUtil.IsMatroskaFile(fileName))
                     {
                         var allowCache = !(radioButtonSaveInSourceFolder.Checked && checkBoxOverwrite.Checked);
                         if (allowCache && _cache.TryGetValue(fileName, out var sub2))
@@ -1429,6 +1512,8 @@ namespace Nikse.SubtitleEdit.Forms
                     var isMatroska = false;
                     var isTs = false;
                     var isMp4 = false;
+                    var imageOcr = false;
+                    var isDvdSup = fromFormat == null && FileUtil.IsSpDvdSup(fileName);
                     if (fromFormat == null &&
                         (fileName.EndsWith(".sup", StringComparison.OrdinalIgnoreCase) ||
                         fileName.EndsWith(".sub", StringComparison.OrdinalIgnoreCase)) &&
@@ -1456,12 +1541,12 @@ namespace Nikse.SubtitleEdit.Forms
                         isTs = true;
                     }
                     else if (fromFormat == null &&
-                             (fileName.EndsWith(".mp4") || fileName.EndsWith(".m4v") || fileName.EndsWith(".m4s")))
+                             MP4Parser.SupportsExtension(Path.GetExtension(fileName)))
                     {
                         isMp4 = true;
                     }
 
-                    if (fromFormat == null && bluRaySubtitles.Count == 0 && !isVobSub && !isMatroska && !isTs && !isMp4)
+                    if (fromFormat == null && bluRaySubtitles.Count == 0 && !isVobSub && !isMatroska && !isTs && !isMp4 && !isDvdSup)
                     {
                         _errors++;
                         IncrementAndShowProgress();
@@ -1499,6 +1584,7 @@ namespace Nikse.SubtitleEdit.Forms
                                                         vobSubOcr.FileName = Path.GetFileName(fileName);
                                                         vobSubOcr.InitializeBatch(vobSubs, idx.Palette, Configuration.Settings.VobSubOcr, fileName, false, track.Language, _ocrEngine, _cancellationTokenSource.Token);
                                                         sub = vobSubOcr.SubtitleFromOcr;
+                                                        imageOcr = true;
                                                     }
                                                 }
 
@@ -1552,6 +1638,7 @@ namespace Nikse.SubtitleEdit.Forms
                                                             vobSubOcr.FileName = Path.GetFileName(fileName);
                                                             vobSubOcr.InitializeBatch(bluRaySubtitles, Configuration.Settings.VobSubOcr, fileName, false, track.Language, _ocrEngine, _cancellationTokenSource.Token);
                                                             sub = vobSubOcr.SubtitleFromOcr;
+                                                            imageOcr = true;
                                                         }
                                                     }
                                                 }
@@ -1596,6 +1683,7 @@ namespace Nikse.SubtitleEdit.Forms
                                                             //TODO: fix
                                                             vobSubOcr.InitializeBatch(binaryParagraphs.Cast<IBinaryParagraph>().ToList(), Configuration.Settings.VobSubOcr, fileName, false, track.Language, _ocrEngine, _cancellationTokenSource.Token);
                                                             sub = vobSubOcr.SubtitleFromOcr;
+                                                            imageOcr = true;
                                                         }
                                                     }
                                                 }
@@ -1683,12 +1771,35 @@ namespace Nikse.SubtitleEdit.Forms
                                     vobSubOcr.FileName = Path.GetFileName(fileName);
                                     vobSubOcr.InitializeBatch(bluRaySubtitles, Configuration.Settings.VobSubOcr, fileName, false, _batch53.OcrLanguage(fileName, _ocrLanguage), _ocrEngine, _cancellationTokenSource.Token);
                                     sub = vobSubOcr.SubtitleFromOcr;
+                                    imageOcr = true;
                                 }
+                            }
+                        }
+                        else if (isDvdSup || fromFormat is BdnXml && IsClassicOcrTextTarget(toFormat))
+                        {
+                            item.SubItems[3].Text = LanguageSettings.Current.BatchConvert.Ocr;
+                            using (var vobSubOcr = new VobSubOcr())
+                            {
+                                vobSubOcr.ProgressCallback = progress => item.SubItems[3].Text = LanguageSettings.Current.BatchConvert.Ocr + " " + progress;
+                                var ocrLanguage = _batch53.OcrLanguage(fileName, _ocrLanguage);
+                                if (isDvdSup)
+                                {
+                                    vobSubOcr.InitializeBatch(SpHeader.ReadFile(fileName), fileName, ocrLanguage, _ocrEngine, _cancellationTokenSource.Token);
+                                }
+                                else
+                                {
+                                    sub.FileName = fileName;
+                                    vobSubOcr.InitializeBatch(sub, ocrLanguage, _ocrEngine, _cancellationTokenSource.Token);
+                                }
+
+                                sub = vobSubOcr.SubtitleFromOcr;
+                                fromFormat = new SubRip();
+                                imageOcr = true;
                             }
                         }
                         else if (isVobSub && toFormat == LanguageSettings.Current.VobSubOcr.ImagesWithTimeCodesInFileName.Trim('.'))
                         {
-                            binaryParagraphs = GetBinaryParagraphsWithPositionFromVobSub(fileName);
+                            binaryParagraphs = GetBinaryParagraphsWithPositionFromVobSub(fileName, (item.Tag as ValueTuple<int, string>?)?.Item1);
 
                             item.SubItems[3].Text = LanguageSettings.Current.BatchConvert.Converted;
                         }
@@ -1706,8 +1817,22 @@ namespace Nikse.SubtitleEdit.Forms
                                         lastProgress = progress;
                                     }
                                 };
-                                vobSubOcr.InitializeBatch(fileName, Configuration.Settings.VobSubOcr, false, _ocrEngine, _batch53.OcrLanguage(fileName, _ocrLanguage), _cancellationTokenSource.Token);
+                                if (item.Tag is ValueTuple<int, string> selectedTrack)
+                                {
+                                    var parser = new VobSubParser(true);
+                                    parser.OpenSubIdx(fileName, Path.ChangeExtension(fileName, ".idx"), selectedTrack.Item1);
+                                    var language = _batch53.OcrLanguage(fileName,
+                                        string.IsNullOrEmpty(selectedTrack.Item2) ? _ocrLanguage : selectedTrack.Item2);
+                                    vobSubOcr.InitializeBatch(parser.MergeVobSubPacks(), parser.IdxPalette, Configuration.Settings.VobSubOcr,
+                                        fileName, false, language, _ocrEngine, _cancellationTokenSource.Token);
+                                }
+                                else
+                                {
+                                    vobSubOcr.InitializeBatch(fileName, Configuration.Settings.VobSubOcr, false, _ocrEngine,
+                                        _batch53.OcrLanguage(fileName, _ocrLanguage), _cancellationTokenSource.Token);
+                                }
                                 sub = vobSubOcr.SubtitleFromOcr;
+                                imageOcr = true;
                             }
                         }
                         else if (isTs)
@@ -1732,7 +1857,7 @@ namespace Nikse.SubtitleEdit.Forms
                             var targetEncoding = GetCurrentEncoding(fileName);
 
                             var targetFrameRate = 0.0;
-                            if (IsActionEnabled(CommandLineConverter.BatchAction.ChangeFrameRate) && double.TryParse(comboBoxFrameRateTo.Text.Replace(',', '.').Replace(CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator, "."), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var toFrameRate))
+                            if (IsActionEnabled(CommandLineConverter.BatchAction.ChangeFrameRate) && FrameRateHelper.TryParseTypedFrameRate(comboBoxFrameRateTo.Text, out var toFrameRate))
                             {
                                 targetFrameRate = toFrameRate;
                             }
@@ -1783,21 +1908,6 @@ namespace Nikse.SubtitleEdit.Forms
                                         // apply fixes step 1
                                         subtitle = ApplyFixesStep1(subtitle, null);
 
-                                        if (IsActionEnabled(CommandLineConverter.BatchAction.AutoTranslate))
-                                        {
-                                            try
-                                            {
-                                                var res = RunAutoTranslate(subtitle);
-                                                subtitle = res.Subtitle;
-                                            }
-                                            catch (Exception exception)
-                                            {
-                                                SeLogger.Error(exception, "Batch translate failed");
-                                                item.SubItems[3].Text = "Translate failed";
-                                                _errors++;
-                                                continue;
-                                            }
-                                        }
 
                                         // apply fixes step 2
                                         var parameter = new ThreadDoWorkParameter(
@@ -1817,14 +1927,31 @@ namespace Nikse.SubtitleEdit.Forms
                                             toFormat,
                                             fromFormat,
                                             binaryParagraphs);
+                                        parameter.ForcedCues = imageOcrForcedCues;
+                                        if (IsActionEnabled(CommandLineConverter.BatchAction.AutoTranslate))
+                                        {
+                                            try
+                                            {
+                                                var res = RunAutoTranslate(parameter);
+                                                parameter.Subtitle = res.Subtitle; parameter.TranslationIdentity = res.Subtitle;
+                                            }
+                                            catch (Exception exception)
+                                            {
+                                                SeLogger.Error(exception, "Batch translate failed");
+                                                item.SubItems[3].Text = "Translate failed";
+                                                _errors++;
+                                                continue;
+                                            }
+                                        }
                                         parameter.ClassicBatchPlugins=_classicBatchPlugins;parameter.PluginCancellation=_cancellationTokenSource.Token;
-                            ApplyFixesStep2(parameter, Configuration.Settings.Tools.BatchConvertFixRtlMode);
-                            if(!string.IsNullOrEmpty(parameter.Error))throw new InvalidDataException(parameter.Error);
+                                        ApplyFixesStep2(parameter, Configuration.Settings.Tools.BatchConvertFixRtlMode);
+                                        if(!string.IsNullOrEmpty(parameter.Error))throw new InvalidDataException(parameter.Error);
 
                                         var preExt = TsToBluRaySup.GetFileNameEnding(programMapTableParser, id);
                                         var dummy = 0;
                                         PrepareClassicTsSave(parameter, preExt);
-                                        var saved = CommandLineConverter.BatchConvertSave(toFormat, TimeSpan.Zero, targetEncoding, outputFolder, parameter.TargetFileName, 0, ref dummy, ref dummy, SubtitleFormat.AllSubtitleFormats.ToList(), fileName, parameter.Subtitle, new SubRip(), null, overwrite, 0, targetFrameRate, null, new List<string>(), null, true, null, null, null, preExt, preserveSourceTimestamp: _batch53.PreserveSourceTimestamp, frameRateAlreadyAdjusted: true);
+                                        var saved = SaveClassicForcedCuesOutputs(parameter, (selection, forced) =>
+                                            CommandLineConverter.BatchConvertSave(toFormat, TimeSpan.Zero, targetEncoding, outputFolder, forced ? ClassicForcedTargetName(parameter, preExt) : parameter.TargetFileName, 0, ref dummy, ref dummy, SubtitleFormat.AllSubtitleFormats.ToList(), fileName, selection, parameter.SourceFormat ?? new SubRip(), null, overwrite, 0, targetFrameRate, null, new List<string>(), null, true, null, null, null, preExt, preserveSourceTimestamp: _batch53.PreserveSourceTimestamp, frameRateAlreadyAdjusted: true, reservedOutputs: _translationOutputs));
                                         if(saved) { RecordClassicBatchErrors(parameter.Subtitle,GetCurrentSubtitleFormat(),fileName+preExt); tsConvertedCount++; SaveClassicTsVariants(parameter); }
                                     }
                                 }
@@ -1842,21 +1969,6 @@ namespace Nikse.SubtitleEdit.Forms
                                     // apply fixes step 1
                                     subtitle = ApplyFixesStep1(subtitle, null);
 
-                                    if (IsActionEnabled(CommandLineConverter.BatchAction.AutoTranslate))
-                                    {
-                                        try
-                                        {
-                                            var res = RunAutoTranslate(subtitle);
-                                            subtitle = res.Subtitle;
-                                        }
-                                        catch (Exception exception)
-                                        {
-                                            SeLogger.Error(exception, "Batch translate failed");
-                                            item.SubItems[3].Text = "Translate failed";
-                                            _errors++;
-                                            continue;
-                                        }
-                                    }
 
                                     // apply fixes step 2
                                     var parameter = new ThreadDoWorkParameter(
@@ -1876,12 +1988,27 @@ namespace Nikse.SubtitleEdit.Forms
                                         toFormat,
                                         fromFormat,
                                         binaryParagraphs);
+                                    if (IsActionEnabled(CommandLineConverter.BatchAction.AutoTranslate))
+                                    {
+                                        try
+                                        {
+                                            var res = RunAutoTranslate(parameter);
+                                            parameter.Subtitle = res.Subtitle; parameter.TranslationIdentity = res.Subtitle;
+                                        }
+                                        catch (Exception exception)
+                                        {
+                                            SeLogger.Error(exception, "Batch translate failed");
+                                            item.SubItems[3].Text = "Translate failed";
+                                            _errors++;
+                                            continue;
+                                        }
+                                    }
                                     parameter.ClassicBatchPlugins=_classicBatchPlugins;parameter.PluginCancellation=_cancellationTokenSource.Token;
-                            ApplyFixesStep2(parameter, Configuration.Settings.Tools.BatchConvertFixRtlMode);
-                            if(!string.IsNullOrEmpty(parameter.Error))throw new InvalidDataException(parameter.Error);
+                                    ApplyFixesStep2(parameter, Configuration.Settings.Tools.BatchConvertFixRtlMode);
+                                    if(!string.IsNullOrEmpty(parameter.Error))throw new InvalidDataException(parameter.Error);
 
                                     PrepareClassicTsSave(parameter, preExt);
-                                        var saved = CommandLineConverter.BatchConvertSave(toFormat, TimeSpan.Zero, targetEncoding, outputFolder, parameter.TargetFileName, 0, ref dummy, ref dummy, SubtitleFormat.AllSubtitleFormats.ToList(), fileName, parameter.Subtitle, new SubRip(), null, overwrite, 0, targetFrameRate, null, new List<string>(), null, true, null, null, null, preExt, preserveSourceTimestamp: _batch53.PreserveSourceTimestamp, frameRateAlreadyAdjusted: true);
+                                        var saved = CommandLineConverter.BatchConvertSave(toFormat, TimeSpan.Zero, targetEncoding, outputFolder, parameter.TargetFileName, 0, ref dummy, ref dummy, SubtitleFormat.AllSubtitleFormats.ToList(), fileName, parameter.Subtitle, parameter.SourceFormat ?? new SubRip(), null, overwrite, 0, targetFrameRate, null, new List<string>(), null, true, null, null, null, preExt, preserveSourceTimestamp: _batch53.PreserveSourceTimestamp, frameRateAlreadyAdjusted: true, reservedOutputs: _translationOutputs);
                                     if(saved) { RecordClassicBatchErrors(parameter.Subtitle,GetCurrentSubtitleFormat(),fileName+preExt); tsConvertedCount++; SaveClassicTsVariants(parameter); }
                                 }
                             }
@@ -1907,12 +2034,28 @@ namespace Nikse.SubtitleEdit.Forms
                             {
                                 foreach (var track in mp4SubtitleTracks)
                                 {
-                                    if (track.Mdia.IsTextSubtitle || track.Mdia.IsClosedCaption)
+                                    if (track.Mdia.IsTextSubtitle || track.Mdia.IsClosedCaption || track.Mdia.IsVobSubSubtitle)
                                     {
                                         var language = track.Mdia.Mdhd.Iso639ThreeLetterCode ?? track.Mdia.Mdhd.LanguageString;
                                         if (trackId == $"MP4/#{mp4SubtitleTracks.IndexOf(track)} {track.Mdia.HandlerType} - {language}")
                                         {
-                                            sub.Paragraphs.AddRange(track.Mdia.Minf.Stbl.GetParagraphs());
+                                            if (track.Mdia.IsVobSubSubtitle)
+                                            {
+                                                item.SubItems[3].Text = LanguageSettings.Current.BatchConvert.Ocr;
+                                                using (var vobSubOcr = new VobSubOcr())
+                                                {
+                                                    vobSubOcr.ProgressCallback = progress => item.SubItems[3].Text = LanguageSettings.Current.BatchConvert.Ocr + " " + progress;
+                                                    vobSubOcr.InitializeBatch(VobSubOcr.ReadMp4ImageCues(track), fileName, _batch53.OcrLanguage(fileName, language), _ocrEngine, _cancellationTokenSource.Token);
+                                                    sub = vobSubOcr.SubtitleFromOcr;
+                                                }
+                                                imageOcr = true;
+                                            }
+                                            else
+                                            {
+                                                sub.Paragraphs.AddRange(track.Mdia.Minf.Stbl.GetParagraphs());
+                                            }
+
+                                            fromFormat = new SubRip();
                                             mp4Found = true;
                                             fileName = fileName.Substring(0, fileName.LastIndexOf('.')) + "." + GetMp4Language(language) + "mp4";
                                             break;
@@ -1979,17 +2122,27 @@ namespace Nikse.SubtitleEdit.Forms
                                 toFormat,
                                 fromFormat,
                                 binaryParagraphs);
+                            parameter.ForcedCues = imageOcr ? imageOcrForcedCues : ForcedCuesMode.All;
+                            var translationInput = parameter.FileName;
+                            if (isVobSub && item.Tag is ValueTuple<int, string> outputTrack)
+                            {
+                                var trackSuffix = ".track-" + (outputTrack.Item1 + 1).ToString(CultureInfo.InvariantCulture);
+                                var languageSuffix = outputTrack.Item2?.Length == 2 && outputTrack.Item2.All(char.IsLetter)
+                                    ? "." + outputTrack.Item2.ToLowerInvariant() : string.Empty;
+                                translationInput = Path.Combine(Path.GetDirectoryName(fileName), Path.GetFileNameWithoutExtension(fileName) +
+                                    trackSuffix + languageSuffix + parameter.Format.Extension);
+                                parameter.TargetFileName = Path.GetFileName(translationInput);
+                            }
 
                             if (IsActionEnabled(CommandLineConverter.BatchAction.AutoTranslate))
                             {
                                 try
                                 {
-                                    var res = RunAutoTranslate(parameter.Subtitle);
+                                    var res = RunAutoTranslate(parameter);
                                     parameter.Subtitle = res.Subtitle;
                                     parameter.TranslationIdentity = res.Subtitle;
 
-                                    var newFileName = FileNameHelper.GetFileNameWithTargetLanguage(parameter.FileName, null, null, parameter.Format, res.Source.TwoLetterIsoLanguageName, res.Target.TwoLetterIsoLanguageName);
-                                    parameter.TargetFileName = newFileName;
+                                    parameter.TargetFileName = BatchTranslationFileName(parameter, res, translationInput);
                                 }
                                 catch (Exception exception)
                                 {
@@ -2068,9 +2221,16 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             if (_batch53Target != null) target = _batch53Target;
+            if (string.Equals(source.Code, target.Code, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
             if(_autoTranslator is ClassicNewTranslator modern)
                 return new TranslateResult{Source=source,Target=target,Subtitle=RunClassicBatchTranslation(subtitle,modern,source.Code,target.Code)};
 
+            var retrySettings = Configuration.Settings.Tools;
+            using var retryPolicy = Nikse.SubtitleEdit.Core.Http.ClassicHttpRetry.Configure(
+                retrySettings.AutoTranslateRetryCount, retrySettings.AutoTranslateRetryDelaySeconds);
             var forceSingleLineMode =
                 _autoTranslator.Name == NoLanguageLeftBehindApi.StaticName ||  // NLLB seems to miss some text...
                 _autoTranslator.Name == NoLanguageLeftBehindServe.StaticName ||  // NLLB seems to miss some text...
@@ -2082,9 +2242,9 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
 
-            if (_autoTranslator.Name == LmStudioTranslate.StaticName && !string.IsNullOrEmpty(nikseComboBoxTranslateModel.Text))
+            if (_autoTranslator.Name == LmStudioTranslate.StaticName)
             {
-                Configuration.Settings.Tools.LmStudioModel = nikseComboBoxTranslateModel.Text;
+                Configuration.Settings.Tools.LmStudioModel = nikseComboBoxTranslateModel.Text.Trim();
             }
 
             _autoTranslator.Initialize();
@@ -2135,12 +2295,12 @@ namespace Nikse.SubtitleEdit.Forms
             };
         }
 
-        private List<IBinaryParagraphWithPosition> GetBinaryParagraphsWithPositionFromVobSub(string fileName)
+        private List<IBinaryParagraphWithPosition> GetBinaryParagraphsWithPositionFromVobSub(string fileName, int? track = null)
         {
             var binSubtitles = new List<IBinaryParagraphWithPosition>();
             var vobSubParser = new VobSubParser(true);
             var idxFileName = Path.ChangeExtension(fileName, ".idx");
-            vobSubParser.OpenSubIdx(fileName, idxFileName);
+            vobSubParser.OpenSubIdx(fileName, idxFileName, track);
             var vobSubMergedPackList = vobSubParser.MergeVobSubPacks();
             var palette = vobSubParser.IdxPalette;
             vobSubParser.VobSubPacks.Clear();
@@ -2260,7 +2420,7 @@ namespace Nikse.SubtitleEdit.Forms
             sub = ApplyClassicBatchTextTools(sub);
             if (IsActionEnabled(CommandLineConverter.BatchAction.BridgeGaps))
             {
-                Core.Forms.DurationsBridgeGaps.BridgeGaps(sub, _bridgeGaps.MinMsBetweenLines, !_bridgeGaps.PreviousSubtitleTakesAllTime, Configuration.Settings.Tools.BridgeGapMilliseconds, null, null, false);
+                Core.Forms.DurationsBridgeGaps.BridgeGaps(sub, _bridgeGaps.MinMsBetweenLines, _bridgeGaps.PercentForPrevious, _bridgeGaps.MaxGapMs, null, null, false);
             }
 
             if (IsActionEnabled(CommandLineConverter.BatchAction.ApplyDurationLimits))
@@ -2349,8 +2509,6 @@ namespace Nikse.SubtitleEdit.Forms
             var removeFormattingFontName = checkBoxRemoveFontName.Checked;
             var removeFormattingAlignment = checkBoxRemoveAlignment.Checked;
 
-            var prev = sub.GetParagraphOrDefault(0);
-            var first = true;
             var lang = LanguageAutoDetect.AutoDetectGoogleLanguage(sub);
             foreach (var p in sub.Paragraphs)
             {
@@ -2419,26 +2577,11 @@ namespace Nikse.SubtitleEdit.Forms
                     }
                 }
 
-                if (!numericUpDownPercent.Value.Equals(100) && IsActionEnabled(CommandLineConverter.BatchAction.ChangeSpeed))
+                if (numericUpDownPercent.Value != 100m && IsActionEnabled(CommandLineConverter.BatchAction.ChangeSpeed))
                 {
-                    var toSpeedPercentage = Convert.ToDouble(numericUpDownPercent.Value) / 100.0;
-                    p.StartTime.TotalMilliseconds = p.StartTime.TotalMilliseconds * toSpeedPercentage;
-                    p.EndTime.TotalMilliseconds = p.EndTime.TotalMilliseconds * toSpeedPercentage;
-
-                    if (first)
-                    {
-                        first = false;
-                    }
-                    else
-                    {
-                        if (prev.EndTime.TotalMilliseconds >= p.StartTime.TotalMilliseconds)
-                        {
-                            prev.EndTime.TotalMilliseconds = p.StartTime.TotalMilliseconds - 1;
-                        }
-                    }
+                    p.ScaleTimes(100.0 / (double)numericUpDownPercent.Value);
                 }
 
-                prev = p;
             }
 
             if (bluRaySubtitles == null || bluRaySubtitles.Count == 0)
@@ -2448,26 +2591,7 @@ namespace Nikse.SubtitleEdit.Forms
 
             if (IsActionEnabled(CommandLineConverter.BatchAction.RedoCasing))
             {
-                if (!radioButtonFixOnlyNames.Checked)
-                {
-                    new FixCasing(LanguageAutoDetect.AutoDetectGoogleLanguage(sub))
-                    {
-                        FixNormal = radioButtonNormal.Checked,
-                        FixNormalOnlyAllUppercase = checkBoxOnlyAllUpper.Checked,
-                        FixMakeUppercase = radioButtonUppercase.Checked,
-                        FixMakeLowercase = radioButtonLowercase.Checked,
-                        FixMakeProperCase = radioButtonProperCase.Checked,
-                        FixProperCaseOnlyAllUppercase = checkBoxProperCaseOnlyUpper.Checked,
-                        Format = sub.OriginalFormat,
-                    }.Fix(sub);
-                }
-
-                if (radioButtonNormal.Checked && checkBoxFixNames.Checked ||
-                    radioButtonFixOnlyNames.Checked)
-                {
-                    _changeCasingNames.Initialize(sub);
-                    _changeCasingNames.FixCasing();
-                }
+                ApplyBatchCasing(sub, LanguageAutoDetect.AutoDetectGoogleLanguage(sub), fixNames: true);
             }
 
             if (IsActionEnabled(CommandLineConverter.BatchAction.MergeShortLines))
@@ -2490,12 +2614,11 @@ namespace Nikse.SubtitleEdit.Forms
 
             if (IsActionEnabled(CommandLineConverter.BatchAction.MergeSameTexts))
             {
-                var mergedSameTextsSub = MergeLinesSameTextUtils.MergeLinesWithSameTextInSubtitle(sub, true, 250);
-                if (mergedSameTextsSub.Paragraphs.Count != sub.Paragraphs.Count)
-                {
-                    sub.Paragraphs.Clear();
-                    sub.Paragraphs.AddRange(mergedSameTextsSub.Paragraphs);
-                }
+                var mergedSameTextsSub = MergeLinesSameTextUtils.MergeLinesWithSameTextInSubtitle(sub,
+                    _sameTextIncrement.Checked, (int)_sameTextGap.Value, _sameTextRollUp.Checked);
+                // Roll-up can change every cue while keeping the original count.
+                sub.Paragraphs.Clear();
+                sub.Paragraphs.AddRange(mergedSameTextsSub.Paragraphs);
             }
 
             if (IsActionEnabled(CommandLineConverter.BatchAction.MergeSameTimeCodes))
@@ -2514,10 +2637,10 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             if (IsActionEnabled(CommandLineConverter.BatchAction.ChangeFrameRate) &&
-                double.TryParse(comboBoxFrameRateFrom.Text.Replace(',', '.').Replace(CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator, "."), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var fromFrameRate) &&
-                double.TryParse(comboBoxFrameRateTo.Text.Replace(',', '.').Replace(CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator, "."), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var toFrameRate))
+                FrameRateHelper.TryParseTypedFrameRate(comboBoxFrameRateFrom.Text, out var fromFrameRate) &&
+                FrameRateHelper.TryParseTypedFrameRate(comboBoxFrameRateTo.Text, out var toFrameRate))
             {
-                sub.ChangeFrameRate(fromFrameRate, toFrameRate);
+                sub.ChangeFrameRateWholeMilliseconds(fromFrameRate, toFrameRate);
             }
 
             if (IsActionEnabled(CommandLineConverter.BatchAction.OffsetTimeCodes) && timeUpDownAdjust.TimeCode.TotalMilliseconds > 0.00001)
@@ -2652,20 +2775,27 @@ namespace Nikse.SubtitleEdit.Forms
             var skipFirst = (int)numericUpDownDeleteFirst.Value;
             var skipLast = (int)numericUpDownDeleteLast.Value;
             var deleteContains = textBoxDeleteContains.Text;
-            if (skipFirst == 0 && skipLast == 0 && string.IsNullOrWhiteSpace(deleteContains))
+            var names = ParseBatchActorOrStyleNames(_batchDeleteActorsOrStyles.Text);
+            if (skipFirst == 0 && skipLast == 0 && string.IsNullOrWhiteSpace(deleteContains) && names.Count == 0)
             {
                 return;
             }
 
-            var paragraphs = sub.Paragraphs.Skip(skipFirst).ToList();
-            paragraphs = paragraphs.Take(paragraphs.Count - skipLast).ToList();
+            var paragraphs = sub.Paragraphs.Skip(skipFirst).Take(sub.Paragraphs.Count - skipFirst - skipLast);
             if (!string.IsNullOrWhiteSpace(deleteContains))
             {
-                paragraphs = paragraphs.Where(p => !p.Text.Contains(deleteContains)).ToList();
+                paragraphs = paragraphs.Where(p => !p.Text.Contains(deleteContains));
             }
 
+            if (names.Count > 0)
+            {
+                var styleInExtra = sub.OriginalFormat is AdvancedSubStationAlpha || sub.OriginalFormat is SubStationAlpha;
+                paragraphs = paragraphs.Where(p => !MatchesBatchActorOrStyle(p, names, styleInExtra));
+            }
+
+            var filtered = paragraphs.ToList();
             sub.Paragraphs.Clear();
-            sub.Paragraphs.AddRange(paragraphs);
+            sub.Paragraphs.AddRange(filtered);
             sub.Renumber();
         }
 
@@ -2750,7 +2880,7 @@ namespace Nikse.SubtitleEdit.Forms
                    !IsActionEnabled(CommandLineConverter.BatchAction.RemoveUnicodeControlChars);
         }
 
-        internal static List<VobSubMergedPack> LoadVobSubFromMatroska(MatroskaTrackInfo matroskaSubtitleInfo, MatroskaFile matroska, out Core.VobSub.Idx idx)
+        public static List<VobSubMergedPack> LoadVobSubFromMatroska(MatroskaTrackInfo matroskaSubtitleInfo, MatroskaFile matroska, out Core.VobSub.Idx idx)
         {
             var mergedVobSubPacks = new List<VobSubMergedPack>();
             if (matroskaSubtitleInfo.ContentEncodingType == 1)
@@ -2931,6 +3061,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private static void ApplyFixesStep2(ThreadDoWorkParameter p, string mode)
         {
+            if (p.BilingualMerged) return; // Both tracks were processed separately before the final merge.
             p.FixRtl = p.FixRtl && p.Subtitle.Paragraphs.Any(line => LanguageAutoDetect.ContainsRightToLeftLetter(line.Text));
             if(p.ClassicBatchPlugins.Length>0)
             {
@@ -2958,11 +3089,8 @@ namespace Nikse.SubtitleEdit.Forms
                             l = LanguageAutoDetect.AutoDetectGoogleLanguage(p.Subtitle);
                         }
 
-                        for (var i = 0; i < 3; i++)
-                        {
-                            fixCommonErrors.RunBatch(p.Subtitle, p.Format, p.Encoding.Encoding, l);
-                            p.Subtitle = fixCommonErrors.FixedSubtitle;
-                        }
+                        fixCommonErrors.RunBatch(p.Subtitle, p.Format, p.Encoding.Encoding, l);
+                        p.Subtitle = fixCommonErrors.FixedSubtitle;
                     }
                 }
                 catch (Exception exception)
@@ -3057,9 +3185,11 @@ namespace Nikse.SubtitleEdit.Forms
             p.Subtitle.Renumber();
         }
 
+        private BatchOutputNames _translationOutputs;
+
         private void ThreadWorkerCompletedOne(ThreadDoWorkParameter p)
         {
-            double? targetFrameRate = IsActionEnabled(CommandLineConverter.BatchAction.ChangeFrameRate) && double.TryParse(comboBoxFrameRateTo.Text.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var selectedFrameRate) && selectedFrameRate > 0 ? selectedFrameRate : (double?)null;
+            double? targetFrameRate = IsActionEnabled(CommandLineConverter.BatchAction.ChangeFrameRate) && FrameRateHelper.TryParseTypedFrameRate(comboBoxFrameRateTo.Text, out var selectedFrameRate) ? selectedFrameRate : (double?)null;
             CommandLineConverter.BatchConvertProgress progressCallback = null;
             if (p.Item.Index + 2 < listViewInputFiles.Items.Count)
             {
@@ -3099,7 +3229,7 @@ namespace Nikse.SubtitleEdit.Forms
                     p.Subtitle.Header = _ebuGeneralInformation.ToString();
                 }
 
-                _batch53.Apply(p.Subtitle, p.Format, _cancellationTokenSource.Token);
+                _batch53.Apply(p.Subtitle, p.Format, _cancellationTokenSource.Token, p.BilingualMerged);
                 var targetFormat = p.ToFormat;
                 if (targetFormat == LanguageSettings.Current.ExportCustomText.Title)
                 {
@@ -3135,16 +3265,21 @@ namespace Nikse.SubtitleEdit.Forms
                     {
                         dir = Path.GetDirectoryName(p.FileName);
                     }
-                    var success = CommandLineConverter.BatchConvertSave(targetFormat, TimeSpan.Zero, GetCurrentEncoding(p.FileName), dir, p.TargetFileName, _count, ref _converted, ref _errors, _allFormats, p.FileName, p.Subtitle, p.SourceFormat, binaryParagraphs, overwrite, -1, targetFrameRate, null, null, null, false, progressCallback, null, null, null, null, null, null, _preprocessingSettings, _cancellationTokenSource.Token, preserveSourceTimestamp: _batch53.PreserveSourceTimestamp, frameRateAlreadyAdjusted: true);
+                    var success = SaveClassicForcedCuesOutputs(p, (selection, forced) =>
+                        CommandLineConverter.BatchConvertSave(targetFormat, TimeSpan.Zero, GetCurrentEncoding(p.FileName), dir, forced ? ClassicForcedTargetName(p, null) : p.TargetFileName, _count, ref _converted, ref _errors, _allFormats, p.FileName, selection, p.SourceFormat, binaryParagraphs, overwrite, -1, targetFrameRate, null, null, null, false, progressCallback, null, null, null, null, null, null, _preprocessingSettings, _cancellationTokenSource.Token, preserveSourceTimestamp: _batch53.PreserveSourceTimestamp, frameRateAlreadyAdjusted: true, reservedOutputs: _translationOutputs));
                     if (success)
                     {
                         RecordClassicBatchErrors(p.Subtitle,p.Format,string.IsNullOrWhiteSpace(p.TargetFileName)?p.FileName:p.TargetFileName);
-                        p.Item.SubItems[3].Text = LanguageSettings.Current.BatchConvert.Converted;
+                        p.Item.SubItems[3].Text = ClassicForcedCuesStatus(p) ?? LanguageSettings.Current.BatchConvert.Converted;
                     }
                     else
                     {
-                        p.Item.SubItems[3].Text = LanguageSettings.Current.BatchConvert.NotConverted + "  " + p.Item.SubItems[3].Text.Trim('-').Trim();
-                        _errors++;
+                        var status = p.ForcedCues == ForcedCuesMode.Only && !p.Subtitle.Paragraphs.Any(cue => cue.Forced) ? ClassicForcedCuesStatus(p) : null;
+                        p.Item.SubItems[3].Text = status ?? LanguageSettings.Current.BatchConvert.NotConverted + "  " + p.Item.SubItems[3].Text.Trim('-').Trim();
+                        if (status == null)
+                        {
+                            _errors++;
+                        }
                     }
                 }
                 catch (Exception exception)
@@ -3164,6 +3299,7 @@ namespace Nikse.SubtitleEdit.Forms
             var shotChanges = new List<double>();
 
             var videoFile = TryToFindVideoFile(fileName);
+            var timeline = MediaTimeline.ForFile(videoFile);
             if (videoFile != null)
             {
                 var videoInfo = UiUtil.GetVideoInfo(videoFile);
@@ -3174,7 +3310,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (useExactTimeCodes)
                 {
-                    timeCodes = TimeCodesFileHelper.FromDisk(videoFile);
+                    timeCodes = TimeCodesFileHelper.FromDisk(videoFile).Select(timeline.RawFrameToPlayer).ToList();
                 }
 
                 if (snapToShotChanges)
@@ -3183,7 +3319,7 @@ namespace Nikse.SubtitleEdit.Forms
                 }
             }
 
-            new TimeCodesBeautifier(subtitle, frameRate, timeCodes, shotChanges).Beautify();
+            new TimeCodesBeautifier(subtitle, frameRate, timeCodes, shotChanges, timeline.OffsetMilliseconds).Beautify();
         }
 
         public static string TryToFindVideoFile(string fileName)
@@ -3261,6 +3397,13 @@ namespace Nikse.SubtitleEdit.Forms
                 comboBoxEncoding.Enabled = true;
                 buttonBrowseEncoding.Visible = true;
             }
+            else if (DvdStudioPro.SupportsHeader(Utilities.GetSubtitleFormatByFriendlyName(ComboBoxSubtitleFormatText)))
+            {
+                buttonStyles.Text = LanguageSettings.Current.BatchConvert.Settings;
+                buttonStyles.Visible = true;
+                comboBoxEncoding.Enabled = true;
+                buttonBrowseEncoding.Visible = true;
+            }
             else if (ComboBoxSubtitleFormatText == BluRaySubtitle ||
                      ComboBoxSubtitleFormatText == VobSubSubtitle ||
                      ComboBoxSubtitleFormatText == DostImageSubtitle ||
@@ -3304,6 +3447,13 @@ namespace Nikse.SubtitleEdit.Forms
             else if (ComboBoxSubtitleFormatText == Ebu.NameOfFormat)
             {
                 ShowEbuSettings();
+            }
+            else if (DvdStudioPro.SupportsHeader(Utilities.GetSubtitleFormatByFriendlyName(ComboBoxSubtitleFormatText)))
+            {
+                using (var properties = new DvdStudioProProperties(ComboBoxSubtitleFormatText))
+                {
+                    properties.ShowDialog(this);
+                }
             }
             else if (ComboBoxSubtitleFormatText == BluRaySubtitle)
             {
@@ -3497,16 +3647,21 @@ namespace Nikse.SubtitleEdit.Forms
             _errors = 0;
             labelError.Visible = false;
 
-            var first = int.MaxValue;
-            for (var i = listViewInputFiles.SelectedIndices.Count - 1; i >= 0; i--)
-            {
-                var idx = listViewInputFiles.SelectedIndices[i];
-                if (idx < first)
-                {
-                    first = idx;
-                }
+            var removed = new HashSet<int>(listViewInputFiles.SelectedIndices.Cast<int>());
+            var first = removed.Count == 0 ? int.MaxValue : removed.Min();
+            if (removed.Count == 0) return;
 
-                listViewInputFiles.Items.RemoveAt(idx);
+            var remaining = listViewInputFiles.Items.Cast<ListViewItem>()
+                .Where((item, index) => !removed.Contains(index)).ToArray();
+            listViewInputFiles.BeginUpdate();
+            try
+            {
+                listViewInputFiles.Items.Clear();
+                listViewInputFiles.Items.AddRange(remaining);
+            }
+            finally
+            {
+                listViewInputFiles.EndUpdate();
             }
 
             // keep an item selected/focused for improved UX
@@ -3643,6 +3798,9 @@ namespace Nikse.SubtitleEdit.Forms
             Configuration.Settings.Tools.BatchConvertSaveInSourceFolder = radioButtonSaveInSourceFolder.Checked;
             Configuration.Settings.Tools.BatchConvertMergeShortLines = IsActionEnabled(CommandLineConverter.BatchAction.MergeShortLines);
             Configuration.Settings.Tools.BatchConvertRemoveLineBreaks = IsActionEnabled(CommandLineConverter.BatchAction.RemoveLineBreaks);
+            Configuration.Settings.Tools.MergeLinesWithSameTextMaxMs = (int)_sameTextGap.Value;
+            Configuration.Settings.Tools.MergeLinesWithSameTextIncrement = _sameTextIncrement.Checked;
+            Configuration.Settings.Tools.MergeLinesWithSameTextRollUp = _sameTextRollUp.Checked;
             Configuration.Settings.Tools.BatchConvertMergeSameText = IsActionEnabled(CommandLineConverter.BatchAction.MergeSameTexts);
             Configuration.Settings.Tools.BatchConvertMergeSameTimeCodes = IsActionEnabled(CommandLineConverter.BatchAction.MergeSameTimeCodes);
             Configuration.Settings.Tools.BatchConvertChangeSpeed = IsActionEnabled(CommandLineConverter.BatchAction.ChangeSpeed);
@@ -3775,7 +3933,6 @@ namespace Nikse.SubtitleEdit.Forms
                 ".wav",
                 ".mp3",
                 ".tar",
-                ".docx",
                 ".pptx",
                 ".xlsx",
                 ".odt",
@@ -3799,8 +3956,9 @@ namespace Nikse.SubtitleEdit.Forms
         {
             var searchExtBlackList = GetSearchExtBlackList();
 
-            foreach (var fileName in fileNames)
+            foreach (var input in PrefetchBatchSubtitles(fileNames, scanOnly: true))
             {
+                var fileName = input.FileName;
                 labelStatus.Text = fileName;
                 try
                 {
@@ -3826,7 +3984,7 @@ namespace Nikse.SubtitleEdit.Forms
                             AddInputFile(fileName);
                             UpdateNumberOfFiles();
                         }
-                        else if (ext == ".mkv" || ext == ".mp4")
+                        else if (ext == ".mkv" || MP4Parser.SupportsExtension(ext))
                         {
                             if (Configuration.Settings.Tools.BatchConvertScanFolderIncludeVideo)
                             {
@@ -3838,9 +3996,15 @@ namespace Nikse.SubtitleEdit.Forms
                         {
                             if (fi.Length < ConvertMaxFileSize)
                             {
-                                var sub = new Subtitle();
-                                var enc = LanguageAutoDetect.GetEncodingFromFile(fileName, true);
-                                var format = sub.LoadSubtitle(fileName, out _, enc, true, null, false);
+                                var sub = input.Subtitle ?? new Subtitle();
+                                var format = input.Subtitle?.OriginalFormat;
+                                List<string> linesRead = null;
+                                var enc = Encoding.UTF8;
+                                if (format == null)
+                                {
+                                    enc = LanguageAutoDetect.GetEncodingFromFile(fileName, true);
+                                    format = sub.LoadSubtitle(fileName, out _, enc, out linesRead, true, null, false);
+                                }
                                 if (format == null)
                                 {
                                     foreach (var f in SubtitleFormat.GetBinaryFormats(true))
@@ -3856,7 +4020,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                                 if (format == null)
                                 {
-                                    var lines = FileUtil.ReadAllTextShared(fileName, enc).SplitToLines();
+                                    var lines = linesRead ?? FileUtil.ReadAllTextShared(fileName, enc).SplitToLines();
                                     foreach (var f in SubtitleFormat.GetTextOtherFormats())
                                     {
                                         if (f.IsMine(lines, fileName))
@@ -4075,7 +4239,6 @@ namespace Nikse.SubtitleEdit.Forms
                 {
                     form.RunBatchSettings(new Subtitle(), GetCurrentSubtitleFormat(), GetCurrentEncoding(null), Configuration.Settings.Tools.BatchConvertLanguage);
                     form.ShowDialog(this);
-                    Configuration.Settings.Tools.BatchConvertLanguage = form.Language;
                 }
             }
             else if (fixItem.Action == CommandLineConverter.BatchAction.BridgeGaps)
@@ -4369,7 +4532,7 @@ namespace Nikse.SubtitleEdit.Forms
         {
             _autoTranslator = GetCurrentEngine();
             linkLabelPoweredBy.Text = string.Format(LanguageSettings.Current.GoogleTranslate.PoweredByX, _autoTranslator.Name);
-            if(_classicBatchTranslateSettings!=null)_classicBatchTranslateSettings.Visible=_autoTranslator is ClassicNewTranslator;
+            if(_classicBatchTranslateSettings!=null)_classicBatchTranslateSettings.Visible=true;
 
             if (_autoTranslator.Name == OllamaTranslate.StaticName)
             {

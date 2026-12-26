@@ -204,6 +204,7 @@ namespace Nikse.SubtitleEdit.Core.Common
         /// touch a word character either. White space at an edge already separates the text from its
         /// neighbour, so that side gets no check at all - otherwise "Zeyn " could never match
         /// "Zeyn is here", as the white space would have to be followed by a non-word character.
+        /// A term that consists entirely of punctuation, symbols or spaces does not use boundaries.
         /// </summary>
         public static string BuildWholeWordPattern(string searchText)
         {
@@ -211,6 +212,11 @@ namespace Nikse.SubtitleEdit.Core.Common
             if (searchText.Length == 0)
             {
                 return @"(?<!\w)(?!\w)";
+            }
+
+            if (!HasWordChar(searchText))
+            {
+                return escaped;
             }
 
             var first = searchText[0];
@@ -221,6 +227,19 @@ namespace Nikse.SubtitleEdit.Core.Common
         }
 
         private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
+
+        private static bool HasWordChar(string text)
+        {
+            foreach (var ch in text)
+            {
+                if (IsWordChar(ch))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         public static string GetRegExGroup(string pattern)
         {
@@ -477,6 +496,13 @@ namespace Nikse.SubtitleEdit.Core.Common
             }
 
             return string.Join(Environment.NewLine, text.SplitToLines());
+        }
+
+        public static bool IsMatchNewLineSafe(Regex regularExpression, string text)
+        {
+            // Match on the same line endings as FixNewLine and ReplaceNewLineSafe (#11956, #17693).
+            var lineFeedText = ContainsNonLineFeedNewLine(text) ? string.Join("\n", text.SplitToLines()) : text;
+            return regularExpression.IsMatch(lineFeedText);
         }
 
         public static int CountNewLineSafe(Regex regularExpression, string text)

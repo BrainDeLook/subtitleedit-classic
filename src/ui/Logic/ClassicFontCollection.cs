@@ -24,7 +24,7 @@ namespace Nikse.SubtitleEdit.Logic
     {
         public static string Folder => System.IO.Path.Combine(Configuration.DataDirectory, "Fonts");
         public static string FilterOption => Directory.Exists(Folder) ? ":fontsdir=" + EscapeFilterValue(Folder) : string.Empty;
-        private static string EscapeFilterValue(string path)
+        internal static string EscapeFilterValue(string path)
         {
             // The graph parser and the ASS option parser each consume one escaping layer.
             // Quoting the whole value loses apostrophes after those two passes.

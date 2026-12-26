@@ -1,7 +1,6 @@
 ﻿using Nikse.SubtitleEdit.Core.Common;
 using System;
 using System.Collections.Generic;
-using System.Text;
 using System.Xml;
 
 namespace Nikse.SubtitleEdit.Core.SubtitleFormats
@@ -12,7 +11,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         public override string ToText(Subtitle subtitle, string title)
         {
-            string xmlStructure = Layout.Replace("'", "\"");
+            string xmlStructure = GetLayout().Replace("'", "\"");
             var xml = new XmlDocument();
             xml.LoadXml(xmlStructure);
             XmlNode div = xml.DocumentElement.SelectSingleNode("Subtitle");
@@ -23,18 +22,26 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 XmlNode paragraph = xml.CreateElement("SubtitleItem");
 
                 var text = HtmlUtil.RemoveHtmlTags(p.Text, true);
-                paragraph.InnerText = text;
-                paragraph.InnerXml = "<Text><![CDATA[" + paragraph.InnerXml.Replace(Environment.NewLine, "\\n") + "\\n]]></Text>";
-
-                XmlAttribute layoutIndex = xml.CreateAttribute("layoutindex");
-                if (p.Text.TrimStart().StartsWith("<i>", StringComparison.Ordinal) && p.Text.TrimEnd().EndsWith("</i>", StringComparison.Ordinal))
+                // Build the CDATA from the RAW text: going through InnerText first escaped it
+                // ("Tom &amp; Jerry"), and since CDATA content is not parsed that escaping was
+                // read back as literal text and escaped AGAIN on the next save - so an ampersand
+                // grew an "amp;" every time the file was saved.
+                var cdataText = text.Replace(Environment.NewLine, "\\n") + "\\n";
+                if (cdataText.Contains("]]>", StringComparison.Ordinal))
                 {
-                    layoutIndex.InnerText = "4";
+                    // cannot be expressed in one CDATA section - keep the <Text> element the reader requires
+                    var textNode = xml.CreateElement("Text");
+                    textNode.InnerText = cdataText;
+                    paragraph.AppendChild(textNode);
                 }
                 else
                 {
-                    layoutIndex.InnerText = "0";
+                    paragraph.InnerXml = "<Text><![CDATA[" + cdataText + "]]></Text>";
                 }
+
+                XmlAttribute layoutIndex = xml.CreateAttribute("layoutindex");
+                var layoutIndexValue = GetLayoutIndexFromAssAlignment(p.Text);
+                layoutIndex.InnerText = layoutIndexValue.ToString();
 
                 paragraph.Attributes.Append(layoutIndex);
 
@@ -57,14 +64,12 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             string s = ToUtf8XmlString(xml);
             int startPos = s.IndexOf("<Subtitle>", StringComparison.Ordinal) + 10;
             s = s.Substring(startPos, s.IndexOf("</Subtitle>", StringComparison.Ordinal) - startPos).Trim();
-            return Layout.Replace("@", s);
+            return GetLayout().Replace("@", s);
         }
 
         public override bool IsMine(List<string> lines, string fileName)
         {
-            var sb = new StringBuilder();
-            lines.ForEach(line => sb.AppendLine(line));
-            string xmlAsString = sb.ToString().Trim();
+            string xmlAsString = JoinLinesTrimmed(lines);
             if ((xmlAsString.Contains("<TMPGEncVMESubtitleTextFormat>") || xmlAsString.Contains("<SubtitleItem ")) && (xmlAsString.Contains("<Subtitle")))
             {
                 return base.IsMine(lines, fileName);

@@ -13,10 +13,14 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         public override string Extension => ".fcpxml";
 
+
+        public override bool StoresFrameNumbers => true;
+
         public override string Name => "Final Cut Pro Xml 1.4 Text";
 
         public override string ToText(Subtitle subtitle, string title)
         {
+            subtitle = ToMediaTime(subtitle);
             if (Configuration.Settings.General.CurrentFrameRate > 26)
             {
                 FrameRate = 30;
@@ -64,13 +68,14 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             xml.LoadXml(xmlStructure);
             XmlNode videoNode = xml.DocumentElement.SelectSingleNode("//project/sequence/spine/gap");
             int number = 1;
+            var trimmedTitle = new StringBuilder();
             foreach (Paragraph p in subtitle.Paragraphs)
             {
                 XmlNode video = xml.CreateElement("video");
-                var trimmedTitle = new StringBuilder();
+                trimmedTitle.Clear();
                 foreach (var ch in HtmlUtil.RemoveHtmlTags(p.Text, true))
                 {
-                    if (CharUtils.IsEnglishAlphabet(ch) || char.IsDigit(ch))
+                    if (ch is >= 'a' and <= 'z' or >= 'A' and <= 'Z' || char.IsDigit(ch))
                     {
                         trimmedTitle.Append(ch);
                     }
@@ -121,18 +126,23 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         private static bool IsNearleWholeNumber(double number)
         {
-            double rest = number - Convert.ToInt64(number);
-            return rest < 0.001;
+            // Convert.ToInt64 rounds to nearest, so 1.6 - 2 = -0.4 passed the "< 0.001" test and the
+            // writer emitted the rounded whole second - every cue with a fraction >= .5 s shifted.
+            return Math.Abs(number - Math.Round(number)) < 0.001;
         }
 
         public override void LoadSubtitle(Subtitle subtitle, List<string> lines, string fileName)
         {
+            LoadSubtitleMediaTime(subtitle, lines, fileName);
+            FromMediaTime(subtitle);
+        }
+
+        private void LoadSubtitleMediaTime(Subtitle subtitle, List<string> lines, string fileName)
+        {
             _errorCount = 0;
             FrameRate = Configuration.Settings.General.CurrentFrameRate;
 
-            var sb = new StringBuilder();
-            lines.ForEach(line => sb.AppendLine(line));
-            string x = sb.ToString();
+            string x = JoinLines(lines);
             if (!x.Contains("<fcpxml version=\"1.4\">"))
             {
                 return;
@@ -195,11 +205,11 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 var arr = duration.Value.TrimEnd('s').Split('/');
                 if (arr.Length == 2)
                 {
-                    return TimeCode.FromSeconds(long.Parse(arr[0]) / double.Parse(arr[1]));
+                    return TimeCode.FromSeconds(long.Parse(arr[0]) / double.Parse(arr[1], CultureInfo.InvariantCulture));
                 }
                 if (arr.Length == 1)
                 {
-                    return TimeCode.FromSeconds(float.Parse(arr[0]));
+                    return TimeCode.FromSeconds(float.Parse(arr[0], CultureInfo.InvariantCulture));
                 }
             }
             return new TimeCode();

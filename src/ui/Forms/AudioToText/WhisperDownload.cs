@@ -151,76 +151,85 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             return Environment.OSVersion.Version.Major == 6 && Environment.OSVersion.Version.Minor == 1;
         }
 
-        private void WhisperDownload_Shown(object sender, EventArgs e)
+        private async void WhisperDownload_Shown(object sender, EventArgs e)
         {
             if (_whisperChoice == WhisperChoice.PurfviewFasterWhisperXxl)
             {
-                _tempFileName = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".7z");
-                using (var downloadStream = new FileStream(_tempFileName, FileMode.Create, FileAccess.Write))
-                using (var httpClient = DownloaderFactory.MakeHttpClient())
+                try
                 {
-                    var url = IsWindows7() ? DownloadUrlPurfviewFasterWhisperXxlWin7 : DownloadUrlPurfviewFasterWhisperXxl;
-                    var downloadTask = httpClient.DownloadAsync(url, downloadStream, new Progress<float>((progress) =>
+                    _tempFileName = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".7z");
+                    using var partialFile = new TemporaryDownload(_tempFileName);
+                    using (var downloadStream = new FileStream(_tempFileName, FileMode.Create, FileAccess.Write))
+                    using (var httpClient = DownloaderFactory.MakeHttpClient())
                     {
-                        var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
-                        labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + "  " + pct + "%";
-                        labelPleaseWait.Refresh();
-                    }), _cancellationTokenSource.Token);
+                        var url = IsWindows7() ? DownloadUrlPurfviewFasterWhisperXxlWin7 : DownloadUrlPurfviewFasterWhisperXxl;
+                        var downloadTask = httpClient.DownloadAsync(url, downloadStream, new Progress<float>((progress) =>
+                        {
+                            if (IsDisposed || _cancellationTokenSource.IsCancellationRequested) return;
+                            var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
+                            labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + "  " + pct + "%";
+                            labelPleaseWait.Refresh();
+                        }), _cancellationTokenSource.Token);
 
-                    while (!downloadTask.IsCompleted && !downloadTask.IsCanceled)
-                    {
-                        Application.DoEvents();
+                        if (!await DownloadDialog.WaitAsync(this, downloadTask, _cancellationTokenSource))
+                        {
+                            return;
+                        }
+
                     }
-
-                    if (downloadTask.IsCanceled)
-                    {
-                        DialogResult = DialogResult.Cancel;
-                        labelPleaseWait.Refresh();
-                        return;
-                    }
-
+                    CompleteDownloadFasterWhisperXxl(_tempFileName);
                 }
-                CompleteDownloadFasterWhisperXxl(_tempFileName);
+                catch (Exception error) when (error is IOException || error is UnauthorizedAccessException ||
+                    error is System.Net.Http.HttpRequestException || error is OperationCanceledException || error is InvalidDataException)
+                {
+                    MessageBox.Show(this, error.Message, Text);
+                    DialogResult = DialogResult.Cancel;
+                }
                 return;
             }
 
             if (_whisperChoice == WhisperChoice.CppCuBlas)
             {
-                _tempFileName = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".7z");
-                using (var downloadStream = new FileStream(_tempFileName, FileMode.Create, FileAccess.Write))
-                using (var httpClient = DownloaderFactory.MakeHttpClient())
+                try
                 {
-                    var url = DownloadUrl64CppCuBlas;
-                    var downloadTask = httpClient.DownloadAsync(url, downloadStream, new Progress<float>((progress) =>
+                    var zipPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".zip");
+                    using var downloadStream = new FileStream(zipPath, FileMode.CreateNew, FileAccess.ReadWrite,
+                        FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+                    using var httpClient = DownloaderFactory.MakeHttpClient();
+                    var downloadTask = httpClient.DownloadAsync(DownloadUrl64CppCuBlas, downloadStream, new Progress<float>(progress =>
                     {
+                        if (IsDisposed || Disposing)
+                        {
+                            return;
+                        }
+
                         var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
                         labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + "  " + pct + "%";
-                        labelPleaseWait.Refresh();
                     }), _cancellationTokenSource.Token);
 
-                    while (!downloadTask.IsCompleted && !downloadTask.IsCanceled)
+                    if (await DownloadDialog.WaitAsync(this, downloadTask, _cancellationTokenSource))
                     {
-                        Application.DoEvents();
+                        CompleteDownloadWhisperCppCuda(downloadStream);
                     }
-
-                    if (downloadTask.IsCanceled)
-                    {
-                        DialogResult = DialogResult.Cancel;
-                        labelPleaseWait.Refresh();
-                        return;
-                    }
-
                 }
-                CompleteDownloadFasterWhisperCppCublas(_tempFileName);
+                catch (OperationCanceledException)
+                {
+                    if (!IsDisposed && !Disposing) DialogResult = DialogResult.Cancel;
+                }
+                catch (Exception exception) when (exception is IOException || exception is InvalidDataException ||
+                    exception is System.Net.Http.HttpRequestException || exception is UnauthorizedAccessException)
+                {
+                    if (!IsDisposed && !Disposing)
+                    {
+                        MessageBox.Show($"Unable to download {DownloadUrl64CppCuBlas}!{Environment.NewLine}{exception.Message}");
+                        DialogResult = DialogResult.Cancel;
+                    }
+                }
                 return;
             }
 
             var downloadUrl = IntPtr.Size * 8 == 32 ? DownloadUrl32Cpp : DownloadUrl64Cpp;
-            if (_whisperChoice == WhisperChoice.CppCuBlas)
-            {
-                downloadUrl = DownloadUrl64CppCuBlas;
-            }
-            else if (_whisperChoice == WhisperChoice.ConstMe)
+            if (_whisperChoice == WhisperChoice.ConstMe)
             {
                 downloadUrl = DownloadUrlConstMe;
             }
@@ -236,20 +245,14 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                 {
                     var downloadTask = httpClient.DownloadAsync(downloadUrl, downloadStream, new Progress<float>((progress) =>
                     {
+                        if (IsDisposed || _cancellationTokenSource.IsCancellationRequested) return;
                         var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
                         labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + "  " + pct + "%";
                         labelPleaseWait.Refresh();
                     }), _cancellationTokenSource.Token);
 
-                    while (!downloadTask.IsCompleted && !downloadTask.IsCanceled)
+                    if (!await DownloadDialog.WaitAsync(this, downloadTask, _cancellationTokenSource))
                     {
-                        Application.DoEvents();
-                    }
-
-                    if (downloadTask.IsCanceled)
-                    {
-                        DialogResult = DialogResult.Cancel;
-                        labelPleaseWait.Refresh();
                         return;
                     }
 
@@ -274,7 +277,6 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             }
 
             downloadStream.Position = 0;
-            var hash = Utilities.GetSha512Hash(downloadStream.ToArray());
             string[] hashes;
             if (_whisperChoice == WhisperChoice.CppCuBlas)
             {
@@ -297,9 +299,13 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                 hashes = Sha512HashesCpp;
             }
 
-            if (!hashes.Contains(hash) && !((_whisperChoice == WhisperChoice.Cpp || _whisperChoice == WhisperChoice.CppCuBlas) && ClassicRuntimePins.ApprovedWhisper(downloadStream.ToArray())))
+            var pinnedWhisperCpu = _whisperChoice == WhisperChoice.Cpp && IntPtr.Size == 8;
+            var approved = pinnedWhisperCpu
+                ? ClassicRuntimePins.ApprovedWhisperCpu(downloadStream)
+                : hashes.Contains(Utilities.GetSha512Hash(downloadStream.ToArray()));
+            if (!approved)
             {
-                MessageBox.Show("Whisper SHA-512 hash does not match!"); ;
+                MessageBox.Show("Whisper archive checksum does not match.");
                 DialogResult = DialogResult.Cancel;
                 return;
             }
@@ -350,7 +356,11 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                 }
             }
 
-            if (_whisperChoice == WhisperChoice.CppCuBlasLib)
+            if (pinnedWhisperCpu)
+            {
+                ExtractWhisperCppBinaries(downloadStream, folder);
+            }
+            else if (_whisperChoice == WhisperChoice.CppCuBlasLib)
             {
                 if (Configuration.Settings.Tools.WhisperChoice == WhisperChoice.CppCuBlas)
                 {
@@ -426,35 +436,48 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             Cursor = Cursors.Default;
             labelPleaseWait.Text = string.Empty;
             DialogResult = DialogResult.OK;
-            File.Delete(_tempFileName);
         }
 
-        private void CompleteDownloadFasterWhisperCppCublas(string fileName)
+        private void CompleteDownloadWhisperCppCuda(Stream downloadStream)
         {
-            var fileInfo = new FileInfo(fileName);
-
-            if (fileInfo.Length == 0)
+            downloadStream.Position = 0;
+            if (!ClassicRuntimePins.ApprovedWhisperCuda(downloadStream))
             {
-                throw new Exception("No content downloaded - missing file or no internet connection!");
+                throw new InvalidDataException("Whisper CUDA archive SHA-256 does not match.");
             }
 
-            var folder = Path.Combine(Configuration.DataDirectory, "Whisper");
-            if (!Directory.Exists(folder))
-            {
-                Directory.CreateDirectory(folder);
-            }
+            var folder = Path.Combine(Configuration.DataDirectory, "Whisper", WhisperChoice.CppCuBlas);
+            Directory.CreateDirectory(folder);
+            ExtractWhisperCppBinaries(downloadStream, folder);
 
-            folder = Path.Combine(folder, WhisperChoice.CppCuBlas);
-            if (!Directory.Exists(folder))
-            {
-                Directory.CreateDirectory(folder);
-            }
-
-            Extract7Zip(_tempFileName, folder, string.Empty);
             Cursor = Cursors.Default;
             labelPleaseWait.Text = string.Empty;
             DialogResult = DialogResult.OK;
-            File.Delete(_tempFileName);
+        }
+
+        private static void ExtractWhisperCppBinaries(Stream downloadStream, string folder)
+        {
+            downloadStream.Position = 0;
+            using var zip = ZipExtractor.Open(downloadStream);
+            var entries = zip.ReadCentralDir();
+            if (!entries.Any(entry => Path.GetFileName(entry.FilenameInZip).Equals("whisper-cli.exe", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidDataException("Whisper archive does not contain whisper-cli.exe.");
+            }
+
+            foreach (var entry in entries)
+            {
+                var name = Path.GetFileName(entry.FilenameInZip);
+                var extension = Path.GetExtension(name);
+                if (extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
+                    extension.Equals(".dll", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!zip.ExtractFile(entry, Path.Combine(folder, name)))
+                    {
+                        throw new InvalidDataException($"Unable to extract {name}.");
+                    }
+                }
+            }
         }
 
         private void Extract7Zip(string tempFileName, string dir, string skipFolderLevel)
@@ -472,16 +495,17 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                         return null;
                     }
 
-                    var entryFullName = entry.FileName;
-                    if (!string.IsNullOrEmpty(skipFolderLevel) && entryFullName.StartsWith(skipFolderLevel))
+                    var entryFullName = entry.FileName.Replace('/', Path.DirectorySeparatorChar);
+                    if (!string.IsNullOrEmpty(skipFolderLevel))
                     {
-                        entryFullName = entryFullName.Substring(skipFolderLevel.Length);
+                        var wrapper = skipFolderLevel.TrimEnd('/', '\\');
+                        if (entry.IsFolder && entryFullName.TrimEnd('\\').Equals(wrapper, StringComparison.OrdinalIgnoreCase))
+                            return null;
+                        if (entryFullName.StartsWith(wrapper + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                            entryFullName = entryFullName.Substring(wrapper.Length + 1);
                     }
 
-                    entryFullName = entryFullName.Replace('/', Path.DirectorySeparatorChar);
-                    entryFullName = entryFullName.TrimStart(Path.DirectorySeparatorChar);
-
-                    var fullFileName = Path.Combine(dir, entryFullName);
+                    var fullFileName = Nikse.SubtitleEdit.Logic.SpeechToText.ClassicSpeechDownload.SafeArchivePath(dir, entryFullName);
 
                     var fullPath = Path.GetDirectoryName(fullFileName);
                     if (fullPath == null)

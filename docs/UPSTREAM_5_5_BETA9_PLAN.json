@@ -1,0 +1,1883 @@
+{
+  "schemaVersion": 1,
+  "reviewDate": "2026-11-18",
+  "status": "implemented-local-checks-passed",
+  "baseline": {
+    "classicVersion": "4.0.29.4",
+    "upstreamCommit": "21becdbcbe401816dd8c4958e01e7444854dbd99",
+    "entriesPreviouslyAudited": 159
+  },
+  "target": {
+    "tag": "v5.5.0-beta9",
+    "commit": "295bbace0db39af5b2b8ac51541e74422e5a4284",
+    "prerelease": true,
+    "publishedAtUtc": "2026-11-18T06:15:13Z",
+    "releaseUrl": "https://github.com/SubtitleEdit/subtitleedit/releases/tag/v5.5.0-beta9",
+    "compareUrl": "https://github.com/SubtitleEdit/subtitleedit/compare/21becdbcbe401816dd8c4958e01e7444854dbd99...295bbace0db39af5b2b8ac51541e74422e5a4284"
+  },
+  "inventory": {
+    "changelogEntries": 18,
+    "commitsIncludingMergesAndReverts": 57,
+    "changedPaths": 116,
+    "pathKinds": {
+      "factory-data": 1,
+      "documentation": 5,
+      "source": 78,
+      "localization": 6,
+      "test": 26
+    },
+    "unassignedEntries": 0,
+    "unassignedPaths": 0,
+    "pendingImplementationBlocks": 0
+  },
+  "implementationBlocks": [
+    {
+      "id": "B9-01",
+      "priority": "P0",
+      "title": "Unified media timestamps",
+      "dependsOn": [],
+      "classicSources": [
+        "src/libse/Common/MediaTimeline.cs",
+        "src/ui/Logic/VideoPlayers/ClassicFfmpegPlayer.cs",
+        "src/ui/Logic/VideoPlayers/LibMpvDynamic.cs",
+        "src/ui/Forms/AddWaveform.cs",
+        "src/ui/Forms/Main.ClassicAudioSelection.cs",
+        "src/ui/Forms/Main.ClassicWorkspace55.cs",
+        "src/ui/Logic/VideoOcr/ClassicVideoOcrPipeline.cs",
+        "src/ui/Logic/VideoOcr/VideoOcrTimingRefiner.cs"
+      ],
+      "status": "implemented",
+      "testClasses": [
+        "Classic55Beta9MediaTests",
+        "Classic55Beta9OcrTimelineTests",
+        "Classic55Beta9BurnInTests"
+      ],
+      "verificationBoundary": "Real generated MPEG-PS/MKV/MP4/TS media and FFmpeg frames/waveforms/ranges are checked. Interactive mpv playback, hardware decoding and actual ASR/model inference remain manual."
+    },
+    {
+      "id": "B9-02",
+      "priority": "P0",
+      "title": "Preview and export correctness",
+      "dependsOn": [
+        "B9-01"
+      ],
+      "classicSources": [
+        "src/ui/Controls/VideoPlayerContainer.cs",
+        "src/ui/Forms/GenerateVideoWithHardSubs.Classic.cs",
+        "src/ui/Forms/GenerateVideoWithHardSubs.cs",
+        "src/libse/SubtitleFormats/TimedText10.cs",
+        "src/libse/SubtitleFormats/AdvancedSubStationAlpha.cs",
+        "src/libse/SubtitleFormats/SubStationAlpha.cs",
+        "src/libse/Common/LanguageAutoDetect.cs",
+        "src/libse/Common/PreviewSubtitleTiming.cs",
+        "src/ui/Logic/ClassicBurnIn.cs"
+      ],
+      "status": "implemented",
+      "testClasses": [
+        "Classic55Beta9BurnInTests",
+        "Classic55Beta9CoreTests"
+      ],
+      "verificationBoundary": "Generated text/audio export and file round trips are checked. Unusual source/container/player combinations remain manual."
+    },
+    {
+      "id": "B9-03",
+      "priority": "P1",
+      "title": "Advanced compatible translation and Batch settings",
+      "dependsOn": [],
+      "classicSources": [
+        "src/ui/Logic/ClassicNewTranslator.cs",
+        "src/ui/Logic/ClassicNewTranslator.Advanced.cs",
+        "src/ui/Logic/ClassicAiReview.cs",
+        "src/ui/Forms/ClassicServiceSettingsForm.cs",
+        "src/ui/Logic/ClassicTranslationCli.cs",
+        "src/ui/Forms/Translate/AutoTranslate.cs",
+        "src/ui/Forms/Translate/AutoTranslateSettings.cs",
+        "src/ui/Forms/BatchConvert.ClassicTranslation.cs"
+      ],
+      "status": "implemented",
+      "testClasses": [
+        "Classic55Beta9TranslationTests",
+        "Classic55TranslationTests"
+      ],
+      "verificationBoundary": "Local strict HTTP fixtures cover protocol, retries, GUI settings and CLI. Paid providers and external model inference are excluded."
+    },
+    {
+      "id": "B9-04",
+      "priority": "P1",
+      "title": "nOCR and trained-data preservation",
+      "dependsOn": [
+        "B9-01"
+      ],
+      "classicSources": [
+        "src/ui/Logic/Ocr/NOcrDb.cs",
+        "src/ui/Logic/Ocr/NOcrCaseFixer.cs",
+        "src/ui/Logic/Ocr/NOcrTrainer.cs",
+        "src/ui/Logic/Ocr/NOcrDbOptimizer.cs",
+        "src/ui/Logic/NikseBitmapImageSplitter.cs",
+        "src/ui/Logic/Ocr/ClassicNOcrBitmap.cs",
+        "src/ui/Logic/Ocr/OcrFixEngine.cs",
+        "src/ui/Forms/Ocr/VobSubOcr.cs",
+        "Ocr/Latin.nocr",
+        "installer/Subtitle_Edit_Installer.iss"
+      ],
+      "status": "implemented",
+      "testClasses": [
+        "Classic55Beta9OcrTests",
+        "Classic55Beta9CoreTests"
+      ],
+      "verificationBoundary": "Generated glyph fixtures and byte-preserved personal database overlay are checked; recognition quality on new real subtitle material remains manual.",
+      "factoryUpgrade": "Updated embedded factory Latin.nocr uses the existing custom-first non-destructive overlay; no user database migration is necessary."
+    },
+    {
+      "id": "B9-05",
+      "priority": "P1",
+      "title": "Explicit Ultra model defaults",
+      "dependsOn": [],
+      "classicSources": [
+        "src/ui/Forms/AudioToText/WhisperAudioToText.Modern.cs",
+        "src/ui/Logic/SpeechToText/ClassicSpeechCatalog.cs",
+        "src/ui/Logic/SpeechToText/speech-models.json"
+      ],
+      "status": "implemented",
+      "testClasses": [
+        "Classic55Beta9UiTests"
+      ],
+      "verificationBoundary": "Catalog/default/persistence are checked; no large model inference/download."
+    },
+    {
+      "id": "B9-06",
+      "priority": "P2",
+      "title": "Native URL download and stream workflow",
+      "dependsOn": [],
+      "classicSources": [
+        "src/ui/Forms/ClassicOpenVideoUrl.cs",
+        "src/ui/Forms/Main.cs",
+        "src/ui/Forms/DownloadYouTubeDl.cs"
+      ],
+      "status": "implemented",
+      "testClasses": [
+        "Classic55Beta9UiTests"
+      ],
+      "verificationBoundary": "Process fixtures exercise arguments, success, cancellation and rollback. A real public URL/network download remains untested."
+    },
+    {
+      "id": "B9-07",
+      "priority": "P2",
+      "title": "Native list, picker and localization behavior",
+      "dependsOn": [],
+      "classicSources": [
+        "src/ui/Forms/ClassicCuePicker.cs",
+        "src/ui/Forms/Assa/ClassicFontPicker.cs",
+        "src/ui/Forms/BookmarksGoTo.cs",
+        "src/ui/Forms/ShotChangesList.cs",
+        "src/ui/Forms/ClassicErrorList.cs",
+        "installer/Build-Classic54Localization.py"
+      ],
+      "status": "implemented",
+      "testClasses": [
+        "Classic55Beta9UiTests",
+        "Classic55WorkspaceTests"
+      ],
+      "verificationBoundary": "Native forms/filters/focus/list events and localization resources are checked. Interactive high-DPI/narrow layout acceptance remains manual."
+    }
+  ],
+  "items": [
+    {
+      "id": "55-b9-01",
+      "title": "URL action availability and complete A/V downloads",
+      "block": "B9-06",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "Streaming already works; native download-and-open and explicit FFmpeg merging need a complete workflow.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "missing-prerequisite-and-change",
+      "testClasses": [
+        "Classic55Beta9UiTests"
+      ],
+      "verificationBoundary": "Process fixtures exercise arguments, success, cancellation and rollback. A real public URL/network download remains untested."
+    },
+    {
+      "id": "55-b9-02",
+      "title": "Consistent timestamps for media with a nonzero start",
+      "block": "B9-01",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "First normalize both Classic players; waveform-only padding is insufficient.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "missing-cross-system-change",
+      "testClasses": [
+        "Classic55Beta9MediaTests",
+        "Classic55Beta9OcrTimelineTests",
+        "Classic55Beta9BurnInTests"
+      ],
+      "verificationBoundary": "Real generated MPEG-PS/MKV/MP4/TS media and FFmpeg frames/waveforms/ranges are checked. Interactive mpv playback, hardware decoding and actual ASR/model inference remain manual."
+    },
+    {
+      "id": "55-b9-03",
+      "title": "Positive durations in temporary ASS preview",
+      "block": "B9-02",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "Retain a centisecond for tiny positive cues without mutating the document.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "missing-boundary-protection",
+      "testClasses": [
+        "Classic55Beta9BurnInTests",
+        "Classic55Beta9CoreTests"
+      ],
+      "verificationBoundary": "Generated text/audio export and file round trips are checked. Unusual source/container/player combinations remain manual."
+    },
+    {
+      "id": "55-b9-04",
+      "title": "Container-compatible resolution of audio Copy",
+      "block": "B9-02",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "Existing blocking guards omit codecs, selected streams and effective-encoder bitrate calculations.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "partial",
+      "testClasses": [
+        "Classic55Beta9BurnInTests",
+        "Classic55Beta9CoreTests"
+      ],
+      "verificationBoundary": "Generated text/audio export and file round trips are checked. Unusual source/container/player combinations remain manual."
+    },
+    {
+      "id": "55-b9-05",
+      "title": "Italic, composed-glyph and touching-pair recognition",
+      "block": "B9-04",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "Port final matching/splitting/case behavior into the actual native OCR path.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "partial",
+      "testClasses": [
+        "Classic55Beta9OcrTests",
+        "Classic55Beta9CoreTests"
+      ],
+      "verificationBoundary": "Generated glyph fixtures and byte-preserved personal database overlay are checked; recognition quality on new real subtitle material remains manual."
+    },
+    {
+      "id": "55-b9-06",
+      "title": "Diaeresis glyph integrity and Latin factory training",
+      "block": "B9-04",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "Preserve personal glyphs while updating installed factory data; exclude reverted y-diaeresis experiments.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "missing-change",
+      "testClasses": [
+        "Classic55Beta9OcrTests",
+        "Classic55Beta9CoreTests"
+      ],
+      "verificationBoundary": "Generated glyph fixtures and byte-preserved personal database overlay are checked; recognition quality on new real subtitle material remains manual."
+    },
+    {
+      "id": "55-b9-07",
+      "title": "Preservation of native-language accents during OCR fixes",
+      "block": "B9-04",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "Classic has a different repair pipeline; test observable behavior before importing an unused upstream guard.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "equivalence-needs-validation",
+      "testClasses": [
+        "Classic55Beta9OcrTests",
+        "Classic55Beta9CoreTests"
+      ],
+      "verificationBoundary": "Generated glyph fixtures and byte-preserved personal database overlay are checked; recognition quality on new real subtitle material remains manual."
+    },
+    {
+      "id": "55-b9-08",
+      "title": "TTML paragraph-level color inheritance",
+      "block": "B9-02",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "Include associated Effect cleanup and nested-span round trips.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "missing-change",
+      "testClasses": [
+        "Classic55Beta9BurnInTests",
+        "Classic55Beta9CoreTests"
+      ],
+      "verificationBoundary": "Generated text/audio export and file round trips are checked. Unusual source/container/player combinations remain manual."
+    },
+    {
+      "id": "55-b9-09",
+      "title": "Short Arabic-script ANSI detection",
+      "block": "B9-02",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "Add Windows-1256 evidence before misleading CJK guesses; retain Greek/Czech controls.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "missing-change",
+      "testClasses": [
+        "Classic55Beta9BurnInTests",
+        "Classic55Beta9CoreTests"
+      ],
+      "verificationBoundary": "Generated text/audio export and file round trips are checked. Unusual source/container/player combinations remain manual."
+    },
+    {
+      "id": "55-b9-10",
+      "title": "Ultra as the initial Parakeet model",
+      "block": "B9-05",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "All variants already exist; explicitly replace the unsaved-model Haas fallback without overwriting saved choices.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "catalog-present-default-missing",
+      "testClasses": [
+        "Classic55Beta9UiTests"
+      ],
+      "verificationBoundary": "Catalog/default/persistence are checked; no large model inference/download."
+    },
+    {
+      "id": "55-b9-11",
+      "title": "Advanced generic chat-completions translation",
+      "block": "B9-03",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "Add GUI/selection/Batch/CLI identity and strict protocol, reasoning budgets and generation routing.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "shared-pipeline-present-engine-missing",
+      "testClasses": [
+        "Classic55Beta9TranslationTests",
+        "Classic55TranslationTests"
+      ],
+      "verificationBoundary": "Local strict HTTP fixtures cover protocol, retries, GUI settings and CLI. Paid providers and external model inference are excluded."
+    },
+    {
+      "id": "55-b9-12",
+      "title": "Visible Batch endpoint values govern requests and persistence",
+      "block": "B9-03",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "Reuse working Ollama/LM Studio settings; cover the remaining regular engines and null stored values.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "partial",
+      "testClasses": [
+        "Classic55Beta9TranslationTests",
+        "Classic55TranslationTests"
+      ],
+      "verificationBoundary": "Local strict HTTP fixtures cover protocol, retries, GUI settings and CLI. Paid providers and external model inference are excluded."
+    },
+    {
+      "id": "55-b9-13",
+      "title": "Regular LM Studio model discovery in Batch",
+      "block": "B9-03",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "Model input exists; add Browse using entered credentials and persist deliberate clearing.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "partial",
+      "testClasses": [
+        "Classic55Beta9TranslationTests",
+        "Classic55TranslationTests"
+      ],
+      "verificationBoundary": "Local strict HTTP fixtures cover protocol, retries, GUI settings and CLI. Paid providers and external model inference are excluded."
+    },
+    {
+      "id": "55-b9-14",
+      "title": "Clearing a saved LibreTranslate credential",
+      "block": "B9-03",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "An empty optional key must clear the stored value in both ordinary and Batch settings.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "missing-change",
+      "testClasses": [
+        "Classic55Beta9TranslationTests",
+        "Classic55TranslationTests"
+      ],
+      "verificationBoundary": "Local strict HTTP fixtures cover protocol, retries, GUI settings and CLI. Paid providers and external model inference are excluded."
+    },
+    {
+      "id": "55-b9-15",
+      "title": "Clear filtered-empty state and predictable row navigation",
+      "block": "B9-07",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "Bookmark/shot Enter and list focus already exist; add empty-search feedback and missing focus behavior selectively.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "partial-existing-equivalents",
+      "testClasses": [
+        "Classic55Beta9UiTests",
+        "Classic55WorkspaceTests"
+      ],
+      "verificationBoundary": "Native forms/filters/focus/list events and localization resources are checked. Interactive high-DPI/narrow layout acceptance remains manual."
+    },
+    {
+      "id": "55-b9-16",
+      "title": "Keyboard, drop and font access in dialog lists",
+      "block": "B9-07",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "Extend actual gaps and running/editing safety; this is not the dialogue-script exporter.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "partial-existing-equivalents",
+      "testClasses": [
+        "Classic55Beta9UiTests",
+        "Classic55WorkspaceTests"
+      ],
+      "verificationBoundary": "Native forms/filters/focus/list events and localization resources are checked. Interactive high-DPI/narrow layout acceptance remains manual."
+    },
+    {
+      "id": "55-b9-17",
+      "title": "Updated German interface labels",
+      "block": "B9-07",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "Use final pinned labels and keep Classic XML overrides.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "pending-localization-adaptation",
+      "testClasses": [
+        "Classic55Beta9UiTests",
+        "Classic55WorkspaceTests"
+      ],
+      "verificationBoundary": "Native forms/filters/focus/list events and localization resources are checked. Interactive high-DPI/narrow layout acceptance remains manual."
+    },
+    {
+      "id": "55-b9-18",
+      "title": "Updated Japanese interface labels",
+      "block": "B9-07",
+      "disposition": "integrated-or-native-equivalent",
+      "finding": "Use final pinned labels and keep Classic XML overrides.",
+      "implementationStatus": "implemented",
+      "runtimeAcceptance": "local-fixtures-with-explicit-external-boundary",
+      "initialDisposition": "pending-localization-adaptation",
+      "testClasses": [
+        "Classic55Beta9UiTests",
+        "Classic55WorkspaceTests"
+      ],
+      "verificationBoundary": "Native forms/filters/focus/list events and localization resources are checked. Interactive high-DPI/narrow layout acceptance remains manual."
+    }
+  ],
+  "relatedChanges": [
+    {
+      "owner": "B9-01",
+      "change": "Every timestamp consumer, selected and whole-file ASR, OCR refinement and removal masks",
+      "status": "implemented-or-retained-equivalent",
+      "testClasses": [
+        "Classic55Beta9MediaTests",
+        "Classic55Beta9OcrTimelineTests",
+        "Classic55Beta9BurnInTests"
+      ]
+    },
+    {
+      "owner": "B9-02",
+      "change": "TTML Effect separators and ASS/SSA Effect comma serialization",
+      "status": "implemented-or-retained-equivalent",
+      "testClasses": [
+        "Classic55Beta9BurnInTests",
+        "Classic55Beta9CoreTests"
+      ]
+    },
+    {
+      "owner": "B9-02",
+      "change": "Effective encoder in bitrate/size calculations and selected batch streams",
+      "status": "implemented-or-retained-equivalent",
+      "testClasses": [
+        "Classic55Beta9BurnInTests",
+        "Classic55Beta9CoreTests"
+      ]
+    },
+    {
+      "owner": "B9-03",
+      "change": "Reasoning-aware bounded budgets, rejected retry and strict endpoint fields",
+      "status": "implemented-or-retained-equivalent",
+      "testClasses": [
+        "Classic55Beta9TranslationTests",
+        "Classic55TranslationTests"
+      ]
+    },
+    {
+      "owner": "B9-03",
+      "change": "Generate with AI endpoint routing with unsaved form values",
+      "status": "implemented-or-retained-equivalent",
+      "testClasses": [
+        "Classic55Beta9TranslationTests",
+        "Classic55TranslationTests"
+      ]
+    },
+    {
+      "owner": "B9-03",
+      "change": "Sampling isolation, null settings and model/key clearing",
+      "status": "implemented-or-retained-equivalent",
+      "testClasses": [
+        "Classic55Beta9TranslationTests",
+        "Classic55TranslationTests"
+      ]
+    },
+    {
+      "owner": "B9-04",
+      "change": "Case/baseline, numerical slashed-zero and final trainer/database state",
+      "status": "implemented-or-retained-equivalent",
+      "testClasses": [
+        "Classic55Beta9OcrTests",
+        "Classic55Beta9CoreTests"
+      ]
+    },
+    {
+      "owner": "B9-04",
+      "change": "Factory database upgrade must preserve user training; existing Inno onlyifdoesntexist is insufficient",
+      "status": "implemented-or-retained-equivalent",
+      "testClasses": [
+        "Classic55Beta9OcrTests",
+        "Classic55Beta9CoreTests"
+      ]
+    },
+    {
+      "owner": "B9-05",
+      "change": "Speech-check fallback model as well as initial ASR choice",
+      "status": "implemented-or-retained-equivalent",
+      "testClasses": [
+        "Classic55Beta9UiTests"
+      ]
+    },
+    {
+      "owner": "B9-06",
+      "change": "Classic is stream-only; download-and-open is a prerequisite gap, not newly introduced upstream functionality",
+      "status": "implemented-or-retained-equivalent",
+      "testClasses": [
+        "Classic55Beta9UiTests"
+      ]
+    },
+    {
+      "owner": "B9-07",
+      "change": "Localized reference-language/Tesseract hints and collected-font selection",
+      "status": "implemented-or-retained-equivalent",
+      "testClasses": [
+        "Classic55Beta9UiTests",
+        "Classic55WorkspaceTests"
+      ]
+    }
+  ],
+  "changedPaths": [
+    {
+      "path": "Ocr/Latin.nocr",
+      "owners": [
+        "B9-04"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "factory-data",
+      "evidenceBlocks": [
+        "B9-04"
+      ]
+    },
+    {
+      "path": "change-log.txt",
+      "owners": [
+        "evidence"
+      ],
+      "status": "archived-scope-evidence",
+      "kind": "documentation",
+      "evidenceBlocks": [],
+      "resolution": "Pinned upstream release metadata retained for audit; Classic keeps its own version and publication gate."
+    },
+    {
+      "path": "docs/features/auto-translate-advanced.md",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "documentation",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "docs/features/auto-translate.md",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "documentation",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "docs/features/batch-convert.md",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "documentation",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "docs/reference/command-line.md",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "documentation",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "src/libse/Common/LanguageAutoDetect.cs",
+      "owners": [
+        "B9-02"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-02"
+      ]
+    },
+    {
+      "path": "src/libse/SubtitleFormats/AdvancedSubStationAlpha.cs",
+      "owners": [
+        "B9-02"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-02"
+      ]
+    },
+    {
+      "path": "src/libse/SubtitleFormats/SubStationAlpha.cs",
+      "owners": [
+        "B9-02"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-02"
+      ]
+    },
+    {
+      "path": "src/libse/SubtitleFormats/TimedText10.cs",
+      "owners": [
+        "B9-02"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-02"
+      ]
+    },
+    {
+      "path": "src/libuilogic/Ocr/FixEngine/OcrFixEngine.cs",
+      "owners": [
+        "B9-04"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-04"
+      ]
+    },
+    {
+      "path": "src/libuilogic/Ocr/NOcrCaseFixer.cs",
+      "owners": [
+        "B9-04"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-04"
+      ]
+    },
+    {
+      "path": "src/libuilogic/Ocr/NOcrDb.cs",
+      "owners": [
+        "B9-04"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-04"
+      ]
+    },
+    {
+      "path": "src/libuilogic/Ocr/NOcrTrainer.cs",
+      "owners": [
+        "B9-04"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-04"
+      ]
+    },
+    {
+      "path": "src/libuilogic/Ocr/NikseBitmapImageSplitter2.cs",
+      "owners": [
+        "B9-04"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-04"
+      ]
+    },
+    {
+      "path": "src/libuilogic/Ocr/OcrDigitLetterFixer.cs",
+      "owners": [
+        "B9-04"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-04"
+      ]
+    },
+    {
+      "path": "src/libuilogic/Translate/LlamaCppAdvanced/AdvancedTranslatorBase.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "src/libuilogic/Translate/LlamaCppAdvanced/LlamaCppAdvancedClient.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "src/seconv/Commands/ConvertCommand.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "src/seconv/Core/AdvancedTranslateEngine.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "src/seconv/Core/AutoTranslateRunner.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "src/seconv/Helpers/HelpDisplay.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "src/ui/Assets/Languages/English.json",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "localization",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Assets/Languages/German.json",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "localization",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Assets/Languages/Japanese.json",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "localization",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Controls/AudioVisualizerControl/TimelineThumbnailCache.cs",
+      "owners": [
+        "B9-01"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-01"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Assa/AssaDraw/AssaDrawWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Assa/AssaProgressBar/AssaProgressBarWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Files/ImportPlainText/ImportPlainTextViewModel.cs",
+      "owners": [
+        "B9-01"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-01"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Main/ActorPicker/ActorPickerWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Main/MainViewModel.SpeechOnlyWaveform.cs",
+      "owners": [
+        "B9-01"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-01"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Main/MainViewModel.cs",
+      "owners": [
+        "B9-01",
+        "B9-06"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-01",
+        "B9-06"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Main/StylePicker/StylePickerWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Ocr/Download/DownloadTesseractModelViewModel.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Options/CustomErrorRules/CustomErrorRulesWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Options/Plugins/GetPluginsWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Options/Settings/ProfilesWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Shared/BinaryEdit/SetText/SetTextWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Shared/Bookmarks/BookmarksListViewModel.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Shared/Bookmarks/BookmarksListWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Shared/ErrorList/ErrorListWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Shared/PickFontName/FontPickerRow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Shared/PickFontName/PickFontNameWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Shared/PickLanguage/PickLanguageWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Shared/PickSubtitleFormat/PickSubtitleFormatWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Tools/BatchConvert/BatchConvertViewModel.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Tools/BatchConvert/BatchConvertWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Tools/BatchConvert/BatchErrorList/BatchErrorListWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Tools/ImproveTimeCodes/ImproveTimeCodesAligners.cs",
+      "owners": [
+        "B9-05"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-05"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Tools/ImproveTimeCodes/ImproveTimeCodesViewModel.cs",
+      "owners": [
+        "B9-01"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-01"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Tools/MergeSubtitlesWithSameText/MergeSameTextWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Tools/MergeTwoSubtitles/MergeTwoSubtitlesWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Translate/AutoTranslateViewModel.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Translate/LlamaCppAdvanced/OpenAiCompatibleAdvancedTranslate.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/BurnIn/BurnInJobItem.cs",
+      "owners": [
+        "B9-02"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-02"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/BurnIn/BurnInViewModel.cs",
+      "owners": [
+        "B9-01",
+        "B9-02",
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-01",
+        "B9-02",
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/BurnIn/BurnInWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/BurnIn/OutputContainer.cs",
+      "owners": [
+        "B9-02"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-02"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/Chapters/ChaptersWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/CutVideo/CutVideoWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/OpenFromUrl/OpenFromUrlViewModel.cs",
+      "owners": [
+        "B9-06"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-06"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/OpenFromUrl/OpenFromUrlWindow.cs",
+      "owners": [
+        "B9-06"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-06"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/RemoveBurnedIn/RemoveBurnedInViewModel.cs",
+      "owners": [
+        "B9-01"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-01"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/ShotChanges/ShotChangeListViewModel.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/ShotChanges/ShotChangeListWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/ShotChanges/ShotChangesViewModel.cs",
+      "owners": [
+        "B9-01"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-01"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/SpeechToText/DownloadSpeechToTextEngineViewModel.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/SpeechToText/Engines/CrispAsrParakeet.cs",
+      "owners": [
+        "B9-05"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-05"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/SpeechToText/SpeechToTextViewModel.cs",
+      "owners": [
+        "B9-01",
+        "B9-05"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-01",
+        "B9-05"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/SpeechToText/SpeechToTextWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/TextToSpeech/ChatterboxTtsSettings/ChatterboxTtsSettingsWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/TextToSpeech/TextToSpeechViewModel.cs",
+      "owners": [
+        "B9-01"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-01"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/TransparentSubtitles/TransparentSubtitlesViewModel.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/TransparentSubtitles/TransparentSubtitlesWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/VideoOcr/VideoOcrTimingRefiner.cs",
+      "owners": [
+        "B9-01"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-01"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Video/VideoOcr/VideoOcrViewModel.cs",
+      "owners": [
+        "B9-01"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-01"
+      ]
+    },
+    {
+      "path": "src/ui/Features/WebVtt/WebVttStylesWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Features/Ytt/YttStylesWindow.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Logic/Config/Language/LanguageGeneral.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "localization",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Logic/Config/Language/Ocr/LanguageOcr.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "localization",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Logic/Config/Language/Video/LanguageTextToSpeech.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "localization",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Logic/Config/Se.cs",
+      "owners": [
+        "evidence"
+      ],
+      "status": "metadata-adapted-retaining-classic-version",
+      "kind": "source",
+      "evidenceBlocks": [],
+      "resolution": "Pinned upstream release metadata retained for audit; Classic keeps its own version and publication gate."
+    },
+    {
+      "path": "src/ui/Logic/Config/SeAutoTranslate.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "src/ui/Logic/Download/YtDlpDownloadService.cs",
+      "owners": [
+        "B9-06"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-06"
+      ]
+    },
+    {
+      "path": "src/ui/Logic/EditorChromeParts.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Logic/ListInput.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "src/ui/Logic/Media/AssaCentisecondTiming.cs",
+      "owners": [
+        "B9-02"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-02"
+      ]
+    },
+    {
+      "path": "src/ui/Logic/Media/FfmpegGenerator.cs",
+      "owners": [
+        "B9-01"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-01"
+      ]
+    },
+    {
+      "path": "src/ui/Logic/Media/FfmpegMediainfo2.cs",
+      "owners": [
+        "B9-01"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-01"
+      ]
+    },
+    {
+      "path": "src/ui/Logic/Media/WaveFileExtractor.cs",
+      "owners": [
+        "B9-01"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "source",
+      "evidenceBlocks": [
+        "B9-01"
+      ]
+    },
+    {
+      "path": "tests/UI/Features/Ocr/FixEngine/OcrFixAccentMisreadTests.cs",
+      "owners": [
+        "B9-04"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-04"
+      ]
+    },
+    {
+      "path": "tests/UI/Features/Tools/BatchConvert/BatchConvertAutoTranslateEngineTests.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "tests/UI/Features/Tools/ImproveTimeCodes/ImproveTimeCodesAlignersTests.cs",
+      "owners": [
+        "B9-05"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-05"
+      ]
+    },
+    {
+      "path": "tests/UI/Features/Translate/AutoTranslateOpenAiCompatibleAdvancedTests.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "tests/UI/Features/Translate/AutoTranslateOptionalApiKeyTests.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "tests/UI/Features/Video/OpenFromUrlViewModelTests.cs",
+      "owners": [
+        "B9-06"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-06"
+      ]
+    },
+    {
+      "path": "tests/UI/Features/Video/OutputContainerTests.cs",
+      "owners": [
+        "B9-02"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-02"
+      ]
+    },
+    {
+      "path": "tests/UI/Features/Video/SpeechToText/Engines/CrispAsrParakeetModelTests.cs",
+      "owners": [
+        "B9-05"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-05"
+      ]
+    },
+    {
+      "path": "tests/UI/Logic/Download/YtDlpDownloadServiceTests.cs",
+      "owners": [
+        "B9-06"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-06"
+      ]
+    },
+    {
+      "path": "tests/UI/Logic/ListInputTests.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "tests/UI/Logic/Media/AssaCentisecondTimingTests.cs",
+      "owners": [
+        "B9-02"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-02"
+      ]
+    },
+    {
+      "path": "tests/UI/Logic/NoMatchesNoteTests.cs",
+      "owners": [
+        "B9-07"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-07"
+      ]
+    },
+    {
+      "path": "tests/UI/Logic/WaveformDelayTests.cs",
+      "owners": [
+        "B9-01"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-01"
+      ]
+    },
+    {
+      "path": "tests/libse/Core/LanguageAutoDetectTest.cs",
+      "owners": [
+        "B9-02"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-02"
+      ]
+    },
+    {
+      "path": "tests/libse/SubtitleFormats/AdvancedSubStationAlphaTest.cs",
+      "owners": [
+        "B9-02"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-02"
+      ]
+    },
+    {
+      "path": "tests/libse/SubtitleFormats/ItunesTimedTextTest.cs",
+      "owners": [
+        "B9-02"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-02"
+      ]
+    },
+    {
+      "path": "tests/libuilogic/AutoTranslate/LlamaCppTranslateEchoTests.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "tests/libuilogic/Ocr/NOcrAccentCaseTests.cs",
+      "owners": [
+        "B9-04"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-04"
+      ]
+    },
+    {
+      "path": "tests/libuilogic/Ocr/NOcrDbComposedLetterTests.cs",
+      "owners": [
+        "B9-04"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-04"
+      ]
+    },
+    {
+      "path": "tests/libuilogic/Ocr/NOcrDbItalicSlashTests.cs",
+      "owners": [
+        "B9-04"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-04"
+      ]
+    },
+    {
+      "path": "tests/libuilogic/Ocr/OcrDigitLetterFixerTests.cs",
+      "owners": [
+        "B9-04"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-04"
+      ]
+    },
+    {
+      "path": "tests/libuilogic/Ocr/SplitterDiaeresisTests.cs",
+      "owners": [
+        "B9-04"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-04"
+      ]
+    },
+    {
+      "path": "tests/libuilogic/Translate/LlamaCppAdvancedClientPlainOpenAiTests.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "tests/libuilogic/Translate/LlamaCppAdvancedClientReasoningTests.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "tests/seconv/Core/AdvancedTranslateEndToEndTest.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    },
+    {
+      "path": "tests/seconv/Core/AutoTranslateRunnerTest.cs",
+      "owners": [
+        "B9-03"
+      ],
+      "status": "mapped-to-implemented-block",
+      "kind": "test",
+      "evidenceBlocks": [
+        "B9-03"
+      ]
+    }
+  ],
+  "policy": {
+    "classicUiRetained": true,
+    "paidApiTests": false,
+    "largeModelDownloadsForReview": false,
+    "combineLocalPackageAfterAllBlocks": true,
+    "stablePublicationAllowed": false,
+    "stableGate": "Compare against upstream stable, complete final delta and obtain renewed publication authorization"
+  },
+  "evidence": {
+    "localDirectoryBesideCheckout": "work/upstream55-beta9-20261118",
+    "files": [
+      "beta9-tag.json",
+      "beta9-release.json",
+      "compare-beta8-beta9.json",
+      "change-log-beta9.txt"
+    ],
+    "sourceReviewOnly": false,
+    "applicationModifiedByThisReview": true,
+    "completionRecord": "CLASSIC_55_BETA9_COMPLETION.md",
+    "manualGuide": "CLASSIC_55_BETA9_CHECK.ru.md"
+  },
+  "classicVersion": "4.0.29.5",
+  "validation": {
+    "classicVersion": "4.0.29.5",
+    "releaseNet48": {
+      "errors": 0,
+      "warnings": 312
+    },
+    "consolidated55": {
+      "passed": 1209,
+      "failed": 0
+    },
+    "retainedBaseline": {
+      "passed": 1215,
+      "failed": 0
+    },
+    "installerScenarios": {
+      "passed": 3,
+      "failed": 0
+    },
+    "actualZipRecord": "zip-check-295.log",
+    "liveInstallationRecord": "installed-295-verified.json",
+    "recordDirectoryBesideCheckout": "work/upstream55-beta9-20261118"
+  }
+}

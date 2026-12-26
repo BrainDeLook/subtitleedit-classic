@@ -36,7 +36,7 @@ namespace Nikse.SubtitleEdit.Core.Common
         /// </summary>
         /// <param name="videoFileName">Video file name</param>
         /// <returns>Return file name of existing shot changes, or null</returns>
-        private static string FindShotChangesFileName(string videoFileName)
+        private static string FindShotChangesFileName(string videoFileName, int track)
         {
             var dir = Configuration.ShotChangesDirectory.TrimEnd(Path.DirectorySeparatorChar);
             if (!Directory.Exists(dir))
@@ -53,6 +53,12 @@ namespace Nikse.SubtitleEdit.Core.Common
             }
 
             var hash = MovieHasher.GenerateHash(videoFileName);
+
+            if (track >= 0)
+            {
+                var preferred = Path.Combine(dir, $"{hash}_{track}_{videoFileNameWithoutExtension}.shotchanges");
+                if (File.Exists(preferred)) return preferred;
+            }
 
             var newFileName = Path.Combine(dir, $"{hash}_{videoFileNameWithoutExtension}.shotchanges");
             if (File.Exists(newFileName))
@@ -75,7 +81,9 @@ namespace Nikse.SubtitleEdit.Core.Common
         /// </summary>
         /// <param name="videoFileName">Video file name</param>
         /// <returns>List of shot changes in seconds</returns>
-        public static List<double> FromDisk(string videoFileName)
+        public static List<double> FromDisk(string videoFileName) => FromDisk(videoFileName, -1);
+
+        public static List<double> FromDisk(string videoFileName, int track)
         {
             var list = new List<double>();
 
@@ -84,7 +92,7 @@ namespace Nikse.SubtitleEdit.Core.Common
                 return list;
             }
 
-            var shotChangesFileName = FindShotChangesFileName(videoFileName);
+            var shotChangesFileName = FindShotChangesFileName(videoFileName, track);
             if (shotChangesFileName == null)
             {
                 return list;
@@ -92,12 +100,14 @@ namespace Nikse.SubtitleEdit.Core.Common
 
             foreach (var line in File.ReadLines(shotChangesFileName))
             {
-                if (!string.IsNullOrWhiteSpace(line))
+                if (double.TryParse(line, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) &&
+                    !double.IsNaN(seconds) && !double.IsInfinity(seconds))
                 {
-                    list.Add(double.Parse(line, CultureInfo.InvariantCulture));
+                    list.Add(seconds);
                 }
             }
 
+            list.Sort();
             return list;
         }
 
@@ -106,14 +116,23 @@ namespace Nikse.SubtitleEdit.Core.Common
         /// </summary>
         /// <param name="videoFileName">Video file name</param>
         /// <param name="list">List of shot changes in seconds</param>
-        public static void SaveShotChanges(string videoFileName, List<double> list)
+        public static void SaveShotChanges(string videoFileName, List<double> list) => SaveShotChanges(videoFileName, list, -1);
+
+        public static void SaveShotChanges(string videoFileName, List<double> list, int track)
         {
             var sb = new StringBuilder();
             foreach (var d in list)
             {
                 sb.AppendLine(d.ToString(CultureInfo.InvariantCulture));
             }
-            File.WriteAllText(GetShotChangesFileName(videoFileName), sb.ToString().Trim());
+            var path = GetShotChangesFileName(videoFileName);
+            var content = sb.ToString().Trim();
+            File.WriteAllText(path, content);
+            if (track >= 0)
+            {
+                var selected = FindShotChangesFileName(videoFileName, track);
+                if (selected != path) File.WriteAllText(selected, content);
+            }
         }
 
         /// <summary>
@@ -122,8 +141,9 @@ namespace Nikse.SubtitleEdit.Core.Common
         /// <param name="videoFileName">Video file name</param>
         public static void DeleteShotChanges(string videoFileName)
         {
-            var shotChangesFileName = GetShotChangesFileName(videoFileName);
-            if (File.Exists(shotChangesFileName))
+            var path = GetShotChangesFileName(videoFileName);
+            var hash = Path.GetFileName(path).Split('_')[0];
+            foreach (var shotChangesFileName in Directory.GetFiles(Path.GetDirectoryName(path), hash + "_*.shotchanges"))
             {
                 File.Delete(shotChangesFileName);
             }

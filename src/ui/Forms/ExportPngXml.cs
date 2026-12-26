@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.BluRaySup;
+using Nikse.SubtitleEdit.Core.BluRaySup;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Enums;
 using Nikse.SubtitleEdit.Core.Forms;
@@ -6,6 +6,7 @@ using Nikse.SubtitleEdit.Core.Interfaces;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Core.VobSub;
 using Nikse.SubtitleEdit.Logic;
+using ClassicImageLayout = Nikse.SubtitleEdit.Logic.ClassicImageExport.ClassicImageLayout;
 using Nikse.SubtitleEdit.Logic.VideoPlayers;
 using System;
 using System.Collections.Concurrent;
@@ -18,7 +19,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 using System.Xml;
@@ -51,6 +51,13 @@ namespace Nikse.SubtitleEdit.Forms
         internal class MakeBitmapParameter
         {
             public Subtitle SourceSubtitle { get; set; }
+            public string PixelAspect { get; set; } = "";
+            public bool UseAssStyles { get; set; } = true;
+            public bool IsRightToLeft { get; set; }
+            public int BoxPaddingLeft { get; set; }
+            public int BoxPaddingRight { get; set; }
+            public int BoxPaddingTop { get; set; }
+            public int BoxPaddingBottom { get; set; }
             public System.Collections.Generic.List<Nikse.SubtitleEdit.Logic.ClassicFontFile> Fonts { get; set; }
             public Bitmap Bitmap { get; set; }
             public Paragraph P { get; set; }
@@ -119,6 +126,7 @@ namespace Nikse.SubtitleEdit.Forms
         private string _fileName;
         private string _outputFileName;
         private IBinaryParagraphList _vobSubOcr;
+        private int[] _imageSourceIndices;
         private readonly System.Windows.Forms.Timer _previewTimer = new System.Windows.Forms.Timer();
         private string _videoFileName;
         private readonly Dictionary<string, int> _lineHeights;
@@ -132,6 +140,9 @@ namespace Nikse.SubtitleEdit.Forms
 
         private const string ProfileExtension = ".export-profile";
 
+        private readonly string _customResolutionChoice = ClassicTextTools.L("Своё разрешение…", "Custom resolution...");
+        private string _lastResolutionChoice;
+
         public string GetOutputFileName()
         {
             return _outputFileName;
@@ -141,6 +152,13 @@ namespace Nikse.SubtitleEdit.Forms
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            InitializeClassicImageProfile();
+            comboBoxResolution.Items.Insert(comboBoxResolution.Items.Count - 1, "PAL 16:9 (720x576)");
+            comboBoxResolution.Items.Insert(comboBoxResolution.Items.Count - 1, "PAL 4:3 (720x576)");
+            comboBoxResolution.Items.Insert(comboBoxResolution.Items.Count - 1, "NTSC 16:9 (720x480)");
+            comboBoxResolution.Items.Insert(comboBoxResolution.Items.Count - 1, "NTSC 4:3 (720x480)");
+            comboBoxResolution.Items.Add(_customResolutionChoice);
+            UiUtil.EnforceSaveDialogExtension(saveFileDialog1);
             _hdrPanel.Location = new Point(13, buttonExport.Top);
             _hdrPanel.Controls.Add(_hdrPalette); _hdrPanel.Controls.Add(_hdrNits); _hdrPanel.Controls.Add(new Label { Text = "nits", AutoSize = true });
             _hdrPalette.CheckedChanged += (sender, args) => _hdrNits.Enabled = _hdrPalette.Checked;
@@ -150,6 +168,8 @@ namespace Nikse.SubtitleEdit.Forms
             UiUtil.FixFonts(this);
 
             var toolTip = new ToolTip { ShowAlways = true };
+            buttonCustomResolution.AccessibleName = _customResolutionChoice;
+            toolTip.SetToolTip(buttonCustomResolution, _customResolutionChoice);
             toolTip.SetToolTip(panelFullFrameBackground, LanguageSettings.Current.ExportPngXml.ChooseBackgroundColor);
             _lineHeights = new Dictionary<string, int>();
             comboBoxImageFormat.SelectedIndex = 4;
@@ -158,6 +178,7 @@ namespace Nikse.SubtitleEdit.Forms
             _boxBorderSize = Configuration.Settings.Tools.ExportBoxBorderSize;
             _previewTimer.Tick += previewTimer_Tick;
             _previewTimer.Interval = 100;
+            Disposed += (sender, args) => _previewTimer.Dispose();
             labelLineHeightStyle.Text = string.Empty;
         }
 
@@ -227,7 +248,7 @@ namespace Nikse.SubtitleEdit.Forms
                 alignment = ContentAlignment.BottomRight;
             }
 
-            if (format.HasStyleSupport && !string.IsNullOrEmpty(p.P.Extra))
+            if (p.UseAssStyles && format.HasStyleSupport && !string.IsNullOrEmpty(p.P.Extra))
             {
                 if (format.GetType() == typeof(SubStationAlpha))
                 {
@@ -497,6 +518,9 @@ namespace Nikse.SubtitleEdit.Forms
 
             var parameter = new MakeBitmapParameter
             {
+                UseAssStyles = _imageProfile.UseAssStyles, PixelAspect = GetClassicPixelAspect(), IsRightToLeft = _imageProfile.IsRightToLeft,
+                BoxPaddingLeft = _imageProfile.BoxPaddingLeft, BoxPaddingRight = _imageProfile.BoxPaddingRight,
+                BoxPaddingTop = _imageProfile.BoxPaddingTop, BoxPaddingBottom = _imageProfile.BoxPaddingBottom,
                 SourceSubtitle = _subtitle,
                 Fonts = _classicExportFonts ?? (_classicExportFonts = ClassicFontCollection.Scan(_subtitle, CancellationToken.None)),
                 Type = _exportType,
@@ -542,7 +566,7 @@ namespace Nikse.SubtitleEdit.Forms
                 parameter.OverridePosition = GetAssPoint(parameter.P.Text);
                 parameter.Forced = subtitleListView1.Items[index].Checked;
 
-                if (_format.HasStyleSupport && !string.IsNullOrEmpty(parameter.P.Extra))
+                if (_imageProfile.UseAssStyles && _format.HasStyleSupport && !string.IsNullOrEmpty(parameter.P.Extra))
                 {
                     if (_format.GetType() == typeof(SubStationAlpha))
                     {
@@ -597,6 +621,7 @@ namespace Nikse.SubtitleEdit.Forms
                 parameter.P = null;
             }
 
+            ApplyClassicImageProfile(parameter);
             return parameter;
         }
 
@@ -780,7 +805,7 @@ namespace Nikse.SubtitleEdit.Forms
                     while (i < _subtitle.Paragraphs.Count)
                     {
                         var mp = MakeMakeBitmapParameter(i, width, height);
-                        mp.Bitmap = _vobSubOcr.GetSubtitleBitmap(i++);
+                        mp.Bitmap = _vobSubOcr.GetSubtitleBitmap(_imageSourceIndices[i++]);
                         var exp = GetResizeScale();
                         if (Math.Abs(exp - 1) > 0.01)
                         {
@@ -1390,6 +1415,8 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
                 return;
             }
 
+            var exact = comboBoxResolution.Items.Cast<object>().FirstOrDefault(item => string.Equals(item.ToString(), inputXAndY, StringComparison.OrdinalIgnoreCase));
+            if (exact != null) { comboBoxResolution.SelectedItem = exact; return; }
             var xAndY = inputXAndY.ToLowerInvariant();
 
             if (_exportType == ExportFormats.Fcp)
@@ -1423,22 +1450,27 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
                 }
             }
 
-            if (_exportType == ExportFormats.Fcp || Regex.IsMatch(xAndY, @"\d+x\d+", RegexOptions.IgnoreCase))
+            var namedPreset = comboBoxResolution.Items.Cast<string>().FirstOrDefault(candidate =>
+                string.Equals(candidate, xAndY, StringComparison.OrdinalIgnoreCase) ||
+                (candidate.EndsWith("(" + xAndY + ")", StringComparison.OrdinalIgnoreCase) &&
+                    !candidate.Contains("16:9") && !candidate.Contains("4:3")));
+            if (namedPreset != null)
             {
-                for (int i = 0; i < comboBoxResolution.Items.Count; i++)
-                {
-                    if (comboBoxResolution.Items[i].ToString().Contains(xAndY))
-                    {
-                        comboBoxResolution.SelectedIndex = i;
-                        return;
-                    }
-                }
-                comboBoxResolution.Items[comboBoxResolution.Items.Count - 1] = xAndY;
-                comboBoxResolution.SelectedIndex = comboBoxResolution.Items.Count - 1;
+                comboBoxResolution.SelectedItem = namedPreset;
+                return;
+            }
+
+            var dimensions = xAndY.Split('x');
+            if (dimensions.Length == 2 &&
+                int.TryParse(dimensions[0], NumberStyles.None, CultureInfo.InvariantCulture, out var width) &&
+                int.TryParse(dimensions[1], NumberStyles.None, CultureInfo.InvariantCulture, out var height) &&
+                width > 0 && height > 0)
+            {
+                SetResolution(new Point(width, height));
             }
         }
 
-        private void GetResolution(out int width, out int height)
+        internal void GetResolution(out int width, out int height)
         {
             width = 1920;
             height = 1080;
@@ -1542,31 +1574,7 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
                     if (!param.Saved)
                     {
                         if(_classicSupComposition==null)binarySubtitleFile.Write(param.Buffer,0,param.Buffer.Length);
-                        else
-                        {
-                            using(var memory=new MemoryStream())
-                            {
-                                param.Bitmap.Save(memory,ImageFormat.Png);
-                                using(var image=SkiaSharp.SKBitmap.Decode(memory.ToArray()))
-                                {
-                                    var align=param.Alignment;
-                                    var x=align==ContentAlignment.TopLeft || align==ContentAlignment.MiddleLeft || align==ContentAlignment.BottomLeft?param.LeftMargin:
-                                        align==ContentAlignment.TopRight || align==ContentAlignment.MiddleRight || align==ContentAlignment.BottomRight?param.ScreenWidth-param.RightMargin-image.Width:(param.ScreenWidth-image.Width)/2;
-                                    var y=align==ContentAlignment.TopLeft || align==ContentAlignment.TopCenter || align==ContentAlignment.TopRight?param.BottomMargin:
-                                        align==ContentAlignment.MiddleLeft || align==ContentAlignment.MiddleCenter || align==ContentAlignment.MiddleRight?(param.ScreenHeight-image.Height)/2:param.ScreenHeight-param.BottomMargin-image.Height;
-                                    if(param.OverridePosition.HasValue){x=param.OverridePosition.Value.X;y=param.OverridePosition.Value.Y;}
-                                    if(param.FullFrame)
-                                    {
-                                        using(var full=new SkiaSharp.SKBitmap(param.ScreenWidth,param.ScreenHeight))
-                                        {
-                                            using(var canvas=new SkiaSharp.SKCanvas(full)){var c=param.FullFrameBackgroundColor;canvas.Clear(new SkiaSharp.SKColor(c.R,c.G,c.B,c.A));canvas.DrawBitmap(image,x,y);}
-                                            _classicSupComposition.Add((long)Math.Round(param.P.StartTime.TotalMilliseconds),(long)Math.Round(param.P.EndTime.TotalMilliseconds),full,0,0,new SkiaSharp.SKColor(param.SubtitleColor.R,param.SubtitleColor.G,param.SubtitleColor.B,param.SubtitleColor.A),param.Forced);
-                                        }
-                                    }
-                                    else _classicSupComposition.Add((long)Math.Round(param.P.StartTime.TotalMilliseconds),(long)Math.Round(param.P.EndTime.TotalMilliseconds),image,x,y,new SkiaSharp.SKColor(param.SubtitleColor.R,param.SubtitleColor.G,param.SubtitleColor.B,param.SubtitleColor.A),param.Forced);
-                                }
-                            }
-                        }
+                        else AddBluRayComposition(_classicSupComposition, param);
                     }
                     param.Saved = true;
                 }
@@ -2644,7 +2652,7 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
                 var index = _subtitle.GetIndex(p);
                 if (index >= 0)
                 {
-                    var b = _vobSubOcr.GetSubtitleBitmap(index);
+                    var b = _vobSubOcr.GetSubtitleBitmap(_imageSourceIndices[index]);
                     var exp = GetResizeScale();
                     if (Math.Abs(exp - 1) > 0.01)
                     {
@@ -2674,7 +2682,7 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
             mbp.FullFrameBackgroundColor = panelFullFrameBackground.BackColor;
             mbp.OverridePosition = GetAssPoint(p.Text);
 
-            if (_format.HasStyleSupport && !string.IsNullOrEmpty(p.Extra))
+            if (_imageProfile.UseAssStyles && _format.HasStyleSupport && !string.IsNullOrEmpty(p.Extra))
             {
                 if (_format.GetType() == typeof(SubStationAlpha))
                 {
@@ -2731,6 +2739,8 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
             mbp.LineHeight = _lineHeights;
             mbp.Forced = subtitleListView1.Items[_subtitle.GetIndex(p)].Checked;
             mbp.LineJoin = Configuration.Settings.Tools.ExportPenLineJoin;
+            mbp.PixelAspect = GetClassicPixelAspect();
+            ApplyClassicImageProfile(mbp);
             var bmp = GenerateImageFromTextWithStyle(mbp);
             if (_exportType == ExportFormats.VobSub || _exportType == ExportFormats.Stl || _exportType == ExportFormats.Spumux)
             {
@@ -3007,9 +3017,10 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
 
         internal static Bitmap GenerateImageFromTextWithStyle(MakeBitmapParameter parameter)
         {
-            if (parameter.SourceSubtitle != null && !parameter.SimpleRendering &&
-                (parameter.SourceSubtitle.Header?.IndexOf("[V4+ Styles]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                 parameter.SourceSubtitle.Header?.IndexOf("[V4 Styles]", StringComparison.OrdinalIgnoreCase) >= 0))
+            if (parameter.SourceSubtitle != null &&
+                (parameter.PixelAspect.Length > 0 || parameter.IsRightToLeft || parameter.BoxPaddingLeft > 0 || parameter.BoxPaddingRight > 0 || parameter.BoxPaddingTop > 0 || parameter.BoxPaddingBottom > 0 ||
+                 !parameter.SimpleRendering && (parameter.SourceSubtitle.Header?.IndexOf("[V4+ Styles]", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 parameter.SourceSubtitle.Header?.IndexOf("[V4 Styles]", StringComparison.OrdinalIgnoreCase) >= 0)))
                 return RenderClassicImage(parameter);
             Bitmap bmp = null;
             if (!parameter.SimpleRendering && parameter.P.Text.Contains(Environment.NewLine) && (parameter.BoxSingleLine || parameter.P.Text.Contains(BoxSingleLineText)))
@@ -4450,6 +4461,10 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
             SubtitleListView1AutoSizeAllColumns();
 
             _subtitle = new Subtitle(subtitle);
+            _imageSourceIndices = Enumerable.Range(0, subtitle.Paragraphs.Count).OrderBy(i => subtitle.Paragraphs[i].StartTime.TotalMilliseconds)
+                .ThenBy(i => subtitle.Paragraphs[i].EndTime.TotalMilliseconds).ToArray();
+            _subtitle.Paragraphs.Clear();
+            _subtitle.Paragraphs.AddRange(_imageSourceIndices.Select(i => new Paragraph(subtitle.Paragraphs[i])));
 
             panelColor.BackColor = _subtitleColor;
             panelBorderColor.BackColor = _borderColor;
@@ -4462,7 +4477,7 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
                 numericUpDownShadowTransparency.Value = Configuration.Settings.Tools.ExportLastShadowTransparency;
             }
 
-            if ((_exportType == ExportFormats.BluraySup || _exportType == ExportFormats.Dost) && !string.IsNullOrEmpty(Configuration.Settings.Tools.ExportBluRayVideoResolution))
+            if ((_exportType == ExportFormats.BluraySup || _exportType == ExportFormats.Dost || _exportType == ExportFormats.BdnXml) && !string.IsNullOrEmpty(Configuration.Settings.Tools.ExportBluRayVideoResolution))
             {
                 SetResolution(Configuration.Settings.Tools.ExportBluRayVideoResolution);
             }
@@ -4682,8 +4697,7 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
 
             if (videoInfo != null && videoInfo.Height > 0 && videoInfo.Width > 0)
             {
-                comboBoxResolution.Items[comboBoxResolution.Items.Count - 1] = videoInfo.Width + "x" + videoInfo.Height;
-                comboBoxResolution.SelectedIndex = comboBoxResolution.Items.Count - 1;
+                SetResolution(new Point(videoInfo.Width, videoInfo.Height));
             }
 
             if (_lineHeights != null && _lineHeights.Count > 0)
@@ -4777,6 +4791,8 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
                 comboBoxResolution.Items.Add("FullHD 1920x1080");
                 comboBoxResolution.Items.Add("DVCPROHD-1080i50");
                 comboBoxResolution.Items.Add("HD-(1440x1080)");
+                comboBoxResolution.Items.AddRange(new object[] { "PAL 16:9 (720x576)", "PAL 4:3 (720x576)", "NTSC 16:9 (720x480)", "NTSC 4:3 (720x480)", "1920x1080" });
+                comboBoxResolution.Items.Add(_customResolutionChoice);
                 comboBoxResolution.SelectedIndex = 7; // FullHD
                 if (_exportType == ExportFormats.Fcp && !string.IsNullOrEmpty(Configuration.Settings.Tools.ExportFcpVideoResolution))
                 {
@@ -4827,7 +4843,7 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
                 {
                     for (int index = 0; index < _subtitle.Paragraphs.Count; index++)
                     {
-                        if (_vobSubOcr.GetIsForced(index))
+                        if (_vobSubOcr.GetIsForced(_imageSourceIndices[index]))
                         {
                             subtitleListView1.Items[index].Checked = true;
                         }
@@ -4924,8 +4940,13 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
 
         internal void SetResolution(Point resolution)
         {
-            comboBoxResolution.Items.Add(resolution.X + "x" + resolution.Y);
-            comboBoxResolution.SelectedIndex = comboBoxResolution.Items.Count - 1;
+            var size = FormattableString.Invariant($"{resolution.X}x{resolution.Y}");
+            if (!comboBoxResolution.Items.Contains(size))
+            {
+                comboBoxResolution.Items.Insert(comboBoxResolution.Items.Count - 1, size);
+            }
+
+            comboBoxResolution.SelectedItem = size;
         }
 
         internal void InitializeFromVobSubOcr(Subtitle subtitle, SubtitleFormat format, string exportType, string fileName, IBinaryParagraphList vobSubOcr, string languageString)
@@ -5268,7 +5289,7 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
             {
                 using (var goToLine = new GoToLine())
                 {
-                    goToLine.Initialize(1, subtitleListView1.Items.Count);
+                    goToLine.Initialize(subtitleListView1);
                     if (goToLine.ShowDialog(this) == DialogResult.OK)
                     {
                         var idx = goToLine.LineNumber - 1;
@@ -5303,12 +5324,12 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
 
         private void buttonCustomResolution_Click(object sender, EventArgs e)
         {
-            using (var cr = new ChooseResolution())
+            GetResolution(out var width, out var height);
+            using (var cr = new ChooseResolution(width, height))
             {
                 if (cr.ShowDialog(this) == DialogResult.OK)
                 {
-                    comboBoxResolution.Items[comboBoxResolution.Items.Count - 1] = cr.VideoWidth + "x" + cr.VideoHeight;
-                    comboBoxResolution.SelectedIndex = comboBoxResolution.Items.Count - 1;
+                    SetResolution(new Point(cr.VideoWidth, cr.VideoHeight));
                 }
             }
         }
@@ -5326,6 +5347,24 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
 
         private void comboBoxResolution_SelectedIndexChanged(object sender, EventArgs e)
         {
+            var selected = comboBoxResolution.SelectedItem as string;
+            if (selected == _customResolutionChoice)
+            {
+                if (_lastResolutionChoice == null)
+                {
+                    comboBoxResolution.SelectedIndex = -1;
+                }
+                else
+                {
+                    comboBoxResolution.SelectedItem = _lastResolutionChoice;
+                }
+
+                // Let the combo box finish closing its popup before opening a modal dialog.
+                BeginInvoke((Action)(() => buttonCustomResolution_Click(this, EventArgs.Empty)));
+                return;
+            }
+
+            _lastResolutionChoice = selected;
             subtitleListView1_SelectedIndexChanged(null, null);
         }
 
@@ -5338,7 +5377,7 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
         private void ExportPngXml_FormClosing(object sender, FormClosingEventArgs e)
         {
             GetResolution(out var width, out var height);
-            string res = $"{width}x{height}";
+            string res = GetClassicPixelAspect().Length > 0 ? comboBoxResolution.Text : $"{width}x{height}";
 
             if (_exportType == ExportFormats.VobSub)
             {
@@ -5348,13 +5387,13 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
                 Configuration.Settings.Tools.ExportVobSubLanguage = comboBoxLanguage.Text;
                 Configuration.Settings.Tools.ExportVobAntiAliasingWithTransparency = checkBoxTransAntiAliase.Checked;
             }
-            else if (_exportType == ExportFormats.BluraySup || _exportType == ExportFormats.Dost)
+            else if (_exportType == ExportFormats.BluraySup || _exportType == ExportFormats.Dost || _exportType == ExportFormats.BdnXml)
             {
                 Configuration.Settings.Tools.ExportBluRayFontName = _subtitleFontName;
                 Configuration.Settings.Tools.ExportBluRayFontSize = (int)_subtitleFontSize;
                 Configuration.Settings.Tools.ExportBluRayVideoResolution = res;
             }
-            else if (_exportType == ExportFormats.BdnXml || _exportType == ExportFormats.Fcp)
+            if (_exportType == ExportFormats.BdnXml || _exportType == ExportFormats.Fcp)
             {
                 Configuration.Settings.Tools.ExportBdnXmlImageType = comboBoxImageFormat.SelectedItem.ToString();
             }
@@ -5479,7 +5518,7 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
             saveFileDialog1.AddExtension = true;
             saveFileDialog1.FileName = "Image" + selectedIndex;
             saveFileDialog1.Filter = "PNG image|*.png|BMP image|*.bmp|GIF image|*.gif|TIFF image|*.tiff";
-            saveFileDialog1.FilterIndex = 0;
+            saveFileDialog1.FilterIndex = 1;
 
             DialogResult result = saveFileDialog1.ShowDialog(this);
             if (result == DialogResult.OK)
@@ -5492,15 +5531,15 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
 
                 try
                 {
-                    if (saveFileDialog1.FilterIndex == 0)
+                    if (saveFileDialog1.FilterIndex == 1)
                     {
                         bmp.Save(saveFileDialog1.FileName, ImageFormat.Png);
                     }
-                    else if (saveFileDialog1.FilterIndex == 1)
-                    {
-                        bmp.Save(saveFileDialog1.FileName);
-                    }
                     else if (saveFileDialog1.FilterIndex == 2)
+                    {
+                        bmp.Save(saveFileDialog1.FileName, ImageFormat.Bmp);
+                    }
+                    else if (saveFileDialog1.FilterIndex == 3)
                     {
                         bmp.Save(saveFileDialog1.FileName, ImageFormat.Gif);
                     }
@@ -6319,6 +6358,7 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
                     LineHeight = numericUpDownLineSpacing.Value.ToString(CultureInfo.InvariantCulture),
                     UseFullFrame = checkBoxFullFrameImage.Checked.ToString(CultureInfo.InvariantCulture),
                     FullFrameBackColor = Settings.ToHtml(panelFullFrameBackground.BackColor),
+                    TextLayout = Newtonsoft.Json.JsonConvert.SerializeObject(_imageProfile),
                 };
 
                 exportImageSub.Save(saveDialog.FileName);
@@ -6335,11 +6375,18 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
                 }
 
                 var exportImageSub = new ExportImageSub();
-                if (exportImageSub.Load(openDialog.FileName) && exportImageSub.Load(openDialog.FileName))
+                if (exportImageSub.Load(openDialog.FileName))
                 {
+                    if (!string.IsNullOrEmpty(exportImageSub.TextLayout))
+                    {
+                        try { _imageProfile = ClassicImageLayout.FromJson(exportImageSub.TextLayout); }
+                        catch (Exception ex) when (ex is Newtonsoft.Json.JsonException || ex is ArgumentException)
+                        { MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                        _imageProfile.Save();
+                    }
                     comboBoxSubtitleFont.Text = exportImageSub.FontFamily;
                     comboBoxSubtitleFontSize.Text = exportImageSub.FontSize;
-                    comboBoxResolution.Text = exportImageSub.VideoResolution;
+                    SetResolution(exportImageSub.VideoResolution);
                     comboBoxHAlign.Text = exportImageSub.HAlign;
                     comboBoxBottomMarginUnit.Text = exportImageSub.BottomMarginUnit;
                     comboBoxBottomMargin.Text = exportImageSub.BottomMarginValue;
@@ -6367,7 +6414,7 @@ $DROP=[DROPVALUE]" + Environment.NewLine + Environment.NewLine +
 
                     if (checkBoxFullFrameImage.Visible && !string.IsNullOrEmpty(exportImageSub.UseFullFrame))
                     {
-                        checkBoxBold.Checked = Convert.ToBoolean(exportImageSub.UseFullFrame, CultureInfo.InvariantCulture);
+                        checkBoxFullFrameImage.Checked = Convert.ToBoolean(exportImageSub.UseFullFrame, CultureInfo.InvariantCulture);
                         panelFullFrameBackground.BackColor = Settings.FromHtml(exportImageSub.FullFrameBackColor);
                     }
                 }

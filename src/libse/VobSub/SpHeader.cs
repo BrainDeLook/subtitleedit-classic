@@ -1,5 +1,8 @@
 ﻿using System;
 
+using System.Collections.Generic;
+using System.IO;
+
 namespace Nikse.SubtitleEdit.Core.VobSub
 {
     public class SpHeader
@@ -25,6 +28,46 @@ namespace Nikse.SubtitleEdit.Core.VobSub
         {
             Picture = new SubPicture(buffer, ControlSequencePosition, -4);
             return Picture;
+        }
+
+        public static List<SpHeader> ReadFile(string fileName)
+        {
+            var pictures = new List<SpHeader>();
+            using (var reader = new BinaryReader(File.OpenRead(fileName)))
+            {
+                while (reader.BaseStream.Position < reader.BaseStream.Length)
+                {
+                    var buffer = reader.ReadBytes(SpHeaderLength);
+                    if (buffer.Length != SpHeaderLength)
+                    {
+                        break;
+                    }
+
+                    if (buffer[0] != 'S' || buffer[1] != 'P')
+                    {
+                        reader.BaseStream.Seek(1 - SpHeaderLength, SeekOrigin.Current);
+                        continue;
+                    }
+
+                    var header = new SpHeader(buffer);
+                    if (header.NextBlockPosition <= 4 || header.ControlSequencePosition < 0 ||
+                        header.ControlSequencePosition >= header.NextBlockPosition)
+                    {
+                        break;
+                    }
+
+                    var data = reader.ReadBytes(header.NextBlockPosition);
+                    if (data.Length != header.NextBlockPosition)
+                    {
+                        break;
+                    }
+
+                    header.AddPicture(data);
+                    pictures.Add(header);
+                }
+            }
+
+            return pictures;
         }
 
     }

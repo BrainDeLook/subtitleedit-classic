@@ -129,10 +129,11 @@ namespace Nikse.SubtitleEdit.Core.Common
 
         private static bool IsDialog(TextSplitResult textSplitResult)
         {
-            var line1 = textSplitResult.Lines[0].TrimEnd('"', '\'');
+            var line1 = textSplitResult.Lines[0].Trim('"', '\'');
             var line2 = textSplitResult.Lines[1].TrimStart('"', '\'');
-            return line2.Length > 0 && line1.Length > 0 &&
-                   line2.StartsWith('-') && EndLineChars.Contains(line1[line1.Length - 1]);
+            return line2.Length > 0 && line1.Length > 0 && EndLineChars.Contains(line1[line1.Length - 1]) &&
+                (line2.StartsWith('-') || DialogueMarkers.StartsWithSpeakerName(line2.AsSpan()) &&
+                    DialogueMarkers.StartsWithSpeakerName(line1.AsSpan()));
         }
 
         public static List<string> SplitMulti(string input, int numberOfParts, string language)

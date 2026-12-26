@@ -25,7 +25,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             _cancellationTokenSource = new CancellationTokenSource();
         }
 
-        private void DownloadTesseract302_Shown(object sender, EventArgs e)
+        private async void DownloadTesseract302_Shown(object sender, EventArgs e)
         {
             var url = "https://github.com/SubtitleEdit/support-files/raw/master/Tesseract302.tar.gz";
 
@@ -36,19 +36,13 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                 {
                     var downloadTask = httpClient.DownloadAsync(url, downloadStream, new Progress<float>((progress) =>
                     {
+                        if (IsDisposed || _cancellationTokenSource.IsCancellationRequested) return;
                         var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
                         labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + "  " + pct + "%";
                     }), _cancellationTokenSource.Token);
 
-                    while (!downloadTask.IsCompleted && !downloadTask.IsCanceled)
+                    if (!await DownloadDialog.WaitAsync(this, downloadTask, _cancellationTokenSource))
                     {
-                        Application.DoEvents();
-                    }
-
-                    if (downloadTask.IsCanceled)
-                    {
-                        DialogResult = DialogResult.Cancel;
-                        labelPleaseWait.Refresh();
                         return;
                     }
 

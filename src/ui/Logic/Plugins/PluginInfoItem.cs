@@ -10,5 +10,7 @@ namespace Nikse.SubtitleEdit.Logic.Plugins
         public string Url { get; set; }
         public string ActionType { get; set; }
         public string FileName { get; set; }
+        internal bool IsExternal { get; set; }
+        internal ClassicPluginCatalogEntry ExternalCatalogEntry { get; set; }
     }
 }

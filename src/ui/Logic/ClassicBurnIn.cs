@@ -1,4 +1,4 @@
-using Nikse.SubtitleEdit.Core.Common;
+﻿using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using System;
 using System.Collections.Generic;
@@ -11,6 +11,19 @@ namespace Nikse.SubtitleEdit.Logic
     // Ported from the stable v5.2.0 burn-in model, using the classic WinForms controls.
     public static class ClassicBurnIn
     {
+        public static string SuggestSharedOutputFileName(string source, string extension)
+        {
+            var settings = Configuration.Settings.Tools;
+            var folder = settings.GenVideoUseOutputFolder && Directory.Exists(settings.GenVideoOutputFolder)
+                ? settings.GenVideoOutputFolder
+                : Path.GetDirectoryName(Path.GetFullPath(source));
+            var stem = Path.GetFileNameWithoutExtension(source) + settings.GenVideoOutputFileSuffix;
+            var candidate = Path.Combine(folder, stem + extension);
+            for (var number = 2; File.Exists(candidate); number++)
+                candidate = Path.Combine(folder, stem + "_" + number.ToString(CultureInfo.InvariantCulture) + extension);
+            return candidate;
+        }
+
         public static string[] GetContainers(string codec)
         {
             if (codec == "prores_ks") return new[] { ".mov", ".mkv" };
@@ -35,6 +48,22 @@ namespace Nikse.SubtitleEdit.Logic
             if (wanted == "vorbis") wanted = "libvorbis";
             var encoders = GetAudioEncoders(container);
             return encoders.Contains(wanted) ? wanted : (encoders.Contains("aac") ? "aac" : encoders[0]);
+        }
+
+        public static string EffectiveAudioEncoder(string container, string wanted, IEnumerable<string> sourceCodecs)
+        {
+            var encoder = GetAudioEncoder(container, wanted);
+            if (encoder != "copy") return encoder;
+            var codecs = sourceCodecs.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim().Split(new[] { ',', ' ', '(' }, 2)[0].ToLowerInvariant());
+            var extension = (container ?? string.Empty).ToLowerInvariant();
+            foreach (var codec in codecs)
+            {
+                var common = new[] { "aac", "mp3", "ac3", "eac3", "alac" }.Contains(codec);
+                if ((extension == ".mp4" || extension == ".m4v") && !common ||
+                    extension == ".mov" && !common && !codec.StartsWith("pcm_", StringComparison.Ordinal) ||
+                    extension == ".ts" && !new[] { "aac", "mp3", "mp2", "ac3", "eac3", "opus", "dts" }.Contains(codec)) return "aac";
+            }
+            return "copy";
         }
 
         public static string GetMuxer(string extension)
@@ -128,7 +157,7 @@ namespace Nikse.SubtitleEdit.Logic
             style.BorderStyle = options.BoxType == 1 ? "3" : options.BoxType == 2 ? "4" : "1";
         }
 
-        public static string BuildFilter(string subtitleFileName, int width, int height, ClassicBurnInOptions options, string cutStart, out string extraInputs, out string mappings, out string endArguments)
+        public static string BuildFilter(string subtitleFileName, int width, int height, ClassicBurnInOptions options, double imageSubtitleOffsetSeconds, out string extraInputs, out string mappings, out string endArguments)
         {
             extraInputs = string.Empty;
             mappings = string.Empty;
@@ -150,8 +179,7 @@ namespace Nikse.SubtitleEdit.Logic
             var filter = source + "scale=" + width + ":" + height;
             if (image)
             {
-                var seek = (cutStart ?? string.Empty).Trim();
-                if (seek.StartsWith("-ss ", StringComparison.Ordinal)) extraInputs += " -itsoffset -" + seek.Substring(4).Trim();
+                if (imageSubtitleOffsetSeconds != 0) extraInputs += " -itsoffset " + imageSubtitleOffsetSeconds.ToString("0.######", CultureInfo.InvariantCulture);
                 extraInputs += " -i \"" + options.ImageSubtitleFileName + "\"";
                 var subtitleSource = "[" + inputCount++ + ":s]scale=" + width + ":" + height;
                 if (stereo) filter = StereoGraph(filter, subtitleSource, null, width, height, options);

@@ -302,11 +302,11 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             bicDb.Save();
             if (_abort)
             {
-                labelInfo.Text = "Partially (aborted) training completed and saved in " + saveFileDialog1.FileName;
+                labelInfo.Text = string.Format(ClassicLocalization.Text("Обучение остановлено. Промежуточный результат сохранён в {0}", "Training stopped. Partial result saved to {0}"), saveFileDialog1.FileName);
             }
             else
             {
-                labelInfo.Text = "Training completed and saved in " + saveFileDialog1.FileName;
+                labelInfo.Text = string.Format(ClassicLocalization.Text("Обучение завершено. Результат сохранён в {0}", "Training completed. Result saved to {0}"), saveFileDialog1.FileName);
             }
             buttonOK.Enabled = true;
             buttonTrain.Text = "Start training";

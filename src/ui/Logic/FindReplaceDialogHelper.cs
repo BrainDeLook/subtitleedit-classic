@@ -11,11 +11,23 @@ namespace Nikse.SubtitleEdit.Logic
 {
     public class FindReplaceDialogHelper
     {
-        private const string SeparatorChars = " #><-\"„”“[]'‘`´¶(){}♪,.!?:;¿¡.…—،؟\r\n\u2028";
         private Regex _regEx;
+        private Regex _wholeWordRegex;
+        private Regex _reverseWholeWordRegex;
+        private ReplaceType _findReplaceType;
+        private string _rawFindText = string.Empty;
+        private string _searchText = string.Empty;
 
         public bool Success { get; set; }
-        public ReplaceType FindReplaceType { get; set; }
+        public ReplaceType FindReplaceType
+        {
+            get => _findReplaceType;
+            set
+            {
+                _findReplaceType = value;
+                PrepareFindText();
+            }
+        }
         public int SelectedLineIndex { get; set; }
         public int SelectedPosition { get; set; }
         public int ReplaceFromPosition { get; set; }
@@ -26,31 +38,70 @@ namespace Nikse.SubtitleEdit.Logic
 
         public int FindTextLength { get; set; }
 
-        public string FindText { get; set; }
+        public string FindText
+        {
+            get => _searchText;
+            set
+            {
+                _rawFindText = value;
+                PrepareFindText();
+            }
+        }
 
         public string ReplaceText { get; }
 
         public FindReplaceDialogHelper(ReplaceType findType, string findText, Regex regEx, string replaceText, int startLineIndex)
         {
-            ReplaceText = string.Empty;
             FindReplaceType = findType;
             FindText = findText;
 
-            ReplaceText = replaceText;
-            if (ReplaceText != null)
+            if (!string.IsNullOrEmpty(replaceText) && findText != FindText)
             {
-                ReplaceText = RegexUtils.FixNewLine(ReplaceText);
+                if (char.IsWhiteSpace(findText[0]))
+                {
+                    replaceText = replaceText.TrimStart();
+                }
+
+                if (char.IsWhiteSpace(findText[findText.Length - 1]))
+                {
+                    replaceText = replaceText.TrimEnd();
+                }
             }
 
+            ReplaceText = replaceText == null ? null : RegexUtils.FixNewLine(replaceText);
             _regEx = regEx;
-            FindTextLength = findText.Length;
             StartLineIndex = startLineIndex;
             if (StartLineIndex == 0)
             {
-                StartFindText = findText;
+                StartFindText = FindText;
             }
 
             MatchInOriginal = false;
+        }
+
+        private void PrepareFindText()
+        {
+            _wholeWordRegex = null;
+            _reverseWholeWordRegex = null;
+            _searchText = _rawFindText;
+            if (FindReplaceType.WholeWord && FindReplaceType.FindType != FindType.RegEx && _searchText.Length > 0)
+            {
+                var trimmed = _searchText.Trim();
+                if (trimmed.Length > 0)
+                {
+                    _searchText = trimmed;
+                }
+
+                var options = RegexOptions.CultureInvariant;
+                if (FindReplaceType.FindType == FindType.Normal)
+                {
+                    options |= RegexOptions.IgnoreCase;
+                }
+
+                _wholeWordRegex = new Regex(RegexUtils.BuildWholeWordPattern(_searchText), options);
+            }
+
+            FindTextLength = _searchText.Length;
         }
 
         public bool Find(Subtitle subtitle, Subtitle originalSubtitle, int startIndex, int startPosition = 0)
@@ -72,26 +123,19 @@ namespace Nikse.SubtitleEdit.Logic
 
             if (FindReplaceType.FindType == FindType.CaseSensitive || FindReplaceType.FindType == FindType.Normal)
             {
-                var comparison = GetComparison();
-                var idx = text.IndexOf(FindText, startIndex, comparison);
-                while (idx >= 0)
+                if (FindText.Length == 0)
                 {
-                    if (FindReplaceType.WholeWord)
-                    {
-                        var startOk = idx == 0 || SeparatorChars.Contains(text[idx - 1]);
-                        var endOk = idx + FindText.Length == text.Length || SeparatorChars.Contains(text[idx + FindText.Length]);
-                        if (startOk && endOk)
-                        {
-                            return idx;
-                        }
-                    }
-                    else
-                    {
-                        return idx;
-                    }
-                    idx = text.IndexOf(FindText, idx + FindText.Length, comparison);
+                    return -1;
                 }
-                return -1;
+
+                FindTextLength = FindText.Length;
+                if (_wholeWordRegex != null)
+                {
+                    var wholeWordMatch = _wholeWordRegex.Match(text, startIndex);
+                    return wholeWordMatch.Success ? wholeWordMatch.Index : -1;
+                }
+
+                return text.IndexOf(FindText, startIndex, GetComparison());
             }
 
 
@@ -198,92 +242,59 @@ namespace Nikse.SubtitleEdit.Logic
 
         public bool FindPrevious(Subtitle subtitle, Subtitle originalSubtitle, int startIndex, int position, bool allowEditOfOriginalSubtitle)
         {
-            //TODO: us whole word
             Success = false;
-            var index = startIndex;
-            var first = true;
-            for (var i = startIndex; i >= 0; i--)
+            var row = Math.Min(startIndex, subtitle.Paragraphs.Count - 1);
+            for (var index = row; index >= 0; index--)
             {
-                var p = subtitle.Paragraphs[i];
-
-                if (originalSubtitle != null && allowEditOfOriginalSubtitle)
+                var cue = subtitle.Paragraphs[index];
+                if (allowEditOfOriginalSubtitle && originalSubtitle != null && FindReplaceType.SearchOriginal &&
+                    (index != row || MatchInOriginal || !FindReplaceType.SearchTranslation))
                 {
-                    if ((!first || MatchInOriginal) && FindReplaceType.SearchTranslation)
+                    var original = Utilities.GetOriginalParagraph(index, cue, originalSubtitle.Paragraphs);
+                    if (original != null && FindLastPositionInText(original.Text, index == row ? position : original.Text.Length, index, true))
                     {
-                        var o = Utilities.GetOriginalParagraph(index, p, originalSubtitle.Paragraphs);
-                        if (o != null)
-                        {
-                            if (!first)
-                            {
-                                position = o.Text.Length - 1;
-                            }
-
-                            for (var j = 0; j <= position; j++)
-                            {
-                                if (position - j >= 0 && position - j + j < o.Text.Length)
-                                {
-                                    var t = o.Text.Substring(position - j, j);
-                                    int pos = FindPositionInText(t, 0);
-                                    if (pos >= 0)
-                                    {
-                                        pos += position - j;
-                                        MatchInOriginal = true;
-                                        SelectedLineIndex = index;
-                                        SelectedPosition = pos;
-                                        ReplaceFromPosition = pos;
-                                        Success = true;
-                                        return true;
-                                    }
-                                }
-                            }
-                        }
-                        position = p.Text.Length - 1;
+                        return true;
                     }
                 }
 
-                MatchInOriginal = false;
-                if (!first)
+                if (FindReplaceType.SearchTranslation && FindLastPositionInText(cue.Text,
+                    index == row && !MatchInOriginal ? position : cue.Text.Length, index, false))
                 {
-                    position = p.Text.Length - 1;
+                    return true;
                 }
-
-                if (originalSubtitle != null && allowEditOfOriginalSubtitle && FindReplaceType.SearchOriginal)
-                {
-
-                    for (var j = 0; j <= position; j++)
-                    {
-                        if (position - j >= 0 && position < p.Text.Length)
-                        {
-                            var t = p.Text.Substring(position - j, j + 1);
-                            var pos = FindPositionInText(t, 0);
-                            var startWholeWord = position - j < 1;
-                            if (!startWholeWord && position - j - 1 > 0)
-                            {
-                                startWholeWord = SeparatorChars.Contains(p.Text[position - j - 1]);
-                            }
-
-                            var startWholeWorkOkay = !FindReplaceType.WholeWord || startWholeWord;
-
-                            if (pos >= 0 && startWholeWorkOkay)
-                            {
-                                pos += position - j;
-                                MatchInOriginal = false;
-                                SelectedLineIndex = index;
-                                SelectedPosition = pos;
-                                ReplaceFromPosition = pos;
-                                Success = true;
-                                return true;
-                            }
-                        }
-                    }
-                }
-
-                position = 0;
-                first = false;
-                index--;
             }
 
             return false;
+        }
+
+        private bool FindLastPositionInText(string text, int limit, int row, bool original)
+        {
+            var last = -1;
+            var length = 0;
+            var next = 0;
+            while (next <= limit && next <= text.Length)
+            {
+                var match = FindPositionInText(text, next);
+                if (match < 0 || match > limit)
+                {
+                    break;
+                }
+
+                last = match;
+                length = FindTextLength;
+                next = match + Math.Max(1, length);
+            }
+
+            if (last < 0)
+            {
+                return false;
+            }
+
+            FindTextLength = length;
+            SelectedLineIndex = row;
+            SelectedPosition = ReplaceFromPosition = last;
+            MatchInOriginal = original;
+            return Success = true;
         }
 
         public static ContextMenuStrip GetRegExContextMenu(ISelectedText textBox)
@@ -352,12 +363,11 @@ namespace Nikse.SubtitleEdit.Logic
                     return match.Success;
                 }
 
-                var searchText = text.Substring(startIndex);
-                var pos = FindPositionInText(searchText, 0);
+                var pos = FindPositionInText(text, startIndex);
                 if (pos >= 0)
                 {
-                    SelectedLineIndex = pos + startIndex;
-                    return true;
+                    SelectedLineIndex = pos;
+                    return Success = true;
                 }
             }
 
@@ -367,8 +377,7 @@ namespace Nikse.SubtitleEdit.Logic
         public bool FindPrevious(string text, int startIndex)
         {
             Success = false;
-            startIndex--;
-            if (startIndex < text.Length)
+            if (startIndex > 0 && startIndex <= text.Length)
             {
                 if (FindReplaceType.FindType == FindType.RegEx)
                 {
@@ -393,40 +402,29 @@ namespace Nikse.SubtitleEdit.Logic
                     return Success;
                 }
 
-                if (startIndex <= 0)
+                if (FindText.Length == 0)
                 {
                     return false;
                 }
 
-                var searchText = text.Substring(0, startIndex);
-                var pos = -1;
-                var comparison = GetComparison();
-                var idx = searchText.LastIndexOf(FindText, startIndex, comparison);
-                while (idx >= 0)
+                int pos;
+                if (_wholeWordRegex != null)
                 {
-                    if (FindReplaceType.WholeWord)
-                    {
-                        var startOk = idx == 0 || SeparatorChars.Contains(searchText[idx - 1]);
-                        var endOk = idx + FindText.Length == searchText.Length || SeparatorChars.Contains(searchText[idx + FindText.Length]);
-                        if (startOk && endOk)
-                        {
-                            pos = idx;
-                            break;
-                        }
-                    }
-                    else
-                    {
-                        pos = idx;
-                        break;
-                    }
-                    searchText = text.Substring(0, idx);
-                    idx = searchText.LastIndexOf(FindText, comparison);
+                    _reverseWholeWordRegex = _reverseWholeWordRegex ?? new Regex(
+                        _wholeWordRegex.ToString(), _wholeWordRegex.Options | RegexOptions.RightToLeft);
+                    var match = _reverseWholeWordRegex.Match(text, startIndex);
+                    pos = match.Success ? match.Index : -1;
+                }
+                else
+                {
+                    pos = text.LastIndexOf(FindText, startIndex - 1, GetComparison());
                 }
 
                 if (pos >= 0)
                 {
+                    FindTextLength = FindText.Length;
                     SelectedLineIndex = pos;
-                    return true;
+                    return Success = true;
                 }
             }
 
@@ -471,31 +469,26 @@ namespace Nikse.SubtitleEdit.Logic
                     {
                         continue;
                     }
-                    count += GetWordCount(p.Text, FindText, wholeWord, comparison);
+                    count += wholeWord && _wholeWordRegex != null
+                        ? _wholeWordRegex.Matches(p.Text).Count
+                        : GetLiteralCount(p.Text, FindText, comparison);
                 }
             }
             return count;
         }
 
-        private int GetWordCount(string text, string pattern, bool matchWholeWord, StringComparison comparison)
+        private static int GetLiteralCount(string text, string pattern, StringComparison comparison)
         {
+            if (pattern.Length == 0)
+            {
+                return 0;
+            }
+
             var idx = text.IndexOf(pattern, comparison);
             var count = 0;
             while (idx >= 0)
             {
-                if (matchWholeWord)
-                {
-                    var startOk = (idx == 0) || (SeparatorChars.Contains(text[idx - 1]));
-                    var endOk = (idx + pattern.Length == text.Length) || (SeparatorChars.Contains(text[idx + pattern.Length]));
-                    if (startOk && endOk)
-                    {
-                        count++;
-                    }
-                }
-                else
-                {
-                    count++;
-                }
+                count++;
                 idx = text.IndexOf(pattern, idx + pattern.Length, comparison);
             }
             return count;

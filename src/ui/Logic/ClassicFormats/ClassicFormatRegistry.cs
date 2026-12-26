@@ -17,6 +17,8 @@ namespace Nikse.SubtitleEdit.Logic.ClassicFormats
             lock(Gate)
             {
                 if(_registered)return;
+                Ebu.ApplyTeletextDocumentMetadata = EbuTt.ApplyDocumentMetadata;
+                Ebu.IsTeletextRowHeader = header => EbuTt.IsEbuTtHeader(header) || DvbTeletext.IsDvbTeletextHeader(header);
                 Nikse.SubtitleEdit.Core.Dictionaries.OcrFixReplaceList.BuiltInRulesProvider=name=>
                 {
                     const string suffix="_OCRFixReplaceList.xml";

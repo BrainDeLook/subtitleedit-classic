@@ -5,10 +5,20 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>seconv</AssemblyName>
     <ClassicRevision Condition="'$(ClassicRevision)' == ''">0</ClassicRevision>
-    <Version>4.0.29.$(ClassicRevision)</Version>
+    <Version>4.0.30.$(ClassicRevision)</Version>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
     <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
     <AppConfig>../ui/app.config</AppConfig>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../ui/SubtitleEdit.csproj" /><Reference Include="System.Drawing" /><Reference Include="System.Windows.Forms" /></ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="WeCantSpell.Hunspell" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <EmbeddedResource Include="$(IntermediateOutputPath)Dictionaries.zip" LogicalName="SeConv.Dictionaries.zip" />
+  </ItemGroup>
+  <Target Name="BuildClassicDictionaryBundle" BeforeTargets="PrepareForBuild">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <ZipDirectory SourceDirectory="../../Dictionaries" DestinationFile="$(IntermediateOutputPath)Dictionaries.zip" Overwrite="true" />
+  </Target>
 </Project>

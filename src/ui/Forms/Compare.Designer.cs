@@ -199,7 +199,7 @@ namespace Nikse.SubtitleEdit.Forms
             // copyTextToolStripMenuItem
             // 
             this.copyTextToolStripMenuItem.Name = "copyTextToolStripMenuItem";
-            this.copyTextToolStripMenuItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.X)));
+            this.copyTextToolStripMenuItem.ShortcutKeyDisplayString = "Ctrl+C";
             this.copyTextToolStripMenuItem.Size = new System.Drawing.Size(167, 22);
             this.copyTextToolStripMenuItem.Text = "Copy Text";
             this.copyTextToolStripMenuItem.Click += new System.EventHandler(this.copyTextToolStripMenuItem_Click);
@@ -226,7 +226,7 @@ namespace Nikse.SubtitleEdit.Forms
             // copyTextToolStripMenuItem1
             // 
             this.copyTextToolStripMenuItem1.Name = "copyTextToolStripMenuItem1";
-            this.copyTextToolStripMenuItem1.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.X)));
+            this.copyTextToolStripMenuItem1.ShortcutKeyDisplayString = "Ctrl+C";
             this.copyTextToolStripMenuItem1.Size = new System.Drawing.Size(167, 22);
             this.copyTextToolStripMenuItem1.Text = "Copy Text";
             this.copyTextToolStripMenuItem1.Click += new System.EventHandler(this.copyTextToolStripMenuItem1_Click);

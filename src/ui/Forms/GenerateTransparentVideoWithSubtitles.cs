@@ -111,11 +111,12 @@ namespace Nikse.SubtitleEdit.Forms
             comboBoxOpaqueBoxStyle.Enabled = false;
 
             nikseComboBoxVideoExtension.Items.Clear();
-            nikseComboBoxVideoExtension.Items.Add(".mov");
-            nikseComboBoxVideoExtension.Items.Add(".mkv");
-            nikseComboBoxVideoExtension.Items.Add(".mp4");
-            nikseComboBoxVideoExtension.Items.Add(".webm");
-            nikseComboBoxVideoExtension.Text = Configuration.Settings.Tools.GenTransparentVideoExtension;
+            var containers = ClassicBurnIn.GetContainers("prores_ks");
+            foreach (var container in containers)
+            {
+                nikseComboBoxVideoExtension.Items.Add(container);
+            }
+            nikseComboBoxVideoExtension.SelectedIndex = Math.Max(0, Array.IndexOf(containers, Configuration.Settings.Tools.GenTransparentVideoExtension));
 
             progressBar1.Visible = false;
             labelPleaseWait.Visible = false;
@@ -224,6 +225,7 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 buttonMode.Enabled = false;
             }
+            ClassicPickerUi.FontButton(comboBoxSubtitleFont);
         }
 
         private void FontEnableOrDisable(bool assa)
@@ -435,24 +437,12 @@ namespace Nikse.SubtitleEdit.Forms
                 using (var saveDialog = new SaveFileDialog
                 {
                     FileName = SuggestNewVideoFileName(),
-                    Filter = "mov|*.mov|MP4|*.mp4|Matroska|*.mkv|WebM|*.webm",
+                    Filter = "QuickTime|*.mov|Matroska|*.mkv",
+                    FilterIndex = nikseComboBoxVideoExtension.SelectedIndex + 1,
                     AddExtension = true,
                     InitialDirectory = string.IsNullOrEmpty(_assaSubtitle.FileName) ? string.Empty : Path.GetDirectoryName(_assaSubtitle.FileName),
                 })
                 {
-                    if (nikseComboBoxVideoExtension.Text == ".mp4")
-                    {
-                        saveDialog.Filter = "MP4|*.mp4|Matroska|*.mkv|WebM|*.webm|mov|*.mov";
-                    }
-                    else if (nikseComboBoxVideoExtension.Text == ".mkv")
-                    {
-                        saveDialog.Filter = "Matroska|*.mkv|MP4|*.mp4|WebM|*.webm|mov|*.mov";
-                    }
-                    else if (nikseComboBoxVideoExtension.Text == ".webm")
-                    {
-                        saveDialog.Filter = "WebM|*.webm|mov|*.mov|Matroska|*.mkv|MP4|*.mp4";
-                    }
-
                     if (saveDialog.ShowDialog(this) != DialogResult.OK)
                     {
                         buttonGenerate.Enabled = true;
@@ -550,12 +540,7 @@ namespace Nikse.SubtitleEdit.Forms
 
             var nameNoExt = Path.GetFileNameWithoutExtension(batchItem.SubtitleFileName);
 
-            var ext = Configuration.Settings.Tools.GenTransparentVideoExtension;
-            if (string.IsNullOrEmpty(ext) || !ext.StartsWith("."))
-            {
-                ext = ".mkv";
-            }
-
+            var ext = nikseComboBoxVideoExtension.Text;
             var outputFileName = Path.Combine(path, $"{nameNoExt.TrimEnd('.', '.')}{Configuration.Settings.Tools.GenVideoOutputFileSuffix}{ext}");
             return outputFileName;
         }
@@ -1272,7 +1257,7 @@ namespace Nikse.SubtitleEdit.Forms
                     FileUtil.WriteAllText(assaTempFileName, format.ToText(subtitle, null), new TextEncoding(Encoding.UTF8, "UTF8"));
                 }
 
-                var videoFileName = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.mp4");
+                var videoFileName = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.mov");
                 var result = RunOnePassEncoding(assaTempFileName, subtitle, videoFileName);
                 timer1.Stop();
                 if (result)
@@ -1373,7 +1358,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void listViewBatch_KeyDown(object sender, KeyEventArgs e)
         {
-            if (e.KeyCode == Keys.Delete)
+            if (e.KeyData == Keys.Delete && !_converting)
             {
                 RemoveSelectedBatchItems();
                 e.SuppressKeyPress = true;
@@ -1508,7 +1493,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void OpenCutFrom(string fileName)
         {
-            var timeSpan = new TimeSpan((int)numericUpDownCutFromHours.Value, (int)numericUpDownCutFromMinutes.Value, (int)numericUpDownCutFromSeconds.Value);
+            var timeSpan = GetCutStart();
             var videoInfo = UiUtil.GetVideoInfo(fileName);
             using (var form = new GetVideoPosition(_assaSubtitle, fileName, videoInfo, timeSpan, LanguageSettings.Current.GenerateVideoWithBurnedInSubs.GetStartPosition))
             {
@@ -1546,7 +1531,7 @@ namespace Nikse.SubtitleEdit.Forms
         private void OpenCutTo(string fileName)
         {
             var videoInfo = UiUtil.GetVideoInfo(fileName);
-            var timeSpan = new TimeSpan((int)numericUpDownCutFromHours.Value, (int)numericUpDownCutToMinutes.Value, (int)numericUpDownCutFromSeconds.Value);
+            var timeSpan = GetCutEnd();
             using (var form = new GetVideoPosition(_assaSubtitle, fileName, videoInfo, timeSpan, LanguageSettings.Current.GenerateVideoWithBurnedInSubs.GetEndPosition))
             {
                 if (form.ShowDialog(this) == DialogResult.OK)

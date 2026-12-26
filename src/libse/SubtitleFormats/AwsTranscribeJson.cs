@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -58,7 +58,17 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             }
 
             var parser = new SeJsonParser();
-            foreach (string json in parser.GetArrayElementsByName(text, "items"))
+            // Segment alternatives can also contain "items" arrays, with different words and timings.
+            var results = ReadRootContainer(text, "results", '{');
+            var primary = results == null ? null : ReadRootContainer(results, "items", '[');
+            var items = primary == null ? null : parser.GetArrayElements(primary).Where(item => item.TrimStart().StartsWith('{')).ToList();
+            if (items == null || items.Count == 0)
+            {
+                // No primary "results.items" (or no "results" object) - fall back to any "items" array.
+                items = parser.GetArrayElementsByName(text, "items");
+            }
+
+            foreach (string json in items)
             {
                 var start = parser.GetAllTagsByNameAsStrings(json, "start_time").FirstOrDefault();
                 var end = parser.GetAllTagsByNameAsStrings(json, "end_time").FirstOrDefault();
@@ -77,6 +87,62 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 }
             }
             subtitle.Renumber();
+        }
+
+        private static string ReadRootContainer(string json, string name, char opening)
+        {
+            var depth = 0;
+            var valueStart = -1;
+            for (var index = 0; index < json.Length; index++)
+            {
+                var character = json[index];
+                if (character == '"')
+                {
+                    var start = index + 1;
+                    while (++index < json.Length && json[index] != '"')
+                    {
+                        if (json[index] == '\\')
+                        {
+                            index++;
+                        }
+                    }
+
+                    if (index >= json.Length)
+                    {
+                        return null;
+                    }
+
+                    if (depth == 1 && valueStart < 0 && index - start == name.Length &&
+                        string.CompareOrdinal(json, start, name, 0, name.Length) == 0)
+                    {
+                        var next = index + 1;
+                        while (next < json.Length && char.IsWhiteSpace(json[next])) next++;
+                        if (next < json.Length && json[next] == ':')
+                        {
+                            next++;
+                            while (next < json.Length && char.IsWhiteSpace(json[next])) next++;
+                            if (next < json.Length && json[next] == opening)
+                            {
+                                valueStart = next;
+                            }
+                        }
+                    }
+                }
+                else if (character == '{' || character == '[')
+                {
+                    depth++;
+                }
+                else if (character == '}' || character == ']')
+                {
+                    depth--;
+                    if (valueStart >= 0 && depth == 1)
+                    {
+                        return json.Substring(valueStart, index - valueStart + 1);
+                    }
+                }
+            }
+
+            return null;
         }
     }
 }

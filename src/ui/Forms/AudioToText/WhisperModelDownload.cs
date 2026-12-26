@@ -1,7 +1,9 @@
 using Nikse.SubtitleEdit.Core.AudioToText;
 using Nikse.SubtitleEdit.Core.Http;
 using Nikse.SubtitleEdit.Logic;
+using Nikse.SubtitleEdit.Logic.SpeechToText;
 using System;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -16,21 +18,38 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
     {
         public bool AutoClose { get; internal set; }
         public WhisperModel LastDownloadedModel { get; private set; }
+        public bool ModelsDeleted { get; private set; }
         private readonly CancellationTokenSource _cancellationTokenSource;
-        private string _downloadFileName;
+        private readonly Button _deleteModel;
 
         public WhisperModelDownload()
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
-            UiUtil.FixFonts(this);
             Text = string.Format(LanguageSettings.Current.Settings.DownloadX, "Whisper models");
             buttonDownload.Text = LanguageSettings.Current.GetDictionaries.Download;
             buttonCancel.Text = LanguageSettings.Current.General.Cancel;
+            var whisper = WhisperHelper.GetWhisperModel();
+            _deleteModel = new Button
+            {
+                Name = "buttonDeleteModel",
+                Location = new Point(buttonDownload.Left, buttonDownload.Bottom + 3),
+                Size = buttonDownload.Size,
+                TabIndex = buttonDownload.TabIndex + 1,
+                Text = ClassicLocalization.Text("Удалить модель…", "Delete model…"),
+                UseVisualStyleBackColor = true,
+                Visible = whisper is WhisperPurfviewFasterWhisperModel ||
+                          whisper is WhisperCppModel || whisper is WhisperConstMeModel,
+            };
+            Controls.Add(_deleteModel);
+            _deleteModel.Click += DeleteModel;
+            comboBoxModels.SelectedIndexChanged += (sender, args) =>
+                _deleteModel.Enabled = comboBoxModels.SelectedItem is WhisperModel model && model.AlreadyDownloaded;
+            UiUtil.FixFonts(this);
             UiUtil.FixLargeFonts(this, buttonDownload);
 
             var selectedIndex = 0;
-            foreach (var downloadModel in Nikse.SubtitleEdit.Logic.SpeechToText.ClassicLegacyAsr.Models(WhisperHelper.GetWhisperModel()))
+            foreach (var downloadModel in ClassicLegacyAsr.Models(whisper))
             {
                 var fileName = MakeDownloadFileName(downloadModel, downloadModel.Urls[0]);
                 downloadModel.AlreadyDownloaded = File.Exists(fileName);
@@ -50,6 +69,43 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             _cancellationTokenSource = new CancellationTokenSource();
         }
 
+        private void DeleteModel(object sender, EventArgs e)
+        {
+            var model = (WhisperModel)comboBoxModels.SelectedItem;
+            var confirm = ClassicLocalization.Text("Удалить скачанные файлы модели «{0}»?", "Delete the downloaded files for \"{0}\"?");
+            if (System.Windows.Forms.MessageBox.Show(this, string.Format(confirm, model.Name), Text,
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                return;
+            }
+
+            var candidates = model.Urls.Select(url => MakeDownloadFileName(model, url)).ToList();
+            if (model.Name == ClassicLegacyAsr.AnimeName)
+            {
+                candidates.Add(Path.Combine(Path.GetDirectoryName(candidates[0]), "config.json.classic-original"));
+            }
+            var shared = comboBoxModels.Items.Cast<WhisperModel>().Where(entry => entry != model)
+                .SelectMany(entry => entry.Urls.Select(url => MakeDownloadFileName(entry, url)));
+            try
+            {
+                foreach (var path in ClassicSpeechModelStorage.ExistingFiles(WhisperHelper.GetWhisperModel().ModelFolder,
+                             candidates.SelectMany(name => new[] { name, name + ".$$$" }),
+                             shared.SelectMany(name => new[] { name, name + ".$$$" })))
+                {
+                    File.Delete(path);
+                    ModelsDeleted = true;
+                }
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+
+            model.AlreadyDownloaded = File.Exists(candidates[0]);
+            comboBoxModels.Invalidate();
+            _deleteModel.Enabled = model.AlreadyDownloaded;
+        }
+
         private void AudioToTextDownload_KeyDown(object sender, KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Escape)
@@ -63,7 +119,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             }
         }
 
-        private void buttonOK_Click(object sender, EventArgs e)
+        private async void buttonOK_Click(object sender, EventArgs e)
         {
             if (comboBoxModels.SelectedIndex < 0)
             {
@@ -71,16 +127,14 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             }
 
             LastDownloadedModel = (WhisperModel)comboBoxModels.Items[comboBoxModels.SelectedIndex];
-            MultiFileDownload();
-        }
 
-        private void MultiFileDownload()
-        {
             var currentDownloadUrl = string.Empty;
             try
             {
                 labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait;
                 buttonDownload.Enabled = false;
+                _deleteModel.Enabled = false;
+                comboBoxModels.Enabled = false;
                 Refresh();
                 Cursor = Cursors.WaitCursor;
 
@@ -105,6 +159,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
 
                 var progressReport = new Progress<float>((progress) =>
                 {
+                    if (IsDisposed || _cancellationTokenSource.IsCancellationRequested) return;
                     var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
                     labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + "  " + pct + "%";
                 });
@@ -113,40 +168,26 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                     using (var httpClient = DownloaderFactory.MakeHttpClient())
                     {
                         currentDownloadUrl = url;
-                        _downloadFileName = MakeDownloadFileName(LastDownloadedModel, url) + ".$$$";
+                        var destination = MakeDownloadFileName(LastDownloadedModel, url);
+                        var temporaryPath = destination + "." + Guid.NewGuid().ToString("N") + ".$$$";
                         labelFileName.Text = url.Split('/').Last();
-                        using (var downloadStream = new FileStream(_downloadFileName, FileMode.Create, FileAccess.Write))
+                        using var partialFile = new TemporaryDownload(temporaryPath);
+                        using (var downloadStream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write))
                         {
                             var downloadTask = httpClient.DownloadAsync(url, downloadStream, progressReport,
                                 _cancellationTokenSource.Token);
 
-                            while (!downloadTask.IsCompleted && !downloadTask.IsCanceled)
+                            if (!await DownloadDialog.WaitAsync(this, downloadTask, _cancellationTokenSource))
                             {
-                                Application.DoEvents();
-                            }
-
-                            if (downloadTask.IsCanceled)
-                            {
-                                DialogResult = DialogResult.Cancel;
-                                labelPleaseWait.Refresh();
-                                try
-                                {
-                                    File.Delete(_downloadFileName);
-                                }
-                                catch
-                                {
-                                    // ignore
-                                }
                                 return;
                             }
-
-                            downloadTask.GetAwaiter().GetResult();
-                            CompleteDownload(downloadStream);
+                            CompleteDownload(downloadStream, temporaryPath, destination);
                         }
                     }
                 }
 
-                if(LastDownloadedModel.Name==Nikse.SubtitleEdit.Logic.SpeechToText.ClassicLegacyAsr.AnimeName)Nikse.SubtitleEdit.Logic.SpeechToText.ClassicLegacyAsr.RepairAnimeAlignment(folder);
+                if (LastDownloadedModel.Name == ClassicLegacyAsr.AnimeName) ClassicLegacyAsr.RepairAnimeAlignment(folder);
+                LastDownloadedModel.AlreadyDownloaded = File.Exists(MakeDownloadFileName(LastDownloadedModel, LastDownloadedModel.Urls[0]));
                 Cursor = Cursors.Default;
                 labelPleaseWait.Text = string.Empty;
 
@@ -166,6 +207,12 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                 Cursor = Cursors.Default;
                 MessageBox.Show($"Unable to download {currentDownloadUrl}!" + Environment.NewLine + Environment.NewLine +
                                 exception.Message + Environment.NewLine + Environment.NewLine + exception.StackTrace);
+            }
+            finally
+            {
+                comboBoxModels.Enabled = true;
+                _deleteModel.Enabled = LastDownloadedModel.AlreadyDownloaded;
+                comboBoxModels.Invalidate();
             }
         }
 
@@ -196,7 +243,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             DialogResult = DialogResult.Cancel;
         }
 
-        private void CompleteDownload(Stream downloadStream)
+        private void CompleteDownload(Stream downloadStream, string temporaryPath, string destination)
         {
             var streamLength = downloadStream.Length;
             if (streamLength == 0)
@@ -209,18 +256,9 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
 
             if (streamLength < 50)
             {
-                var text = FileUtil.ReadAllTextShared(_downloadFileName, Encoding.UTF8);
+                var text = FileUtil.ReadAllTextShared(temporaryPath, Encoding.UTF8);
                 if (text.StartsWith("Entry not found", StringComparison.OrdinalIgnoreCase))
                 {
-                    try
-                    {
-                        File.Delete(_downloadFileName);
-                    }
-                    catch
-                    {
-                        // ignore
-                    }
-
                     return;
                 }
 
@@ -230,18 +268,14 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                 }
             }
 
-            var newFileName = _downloadFileName.Replace(".$$$", string.Empty);
-            try
+            if (File.Exists(destination))
             {
-                File.Delete(newFileName);
+                File.Replace(temporaryPath, destination, null);
             }
-            catch
+            else
             {
-                // ignore
+                File.Move(temporaryPath, destination);
             }
-
-            Application.DoEvents();
-            File.Move(_downloadFileName, newFileName);
             labelFileName.Text = string.Empty;
         }
     }

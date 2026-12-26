@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Globalization;
 
 namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 {
@@ -65,26 +66,9 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         public override string ToText(Subtitle subtitle, string title)
         {
-            var header = RemoveSoftwareAndVersion(subtitle.Header);
             var sb = new StringBuilder();
-            if (!string.IsNullOrEmpty(header) && (header.Contains("[ar:") || header.Contains("[ti:") || header.Contains("[by:") || header.Contains("[id:")))
-            {
-                sb.AppendLine(header);
-            }
-            else if (!string.IsNullOrEmpty(title))
-            {
-                sb.AppendLine("[ti:" + title.Replace("[", string.Empty).Replace("]", string.Empty) + "]");
-            }
-
-            if (!header.Contains("[re:", StringComparison.Ordinal))
-            {
-                sb.AppendLine("[re: Subtitle Edit]");
-            }
-
-            if (!header.Contains("[ve:", StringComparison.Ordinal))
-            {
-                sb.AppendLine($"[ve: {Utilities.AssemblyVersion}]");
-            }
+            sb.Append(Lrc.GetHeaderOrDefault(subtitle.Header, title, "Subtitle Edit"));
+            sb.AppendLine();
 
             const string timeCodeFormat = "[{0:00}:{1:00}.{2:000}]{3}";
             for (var i = 0; i < subtitle.Paragraphs.Count; i++)
@@ -106,27 +90,6 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             return sb.ToString().Trim();
         }
 
-        public static string RemoveSoftwareAndVersion(string s)
-        {
-            if (string.IsNullOrEmpty(s))
-            {
-                return string.Empty;
-            }
-
-            var sb = new StringBuilder();
-            foreach (var line in s.SplitToLines())
-            {
-                if (line.Trim().StartsWith("[re:") || line.Trim().StartsWith("[ve:"))
-                {
-                    continue;
-                }
-
-                sb.AppendLine(line.Trim());
-            }
-
-            return sb.ToString().Trim();
-        }
-
         public override void LoadSubtitle(Subtitle subtitle, List<string> lines, string fileName)
         { //[01:05.999]I've been walking in the same way as I do
             _errorCount = 0;
@@ -135,7 +98,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             char[] splitChars = { ':', '.' };
             foreach (var line in lines)
             {
-                if (line.StartsWith('[') && RegexTimeCodes.Match(line).Success)
+                if (line.StartsWith('[') && RegexTimeCodes.IsMatch(line))
                 {
                     var endBracket = line.IndexOf(']'); 
                     var s = line.Substring(1, endBracket-1);
@@ -207,7 +170,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 else if (line.StartsWith("[offset:", StringComparison.Ordinal)) // [length:How long the song is]
                 {
                     var temp = line.Replace("[offset:", string.Empty).Replace("]", string.Empty).Replace("'", string.Empty).RemoveChar(' ').TrimEnd();
-                    if (double.TryParse(temp, out var d))
+                    if (double.TryParse(temp, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var d))
                     {
                         offsetInMilliseconds = d;
                     }
@@ -248,26 +211,13 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 }
             }
 
-            header = new StringBuilder(Lrc.RemoveSoftwareAndVersion(header.ToString()));
-            header.AppendLine();
-
-            if (!header.ToString().Contains("[re:", StringComparison.Ordinal))
-            {
-                header.AppendLine("[re: Subtitle Edit]");
-            }
-
-            if (!header.ToString().Contains("[ve:", StringComparison.Ordinal))
-            {
-                header.AppendLine($"[ve: {Utilities.AssemblyVersion}]");
-            }
-
             subtitle.Header = header.ToString();
 
             var max = subtitle.Paragraphs.Count;
             for (var i = 0; i < max; i++)
             {
                 var p = subtitle.Paragraphs[i];
-                while (RegexTimeCodes.Match(p.Text).Success)
+                while (RegexTimeCodes.IsMatch(p.Text))
                 {
                     var s = p.Text.Substring(1, 9);
                     p.Text = p.Text.Remove(0, 11).Trim();
@@ -276,7 +226,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                     {
                         var minutes = int.Parse(parts[0]);
                         var seconds = int.Parse(parts[1]);
-                        var milliseconds = int.Parse(parts[2]) * 10;
+                        var milliseconds = int.Parse(parts[2]);
                         var text = GetTextAfterTimeCodes(p.Text);
                         var start = new TimeCode(0, minutes, seconds, milliseconds);
                         var newParagraph = new Paragraph(start, new TimeCode(), text);

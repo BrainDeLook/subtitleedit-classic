@@ -1,11 +1,12 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Http;
-using Nikse.SubtitleEdit.Core.SubtitleFormats;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Translate;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net.Http;
-using System.Text;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -24,11 +25,12 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
 
         public void Initialize()
         {
+            var address = new UriBuilder(Configuration.Settings.Tools.AutoTranslateNllbApiUrl);
+            address.Path = address.Path.TrimEnd('/') + "/";
             _httpClient?.Dispose();
-            _httpClient = new HttpClient();
-            _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("Content-Type", "application/json");
-            _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("accept", "application/json");
-            _httpClient.BaseAddress = new Uri(Configuration.Settings.Tools.AutoTranslateNllbApiUrl);
+            _httpClient = new HttpClient { BaseAddress = address.Uri };
+            _httpClient.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+            Error = string.Empty;
         }
 
         public List<TranslationPair> GetSupportedSourceLanguages()
@@ -43,39 +45,23 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
 
         public async Task<string> Translate(string text, string sourceLanguageCode, string targetLanguageCode, CancellationToken cancellationToken)
         {
-            var content = new StringContent("{ \"text\": \"" + Json.EncodeJsonText(text) + "\",  \"source\": \"" + sourceLanguageCode + "\", \"target\": \"" + targetLanguageCode + "\" }", Encoding.UTF8, "application/json");
-            var result = await _httpClient.PostAsync("translator", content);
+            var query = "translator?text=" + Uri.EscapeDataString(text) +
+                        "&source=" + Uri.EscapeDataString(sourceLanguageCode) +
+                        "&target=" + Uri.EscapeDataString(targetLanguageCode);
+            using var result = await ClassicHttpRetry.SendAsync(token => _httpClient.GetAsync(query, token), cancellationToken).ConfigureAwait(false);
             result.EnsureSuccessStatusCode();
 
-            var responseString = await result.Content.ReadAsStringAsync();
+            using var response = await result.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            var reply = (TranslationResponse)new DataContractJsonSerializer(typeof(TranslationResponse)).ReadObject(response);
+            return reply?.Text ?? throw new InvalidDataException($"{StaticName} returned no translation result.");
+        }
 
-            var validator = new SeJsonValidator();
-            var isValidJson = validator.ValidateJson(responseString);
-            if (isValidJson)
-            {
-                const string key = "\"result\":";
-                var startIndex = responseString.IndexOf(key, StringComparison.OrdinalIgnoreCase);
-                if (startIndex >= 0)
-                {
-                    startIndex += key.Length;
-
-                    var firstQuoteIndex = responseString.IndexOf('"', startIndex);
-                    var secondQuoteIndex = responseString.IndexOf('"', firstQuoteIndex + 1);
-
-                    if (firstQuoteIndex >= 0 && secondQuoteIndex > firstQuoteIndex)
-                    {
-                        return responseString.Substring(firstQuoteIndex + 1, secondQuoteIndex - firstQuoteIndex - 1);
-                    }
-                }
-
-                SeLogger.Error($"{this.GetType().Name} recibió un JSON inesperado: {responseString}");
-            }
-            else
-            {
-                SeLogger.Error($"{this.GetType().Name} no recibió un JSON válido: {responseString}");
-            }
-
-            return responseString;
+        [DataContract]
+        private sealed class TranslationResponse
+        {
+            [DataMember(Name = "result")]
+            public string Text { get; set; }
         }
 
         public void Dispose() => _httpClient?.Dispose();

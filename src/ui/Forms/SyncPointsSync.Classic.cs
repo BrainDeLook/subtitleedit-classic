@@ -118,7 +118,12 @@ namespace Nikse.SubtitleEdit.Forms
             using (var dialog = new SetSyncPoint { SharedWavePeaks = wave ? SharedWavePeaks : null, SharedWaveVideo = SharedWaveVideo })
             {
                 dialog.Initialize(_subtitle, _subtitleFileName, index, VideoFileName, _audioTrackNumber);
-                if (dialog.ShowDialog(this) == DialogResult.OK) { _synchronizationPoints[index] = (dialog.SynchronizationPoint, SubtitleListView.InvalidIndex); RefreshSynchronizationPointsUi(); SetSyncFactorLabel(); }
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                {
+                    SetSynchronizationPoint(index, dialog.SynchronizationPoint, SubtitleListView.InvalidIndex);
+                    RefreshSynchronizationPointsUi();
+                    SetSyncFactorLabel();
+                }
                 VideoFileName = dialog.VideoFileName;
             }
         }
@@ -190,7 +195,7 @@ namespace Nikse.SubtitleEdit.Forms
             if (keyData == UiUtil.HelpKeys) { UiUtil.OpenUrl("https://github.com/SubtitleEdit/subtitleedit/blob/v5.3.0/docs/features/" + (_classicOther ? "point-sync-via-other.md" : "point-sync.md")); return true; }
             if (keyData == (Keys.Control | Keys.P) && _classicFocused == subtitleListView2 && _classicReference?.IsImageBased == true) { ShowClassicReferenceImage(); return true; }
             if (_classicFocused == subtitleListView2 && _classicReference?.IsImageBased == true && (keyData == (Keys.Control | Keys.Add) || keyData == (Keys.Control | Keys.Oemplus) || keyData == (Keys.Control | Keys.Subtract) || keyData == (Keys.Control | Keys.OemMinus))) { _classicImageSize = Math.Max(32, Math.Min(160, _classicImageSize + ((keyData & Keys.KeyCode) == Keys.Add || (keyData & Keys.KeyCode) == Keys.Oemplus ? 16 : -16))); SetClassicImageHeight(); return true; }
-            if (keyData == (Keys.Control | Keys.G)) { var view = _classicFocused ?? subtitleListView1; if (view.Items.Count > 0) using (var dialog = new GoToLine()) { dialog.Initialize(1, view.Items.Count); if (dialog.ShowDialog(this) == DialogResult.OK) view.SelectIndexAndEnsureVisible(dialog.LineNumber - 1, true); } return true; }
+            if (keyData == (Keys.Control | Keys.G)) { var view = _classicFocused ?? subtitleListView1; if (view.Items.Count > 0) using (var dialog = new GoToLine()) { dialog.Initialize(view); if (dialog.ShowDialog(this) == DialogResult.OK) view.SelectIndexAndEnsureVisible(dialog.LineNumber - 1, true); } return true; }
             return base.ProcessCmdKey(ref msg, keyData);
         }
     }

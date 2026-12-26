@@ -54,24 +54,18 @@ namespace Nikse.SubtitleEdit.Forms
             labelCount.Text = $"{LanguageSettings.Current.FindDialog.Count}: {ShotChanges.Count}";
         }
 
-        private void listViewShotChanges_DoubleClick(object sender, EventArgs e)
+        private void listViewShotChanges_MouseDoubleClick(object sender, MouseEventArgs e)
         {
-            if (listViewShotChanges.SelectedItems.Count > 0)
-            {
-                ShotChangeSeconds = (double)listViewShotChanges.SelectedItems[0].Tag;
-                DialogResult = DialogResult.OK;
-            }
+            var item = listViewShotChanges.GetItemAt(e.X, e.Y);
+            if (e.Button != MouseButtons.Left || item == null) return;
+            ShotChangeSeconds = (double)item.Tag;
+            DialogResult = DialogResult.OK;
         }
 
         private void buttonOK_Click(object sender, EventArgs e)
         {
-            if (listViewShotChanges.SelectedItems.Count > 0)
-            {
-                ShotChangeSeconds = (double)listViewShotChanges.SelectedItems[0].Tag;
-                DialogResult = DialogResult.OK;
-            }
-
-            ShotChangeSeconds = -1;
+            ShotChangeSeconds = listViewShotChanges.SelectedItems.Count > 0
+                ? (double)listViewShotChanges.SelectedItems[0].Tag : -1;
             DialogResult = DialogResult.OK;
         }
 
@@ -79,7 +73,9 @@ namespace Nikse.SubtitleEdit.Forms
         {
             if (listViewShotChanges.Focused && e.KeyCode == Keys.Enter)
             {
-                buttonOK_Click(sender, e);
+                e.SuppressKeyPress = true;
+                if (listViewShotChanges.SelectedItems.Count > 0)
+                    buttonOK_Click(sender, e);
             }
             else if (e.KeyCode == Keys.Escape)
             {

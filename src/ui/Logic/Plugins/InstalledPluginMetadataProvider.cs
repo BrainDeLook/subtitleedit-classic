@@ -2,6 +2,8 @@ using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Forms;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using Nikse.SubtitleEdit.Logic;
 
 namespace Nikse.SubtitleEdit.Logic.Plugins
 {
@@ -26,6 +28,20 @@ namespace Nikse.SubtitleEdit.Logic.Plugins
                         FileName = pluginFileName,
                     });
                 }
+            }
+
+            foreach (var plugin in ClassicBatchPlugin.InstalledForEditor())
+            {
+                installedPlugins.Add(new PluginInfoItem
+                {
+                    Name = plugin.Manifest.Name,
+                    Text = plugin.DisplayName,
+                    Description = plugin.DisplayDescription,
+                    Version = plugin.Manifest.Version,
+                    ActionType = ClassicLocalization.Text("Внешний", "External"),
+                    FileName = Path.Combine(plugin.Folder, PluginConstants.ManifestFileName),
+                    IsExternal = true,
+                });
             }
 
             return installedPlugins;

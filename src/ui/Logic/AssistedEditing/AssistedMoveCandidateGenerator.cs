@@ -1,4 +1,4 @@
-// Adapted from Subtitle Edit v5.3.0; GPL-3.0. UI-independent classic adapter.
+﻿// Adapted from Subtitle Edit v5.3.0; GPL-3.0. UI-independent classic adapter.
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Forms;
 using Nikse.SubtitleEdit.Logic;
@@ -364,7 +364,7 @@ public static class AssistedMoveCandidateGenerator
         }
 
         var ratio = Math.Max(0.15, Math.Min(0.85, (double)firstLength / totalLength));
-        var firstEnd = first.StartTime + TimeSpan.FromMilliseconds(availableMs * ratio);
+        var firstEnd = first.StartTime + TimeSpan.FromMilliseconds(Math.Round(availableMs * ratio, MidpointRounding.AwayFromZero));
         var secondStart = firstEnd + TimeSpan.FromMilliseconds(gapMs);
         return (firstEnd, secondStart);
     }

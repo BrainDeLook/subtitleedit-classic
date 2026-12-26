@@ -1391,7 +1391,7 @@
             this.Controls.Add(this.buttonCancel);
             this.KeyPreview = true;
             this.MinimizeBox = false;
-            this.MinimumSize = new System.Drawing.Size(890, 667);
+            this.MinimumSize = new System.Drawing.Size(997, 667);
             this.Name = "ExportPngXml";
             this.ShowIcon = false;
             this.ShowInTaskbar = false;

@@ -1,4 +1,5 @@
 ﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Http;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Core.Translate;
 using System;
@@ -204,16 +205,14 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
             return new TranslationPair(name, code, twoLetterIsoName);
         }
 
-        public Task<string> Translate(string text, string sourceLanguageCode, string targetLanguageCode, CancellationToken cancellationToken)
+        public async Task<string> Translate(string text, string sourceLanguageCode, string targetLanguageCode, CancellationToken cancellationToken)
         {
-            var apiKey = string.Empty;
-            if (!string.IsNullOrEmpty(Configuration.Settings.Tools.AutoTranslateLibreApiKey))
-            {
-                apiKey = "&api_key=" + Configuration.Settings.Tools.AutoTranslateMyMemoryApiKey;
-            }
-
+            var key = Configuration.Settings.Tools.AutoTranslateMyMemoryApiKey;
+            var apiKey = string.IsNullOrEmpty(key) ? string.Empty : "&key=" + Utilities.UrlEncode(key);
             var url = $"?langpair={sourceLanguageCode}|{targetLanguageCode}{apiKey}&q={Utilities.UrlEncode(text)}";
-            var jsonResultString = _httpClient.GetStringAsync(url).Result;
+            using var response = await ClassicHttpRetry.SendAsync(token => _httpClient.GetAsync(url, token), cancellationToken).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            var jsonResultString = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             var textResult = _jsonParser.GetFirstObject(jsonResultString, "translatedText");
             var result = Json.DecodeJsonText(textResult);
 
@@ -226,7 +225,7 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
                 // ignore
             }
 
-            return Task.FromResult(result);
+            return result;
         }
 
         public void Dispose() => _httpClient?.Dispose();

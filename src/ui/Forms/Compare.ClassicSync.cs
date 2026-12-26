@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -153,7 +153,7 @@ namespace Nikse.SubtitleEdit.Forms
             var kept = points.Where(p => (long)(p.Left - leftIndex) * (p.Right - rightIndex) > 0).ToList();
             var endIndex = kept.Where(p => p.Left > leftIndex).Select(p => p.Left).DefaultIfEmpty(_subtitle1.Paragraphs.Count).Min();
             var offset = _classicEditable && _classicShiftSync.Checked ? _subtitle2.Paragraphs[rightIndex].StartTime.TotalMilliseconds - _subtitle1.Paragraphs[leftIndex].StartTime.TotalMilliseconds : 0;
-            if (offset != 0 && Enumerable.Range(leftIndex, endIndex - leftIndex).Any(i => _subtitle1.Paragraphs[i].StartTime.TotalMilliseconds + offset < 0 || _subtitle1.Paragraphs[i].EndTime.TotalMilliseconds + offset > TimeCode.MaxTimeTotalMilliseconds))
+            if (offset != 0 && Enumerable.Range(leftIndex, endIndex - leftIndex).Any(i => _subtitle1.Paragraphs[i].StartTime.TotalMilliseconds + offset < 0 || _subtitle1.Paragraphs[i].EndTime.TotalMilliseconds + offset > TimeCode.MaxSupportedTotalMilliseconds))
             {
                 CancelClassicSync(); _classicSyncMessage = C("Сдвиг выходит за допустимые границы времени. Отключите сдвиг для сопоставления без изменения времени.", "The shift exceeds valid time bounds. Disable timing shift to pair without changing times."); RefreshClassicSyncBar(); return false;
             }

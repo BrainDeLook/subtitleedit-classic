@@ -8,10 +8,19 @@ namespace Nikse.SubtitleEdit.Forms
 {
     public partial class GenerateVideoWithHardSubsOutFile : Form
     {
+        private readonly CheckBox _shareSuffix = new CheckBox { AutoSize = true };
+
         public GenerateVideoWithHardSubsOutFile()
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            Text = ClassicLocalization.Text("Выходное видео", "Video output settings");
+            _shareSuffix.Text = ClassicLocalization.Text("Общий суффикс для хардсаба, встраивания и нарезки", "Share suffix for burn-in, embedding and cutting");
+            _shareSuffix.Checked = Configuration.Settings.Tools.GenVideoShareOutputSuffix;
+            _shareSuffix.Location = new System.Drawing.Point(textBoxSuffix.Left, textBoxSuffix.Bottom + 10);
+            _shareSuffix.TabIndex = textBoxSuffix.TabIndex + 1;
+            _shareSuffix.MaximumSize = new System.Drawing.Size(ClientSize.Width - textBoxSuffix.Left * 2, 0);
+            Controls.Add(_shareSuffix);
             UiUtil.FixFonts(this);
 
             labelSuffix.Text = LanguageSettings.Current.Settings.Suffix;
@@ -52,6 +61,14 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void buttonOK_Click(object sender, EventArgs e)
         {
+            DialogResult = DialogResult.None;
+            if (textBoxSuffix.Text.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                MessageBox.Show(this, ClassicLocalization.Text("В суффиксе есть недопустимые для имени файла символы.", "The suffix contains characters that are not allowed in file names."), Text);
+                textBoxSuffix.Focus();
+                return;
+            }
+
             if (radioButtonSaveInOutputFolder.Checked && string.IsNullOrWhiteSpace(textBoxOutputFolder.Text))
             {
                 MessageBox.Show("Please choose output folder");
@@ -61,7 +78,7 @@ namespace Nikse.SubtitleEdit.Forms
 
             try
             {
-                if (!Directory.Exists(textBoxOutputFolder.Text))
+                if (radioButtonSaveInOutputFolder.Checked && !Directory.Exists(textBoxOutputFolder.Text))
                 {
                     Directory.CreateDirectory(textBoxOutputFolder.Text);
                 }
@@ -74,6 +91,7 @@ namespace Nikse.SubtitleEdit.Forms
 
             Configuration.Settings.Tools.GenVideoOutputFolder = textBoxOutputFolder.Text;
             Configuration.Settings.Tools.GenVideoOutputFileSuffix = textBoxSuffix.Text;
+            Configuration.Settings.Tools.GenVideoShareOutputSuffix = _shareSuffix.Checked;
             Configuration.Settings.Tools.GenVideoUseOutputFolder = radioButtonSaveInOutputFolder.Checked;
 
             DialogResult = DialogResult.OK;

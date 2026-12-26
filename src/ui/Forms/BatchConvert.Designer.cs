@@ -933,12 +933,12 @@ namespace Nikse.SubtitleEdit.Forms
             0});
             this.numericUpDownPercent.Location = new System.Drawing.Point(6, 19);
             this.numericUpDownPercent.Maximum = new decimal(new int[] {
-            200,
+            1000,
             0,
             0,
             0});
             this.numericUpDownPercent.Minimum = new decimal(new int[] {
-            50,
+            1,
             0,
             0,
             0});

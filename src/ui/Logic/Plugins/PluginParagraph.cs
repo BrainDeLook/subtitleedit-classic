@@ -28,6 +28,7 @@ public class PluginParagraph
     public bool Forced { get; set; }
     public bool NewSection { get; set; }
     public string? Bookmark { get; set; }
+    public int BookmarkColor { get; set; }
 }
 
 }

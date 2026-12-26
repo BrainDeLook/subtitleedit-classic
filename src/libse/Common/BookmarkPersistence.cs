@@ -65,7 +65,7 @@ namespace Nikse.SubtitleEdit.Core.Common
                     {
                         sb.Append(",");
                     }
-                    sb.Append("{\"idx\":" + i + ",\"txt\":\"" + Json.EncodeJsonText(p.Bookmark) + "\"}");
+                    sb.Append("{\"idx\":" + i + ",\"txt\":\"" + Json.EncodeJsonText(p.Bookmark) + "\",\"color\":" + p.BookmarkColor + "}");
                 }
             }
             sb.AppendLine("]}");
@@ -95,7 +95,8 @@ namespace Nikse.SubtitleEdit.Core.Common
                         var p = _subtitle.GetParagraphOrDefault(kvp.Key);
                         if (p != null)
                         {
-                            p.Bookmark = kvp.Value;
+                            p.Bookmark = kvp.Value.Item1;
+                            p.BookmarkColor = kvp.Value.Item2;
                         }
                     }
 
@@ -109,9 +110,9 @@ namespace Nikse.SubtitleEdit.Core.Common
             return true;
         }
 
-        private static Dictionary<int, string> DeserializeBookmarks(string input)
+        private static Dictionary<int, System.Tuple<string, int>> DeserializeBookmarks(string input)
         {
-            var dic = new Dictionary<int, string>();
+            var dic = new Dictionary<int, System.Tuple<string, int>>();
             var s = input.Trim();
             var bookmarks = Json.ReadObjectArray(s.Substring(s.IndexOf('[')).TrimEnd('}'));
             if (bookmarks == null || bookmarks.Count == 0)
@@ -125,7 +126,8 @@ namespace Nikse.SubtitleEdit.Core.Common
                 var txt = Json.DecodeJsonText(Json.ReadTag(bm, "txt"));
                 if (int.TryParse(idx, out var number))
                 {
-                    dic.Add(number, txt);
+                    int.TryParse(Json.ReadTag(bm, "color"), out var color);
+                    dic[number] = System.Tuple.Create(txt, color);
                 }
             }
 

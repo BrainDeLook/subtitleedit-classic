@@ -13,11 +13,14 @@ using System.Windows.Forms;
 using Nikse.SubtitleEdit.Core.Forms;
 using System.Diagnostics;
 using System.Drawing.Imaging;
+using SkiaSharp;
 
 namespace Nikse.SubtitleEdit.Controls
 {
     public sealed partial class AudioVisualizer : UserControl
     {
+        public int[] BookmarkColors { get; set; } = ClassicEditor55Settings.Load().BookmarkColors;
+        private readonly Dictionary<(string Family, bool Bold, int CodePoint), string> _waveformFallbackFamilies = new();
         public enum MouseDownParagraphType
         {
             None,
@@ -38,6 +41,9 @@ namespace Nikse.SubtitleEdit.Controls
         {
             public Paragraph Paragraph { get; }
             public double Seconds { get; }
+            public Point? ContextMenuLocation { get; set; }
+            public bool KeepPlayhead { get; set; }
+            public bool KeyboardContextMenu { get; set; }
             public Paragraph BeforeParagraph { get; set; }
             public MouseDownParagraphType MouseDownParagraphType { get; set; }
             public bool MovePreviousOrNext { get; set; }
@@ -96,6 +102,8 @@ namespace Nikse.SubtitleEdit.Controls
         private Paragraph _nextParagraph;
         private bool _firstMove = true;
         private double _currentVideoPositionSeconds = -1;
+        private long _playheadSampleTime;
+        private double _playheadRate;
         private WavePeakData _wavePeaks;
         public bool FastRenderer { get; set; }
         private Subtitle _subtitle;
@@ -104,6 +112,7 @@ namespace Nikse.SubtitleEdit.Controls
         private const int WM_MOUSEHWHEEL = 0x020E;
 
         private SpectrogramData _spectrogram;
+        private int _spectrogramLoadRevision;
         private Bitmap _spectrogramViewport;
         private int _spectrogramViewportLeft, _spectrogramViewportColumns;
         private bool _spectrogramViewportCombined;
@@ -127,6 +136,7 @@ namespace Nikse.SubtitleEdit.Controls
         public event ParagraphEventHandler OnTimeChangedAndOffsetRest;
 
         public event ParagraphEventHandler OnSingleClick;
+        public event ParagraphEventHandler OnToggleSelection;
         public event ParagraphEventHandler OnDoubleClickNonParagraph;
         public event EventHandler OnPause;
         public event EventHandler OnZoomedChanged;
@@ -149,6 +159,9 @@ namespace Nikse.SubtitleEdit.Controls
 
         public int ShotChangeSnapPixels = 8;
 
+        public Func<bool> IsPlayingForZoom { get; set; }
+        public bool CenterZoomWhenPaused { get; set; }
+
         public double ZoomFactor
         {
             get => _zoomFactor;
@@ -168,6 +181,11 @@ namespace Nikse.SubtitleEdit.Controls
                 if (Math.Abs(_zoomFactor - value) > 0.01)
                 {
                     _zoomFactor = value;
+                    if (_locked && _wavePeaks?.SampleRate > 0 && Width > 0 && _currentVideoPositionSeconds >= 0 &&
+                        (IsPlayingForZoom?.Invoke() == true || (CenterZoomWhenPaused && !_mouseDown)))
+                    {
+                        StartPositionSeconds = _currentVideoPositionSeconds - Width / (2.0 * _wavePeaks.SampleRate * value);
+                    }
                     UpdateSnappingDistance();
                     Invalidate();
                 }
@@ -219,6 +237,15 @@ namespace Nikse.SubtitleEdit.Controls
             set
             {
                 _shotChanges = value;
+                if (value != null)
+                {
+                    for (int i = 1; i < value.Count; i++)
+                    {
+                        if (value[i] >= value[i - 1]) continue;
+                        _shotChanges = value.OrderBy(time => time).ToList();
+                        break;
+                    }
+                }
                 Invalidate();
             }
         }
@@ -324,6 +351,22 @@ namespace Nikse.SubtitleEdit.Controls
         public Color SelectedColor { get; set; }
         public Color ParagraphColor { get; set; }
         public Color TextColor { get; set; }
+        public Color OriginalTextColor { get; set; }
+        public bool ShowParagraphText { get; set; } = true;
+        internal bool GridFocusBeforeHover { get; set; }
+
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            _skiaWaveformRaster?.Dispose();
+            _skiaSelectedWaveformRaster?.Dispose();
+            _skiaWaveformRaster = _skiaSelectedWaveformRaster = null;
+            _skiaWaveformSource = null;
+            _skiaEnvelope.Clear();
+            ClearSpectrogramViewport();
+            base.OnHandleDestroyed(e);
+        }
+
+        public bool ShowingOriginalText { get; set; }
         public Color CursorColor { get; set; }
         public Color ChaptersColor { get; set; }
         public float TextSize { get; set; }
@@ -349,6 +392,8 @@ namespace Nikse.SubtitleEdit.Controls
             }
         }
 
+        internal event EventHandler WaveformAvailabilityChanged;
+
         public WavePeakData WavePeaks
         {
             get => _wavePeaks;
@@ -366,10 +411,16 @@ namespace Nikse.SubtitleEdit.Controls
                 _mouseDownParagraphType = MouseDownParagraphType.Start;
                 _currentVideoPositionSeconds = -1;
                 _subtitle = new Subtitle();
+                _cachedOriginalWaveform = null;
                 _noClear = false;
+                var availabilityChanged = (_wavePeaks == null) != (value == null);
                 _wavePeaks = value;
 
                 UpdateSnappingDistance();
+                if (availabilityChanged)
+                {
+                    WaveformAvailabilityChanged?.Invoke(this, EventArgs.Empty);
+                }
             }
         }
 
@@ -457,12 +508,50 @@ namespace Nikse.SubtitleEdit.Controls
             }
         }
 
-        private void LoadParagraphs(Subtitle subtitle, int primarySelectedIndex, ListView.SelectedIndexCollection selectedIndexes)
+        private Subtitle _cachedOriginalWaveform;
+        private int _cachedOriginalCount;
+        private double _cachedOriginalStart, _cachedOriginalEnd;
+
+        private void LoadParagraphs(Subtitle subtitle, int primarySelectedIndex, System.Collections.IEnumerable selectedIndexes, bool playbackOnly)
+        {
+            var reuse = playbackOnly && _wavePeaks != null && ReferenceEquals(_cachedOriginalWaveform, subtitle) &&
+                _cachedOriginalCount == subtitle.Paragraphs.Count && _startPositionSeconds >= _cachedOriginalStart &&
+                EndPositionSeconds <= _cachedOriginalEnd;
+            if (!reuse)
+            {
+                LoadVisibleParagraphs(subtitle);
+            }
+
+            SelectedParagraph = null;
+            _allSelectedParagraphs.Clear();
+            if (_wavePeaks == null)
+            {
+                return;
+            }
+
+            var primaryParagraph = subtitle.GetParagraphOrDefault(primarySelectedIndex);
+            if (primaryParagraph != null && !primaryParagraph.StartTime.IsMaxTime)
+            {
+                SelectedParagraph = primaryParagraph;
+                _allSelectedParagraphs.Add(primaryParagraph);
+            }
+
+            if (selectedIndexes == null) return;
+            foreach (int index in selectedIndexes)
+            {
+                var paragraph = subtitle.GetParagraphOrDefault(index);
+                if (paragraph != null && !paragraph.StartTime.IsMaxTime)
+                {
+                    _allSelectedParagraphs.Add(paragraph);
+                }
+            }
+        }
+
+        private void LoadVisibleParagraphs(Subtitle subtitle)
         {
             _subtitle.Paragraphs.Clear();
             _displayableParagraphs.Clear();
-            SelectedParagraph = null;
-            _allSelectedParagraphs.Clear();
+            _cachedOriginalWaveform = null;
 
             if (_wavePeaks == null)
             {
@@ -507,32 +596,25 @@ namespace Nikse.SubtitleEdit.Controls
                 lastStartTime = p.StartTime.TotalMilliseconds;
             }
 
-            var primaryParagraph = subtitle.GetParagraphOrDefault(primarySelectedIndex);
-            if (primaryParagraph != null && !primaryParagraph.StartTime.IsMaxTime)
+            if (ShowingOriginalText && displayableParagraphs.Count < 100)
             {
-                SelectedParagraph = primaryParagraph;
-                _allSelectedParagraphs.Add(primaryParagraph);
-            }
-
-            if (selectedIndexes == null) return;
-            foreach (int index in selectedIndexes)
-            {
-                var p = subtitle.GetParagraphOrDefault(index);
-                if (p != null && !p.StartTime.IsMaxTime)
-                {
-                    _allSelectedParagraphs.Add(p);
-                }
+                _cachedOriginalWaveform = subtitle;
+                _cachedOriginalCount = subtitle.Paragraphs.Count;
+                _cachedOriginalStart = _startPositionSeconds - additionalSeconds;
+                _cachedOriginalEnd = EndPositionSeconds + additionalSeconds;
             }
         }
 
-        public void SetPosition(double startPositionSeconds, Subtitle subtitle, double currentVideoPositionSeconds, int subtitleIndex, ListView.SelectedIndexCollection selectedIndexes)
+        public void SetPosition(double startPositionSeconds, Subtitle subtitle, double currentVideoPositionSeconds, int subtitleIndex, System.Collections.IEnumerable selectedIndexes, bool playbackOnly = false, double playbackRate = 0)
         {
             if (TimeSpan.FromTicks(Stopwatch.GetTimestamp() - _lastMouseWheelScroll).TotalSeconds > 0.25)
             { // don't set start position when scrolling with mouse wheel as it will make a bad (jumping back) forward scrolling
                 StartPositionSeconds = startPositionSeconds;
             }
             _currentVideoPositionSeconds = currentVideoPositionSeconds;
-            LoadParagraphs(subtitle, subtitleIndex, selectedIndexes);
+            _playheadSampleTime = Stopwatch.GetTimestamp();
+            _playheadRate = playbackRate;
+            LoadParagraphs(subtitle, subtitleIndex, selectedIndexes, playbackOnly);
             Invalidate();
         }
 
@@ -593,6 +675,33 @@ namespace Nikse.SubtitleEdit.Controls
             }
         }
 
+        internal Image EmptyArtwork { get; set; }
+        internal int EmptyArtworkTrackHeight { get; set; }
+
+        internal bool DrawEmptyArtwork(Graphics graphics, Size size, bool track)
+        {
+            var tile = EmptyArtwork;
+            if (_wavePeaks != null || tile == null || size.Width <= 0 || size.Height <= 0)
+            {
+                return false;
+            }
+
+            var height = Height + EmptyArtworkTrackHeight;
+            if (height <= 0)
+            {
+                return false;
+            }
+
+            var width = Math.Max(1, (int)Math.Round((double)tile.Width * height / tile.Height));
+            var top = track ? 0 : -EmptyArtworkTrackHeight;
+            for (var x = 0; x < size.Width; x += width)
+            {
+                graphics.DrawImage(tile, new Rectangle(x, top, width + 1, height));
+            }
+
+            return true;
+        }
+
         //private Stopwatch _sw;
         //private readonly List<long> _ticks = new List<long>();
         internal void WaveformPaint(object sender, PaintEventArgs e)
@@ -627,14 +736,23 @@ namespace Nikse.SubtitleEdit.Controls
                 // waveform
                 if (_showWaveform)
                 {
-                    using (var penNormal = new Pen(Color.FromArgb(this.WaveformAlpha, Color)))
+                    var style = Configuration.Settings.VideoControls.WaveformDrawStyle;
+                    if (waveformHeight > 0 && Configuration.Settings.VideoControls.UseSkiaWaveformRenderer)
+                    {
+                        DrawSkiaWaveform(graphics, waveformHeight, style);
+                    }
+                    else if (waveformHeight > 0 && style != ClassicWaveformStyle.Classic)
+                    {
+                        DrawClassicWaveformStyle(graphics, waveformHeight, style);
+                    }
+                    else using (var penNormal = new Pen(Color.FromArgb(this.WaveformAlpha, Color)))
                     using (var penSelected = new Pen(Color.FromArgb(this.WaveformAlpha, SelectedColor))) // selected paragraph
                     {
                         using (var normalPath = new GraphicsPath())
                         using (var selectedPath = new GraphicsPath())
                         {
                         var isSelectedHelper = new IsSelectedHelper(_allSelectedParagraphs, _wavePeaks.SampleRate);
-                        var baseHeight = (int)(_wavePeaks.HighestPeak / _verticalZoomFactor);
+                        var baseHeight = Math.Max(1, (int)(_wavePeaks.HighestPeak / _verticalZoomFactor));
                         var halfWaveformHeight = waveformHeight / 2;
                         Func<double, float> calculateY = value =>
                         {
@@ -686,7 +804,14 @@ namespace Nikse.SubtitleEdit.Controls
                     DrawTimeLine(graphics, waveformHeight);
                 }
 
-                var currentPositionPos = SecondsToXPosition(_currentVideoPositionSeconds - _startPositionSeconds);
+                var paintPosition = _currentVideoPositionSeconds;
+            if (paintPosition >= 0 && _playheadRate > 0 && Configuration.Settings.VideoControls.UseSkiaWaveformRenderer)
+            {
+                var elapsed = (Stopwatch.GetTimestamp() - _playheadSampleTime) / (double)Stopwatch.Frequency;
+                paintPosition += Math.Min(elapsed, 0.04) * _playheadRate;
+            }
+
+            var currentPositionPos = SecondsToXPosition(paintPosition - _startPositionSeconds);
                 var currentPosDone = false;
 
                 // paragraphs
@@ -710,20 +835,11 @@ namespace Nikse.SubtitleEdit.Controls
                 {
                     try
                     {
-                        var index = 0;
-                        while (index < _shotChanges.Count)
+                        var first = _shotChanges.BinarySearch(_startPositionSeconds);
+                        for (var index = first < 0 ? ~first : first; index < _shotChanges.Count; index++)
                         {
-                            int pos;
-                            try
-                            {
-                                var time = _shotChanges[index++];
-                                pos = SecondsToXPosition(time - _startPositionSeconds);
-                            }
-                            catch
-                            {
-                                pos = -1;
-                            }
-
+                            var pos = SecondsToXPosition(_shotChanges[index] - _startPositionSeconds);
+                            if (pos >= Width) break;
                             if (pos > 0 && pos < Width)
                             {
                                 if (currentPositionPos == pos)
@@ -874,7 +990,7 @@ namespace Nikse.SubtitleEdit.Controls
                 }
 
                 // current video position
-                if (_currentVideoPositionSeconds > 0 && !currentPosDone && currentPositionPos > 0 && currentPositionPos < Width)
+                if (paintPosition > 0 && !currentPosDone && currentPositionPos > 0 && currentPositionPos < Width)
                 {
                     using (var p = new Pen(CursorColor))
                     {
@@ -909,7 +1025,7 @@ namespace Nikse.SubtitleEdit.Controls
             {
                 graphics.Clear(BackgroundColor);
 
-                if (ShowGridLines)
+                if (!DrawEmptyArtwork(graphics, ClientSize, false) && ShowGridLines)
                 {
                     DrawGridLines(graphics, Height);
                 }
@@ -1058,17 +1174,38 @@ namespace Nikse.SubtitleEdit.Controls
             }
 
             using (var font = new Font(Configuration.Settings.General.SubtitleFontName, TextSize, TextBold ? FontStyle.Bold : FontStyle.Regular))
-            using (var textBrush = new SolidBrush(TextColor))
+            using (var textBrush = new SolidBrush(ShowingOriginalText && !OriginalTextColor.IsEmpty ? OriginalTextColor : TextColor))
             using (var outlineBrush = new SolidBrush(Color.Black))
             {
                 Action<string, int, int> drawStringOutlined = (text, x, y) =>
                 {
-                    // poor mans outline + text
-                    graphics.DrawString(text, font, outlineBrush, new PointF(x, y - 1));
-                    graphics.DrawString(text, font, outlineBrush, new PointF(x, y + 1));
-                    graphics.DrawString(text, font, outlineBrush, new PointF(x - 1, y));
-                    graphics.DrawString(text, font, outlineBrush, new PointF(x + 1, y));
-                    graphics.DrawString(text, font, textBrush, new PointF(x, y));
+                    void DrawRun(string run, Font runFont, float left, StringFormat format)
+                    {
+                        graphics.DrawString(run, runFont, outlineBrush, left, y - 1, format);
+                        graphics.DrawString(run, runFont, outlineBrush, left, y + 1, format);
+                        graphics.DrawString(run, runFont, outlineBrush, left - 1, y, format);
+                        graphics.DrawString(run, runFont, outlineBrush, left + 1, y, format);
+                        graphics.DrawString(run, runFont, textBrush, left, y, format);
+                    }
+
+                    var runs = FindWaveformFallbackRuns(text, font);
+                    if (runs == null)
+                    {
+                        DrawRun(text, font, x, null);
+                        return;
+                    }
+
+                    using var typographic = StringFormat.GenericTypographic;
+                    typographic.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
+                    var position = (float)x + 1;
+                    foreach (var run in runs)
+                    {
+                        using var fallback = run.Family == null ? null : new Font(run.Family, font.Size, font.Style, font.Unit);
+                        var runFont = fallback ?? font;
+                        var value = text.Substring(run.Start, run.Length);
+                        DrawRun(value, runFont, position, typographic);
+                        position += graphics.MeasureString(value, runFont, 32767, typographic).Width;
+                    }
                 };
 
                 const int padding = 3;
@@ -1080,7 +1217,7 @@ namespace Nikse.SubtitleEdit.Controls
                     var x = currentRegionLeft + padding;
                     var y = Height / 2 + (int)graphics.MeasureString("xx", font).Height / 2 + 2;
 
-                    using (var bookmarkBackBrush = new SolidBrush(Color.FromArgb(255, 250, 205)))
+                    using (var bookmarkBackBrush = new SolidBrush(Color.FromArgb(BookmarkColors[paragraph.BookmarkColor])))
                     {
                         var textSize = graphics.MeasureString(paragraph.Bookmark, font);
                         if (textSize.Width < 1)
@@ -1106,7 +1243,7 @@ namespace Nikse.SubtitleEdit.Controls
                 }
 
                 // paragraph text
-                if (n > 20)
+                if (ShowParagraphText && n > 20)
                 {
                     var text = HtmlUtil.RemoveHtmlTags(paragraph.Text, true);
                     if (Configuration.Settings.VideoControls.WaveformUnwrapText)
@@ -1157,6 +1294,49 @@ namespace Nikse.SubtitleEdit.Controls
             }
         }
 
+        private List<(int Start, int Length, string Family)> FindWaveformFallbackRuns(string text, Font font)
+        {
+            List<(int Start, int Length, string Family)> runs = null;
+            var start = 0;
+            string family = null;
+            for (var index = 0; index < text.Length;)
+            {
+                var length = char.IsSurrogatePair(text, index) ? 2 : 1;
+                string nextFamily = null;
+                if (length == 2)
+                {
+                    var codePoint = char.ConvertToUtf32(text, index);
+                    if (codePoint is >= 0x20000 and <= 0x2fa1f or >= 0x30000 and <= 0x323af)
+                    {
+                        var key = (font.Name, font.Bold, codePoint);
+                        if (!_waveformFallbackFamilies.TryGetValue(key, out nextFamily))
+                        {
+                            var weight = font.Bold ? SKFontStyleWeight.Bold : SKFontStyleWeight.Normal;
+                            using var primary = SKTypeface.FromFamilyName(font.Name, font.Bold ? SKFontStyle.Bold : SKFontStyle.Normal);
+                            if (primary == null || !primary.ContainsGlyph(codePoint))
+                            {
+                                using var match = SKFontManager.Default.MatchCharacter(font.Name, weight, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright, null, codePoint);
+                                if (match != null && match.ContainsGlyph(codePoint)) nextFamily = match.FamilyName;
+                            }
+                            if (_waveformFallbackFamilies.Count >= 1024) _waveformFallbackFamilies.Clear();
+                            _waveformFallbackFamilies[key] = nextFamily;
+                        }
+                    }
+                }
+
+                if (nextFamily != family)
+                {
+                    runs ??= new List<(int, int, string)>();
+                    if (index > start) runs.Add((start, index - start, family));
+                    start = index;
+                    family = nextFamily;
+                }
+                index += length;
+            }
+            runs?.Add((start, text.Length - start, family));
+            return runs;
+        }
+
         private void DrawParagraphText(Graphics graphics, string text, Font font, int currentRegionWidth, int padding, Action<string, int, int> drawStringOutlined, int currentRegionLeft)
         {
             if (Configuration.Settings.General.RightToLeftMode && LanguageAutoDetect.CouldBeRightToLeftLanguage(new Subtitle(_displayableParagraphs)))
@@ -1166,7 +1346,7 @@ namespace Nikse.SubtitleEdit.Controls
 
             if (text.Length > 255)
             {
-                text = text.Substring(0, 255); // don't now allow very long texts as they can make SE unresponsive - see https://github.com/SubtitleEdit/subtitleedit/issues/2536
+                text = text.Substring(0, char.IsSurrogatePair(text, 254) ? 254 : 255); // bound the work without splitting a surrogate pair
             }
 
             var y = padding;
@@ -1189,7 +1369,9 @@ namespace Nikse.SubtitleEdit.Controls
 
                 while (text.Length > removeLength && graphics.MeasureString(text, font).Width > max)
                 {
-                    text = text.Remove(text.Length - removeLength).TrimEnd() + "…";
+                    var cut = text.Length - removeLength;
+                    if (char.IsSurrogatePair(text, cut - 1)) cut--;
+                    text = text.Remove(cut).TrimEnd() + "…";
                     if (text.Length > 200)
                     {
                         removeLength = 21;
@@ -1236,6 +1418,7 @@ namespace Nikse.SubtitleEdit.Controls
 
         private void WaveformMouseDown(object sender, MouseEventArgs e)
         {
+            GridFocusBeforeHover = false;
             if (_wavePeaks == null)
             {
                 return;
@@ -1253,11 +1436,16 @@ namespace Nikse.SubtitleEdit.Controls
                 double seconds = RelativeXPositionToSeconds(e.X);
                 var milliseconds = (int)(seconds * TimeCode.BaseUnit);
 
+                if (ModifierKeys == (Keys.Control | Keys.Alt) && OnToggleSelection != null && GetParagraphAtMilliseconds(milliseconds) != null)
+                {
+                    return;
+                }
+
                 if (SetParagraphBorderHit(milliseconds, NewSelectionParagraph))
                 {
                     if (_mouseDownParagraph != null)
                     {
-                        oldMouseDownParagraph = new Paragraph(_mouseDownParagraph);
+                        oldMouseDownParagraph = new Paragraph(_mouseDownParagraph, false);
                     }
 
                     if (_mouseDownParagraphType == MouseDownParagraphType.Start)
@@ -1291,7 +1479,7 @@ namespace Nikse.SubtitleEdit.Controls
                     NewSelectionParagraph = null;
                     if (_mouseDownParagraph != null)
                     {
-                        oldMouseDownParagraph = new Paragraph(_mouseDownParagraph);
+                        oldMouseDownParagraph = new Paragraph(_mouseDownParagraph, false);
                         var curIdx = _subtitle.Paragraphs.IndexOf(_mouseDownParagraph);
                         if (_mouseDownParagraphType == MouseDownParagraphType.Start && ModifierKeys != Keys.Alt)
                         {
@@ -1318,9 +1506,9 @@ namespace Nikse.SubtitleEdit.Controls
                     var p = GetParagraphAtMilliseconds(milliseconds);
                     if (p != null)
                     {
-                        _oldParagraph = new Paragraph(p);
+                        _oldParagraph = new Paragraph(p, false);
                         _mouseDownParagraph = p;
-                        oldMouseDownParagraph = new Paragraph(_mouseDownParagraph);
+                        oldMouseDownParagraph = new Paragraph(_mouseDownParagraph, false);
                         _mouseDownParagraphType = MouseDownParagraphType.Whole;
                         _moveWholeStartDifferenceMilliseconds = (RelativeXPositionToSeconds(e.X) * TimeCode.BaseUnit) - p.StartTime.TotalMilliseconds;
                         Cursor = Cursors.Hand;
@@ -1367,37 +1555,62 @@ namespace Nikse.SubtitleEdit.Controls
             {
                 if (e.Button == MouseButtons.Right)
                 {
-                    var seconds = RelativeXPositionToSeconds(e.X);
-                    var milliseconds = (int)(seconds * TimeCode.BaseUnit);
-
-                    if (OnNewSelectionRightClicked != null && NewSelectionParagraph != null)
-                    {
-                        OnNewSelectionRightClicked.Invoke(this, new ParagraphEventArgs(NewSelectionParagraph));
-                        RightClickedParagraph = null;
-                        _noClear = true;
-                    }
-                    else
-                    {
-                        var p = GetParagraphAtMilliseconds(milliseconds);
-                        RightClickedParagraph = p;
-                        RightClickedSeconds = seconds;
-                        if (p != null)
-                        {
-                            if (OnParagraphRightClicked != null)
-                            {
-                                NewSelectionParagraph = null;
-                                OnParagraphRightClicked.Invoke(this, new ParagraphEventArgs(seconds, p));
-                            }
-                        }
-                        else
-                        {
-                            OnNonParagraphRightClicked?.Invoke(this, new ParagraphEventArgs(seconds, null));
-                        }
-                    }
+                    var playheadX = SecondsToXPosition(_currentVideoPositionSeconds - _startPositionSeconds);
+                    var keepPlayhead = _currentVideoPositionSeconds >= 0 && Math.Abs(e.X - playheadX) <= 4;
+                    OpenWaveformContextMenu(keepPlayhead ? _currentVideoPositionSeconds : RelativeXPositionToSeconds(e.X),
+                        PointToScreen(e.Location), keepPlayhead);
                 }
 
                 Cursor = Cursors.Default;
             }
+        }
+
+        private void OpenWaveformContextMenu(double seconds, Point location, bool keepPlayhead, bool keyboard = false)
+        {
+            if (OnNewSelectionRightClicked != null && NewSelectionParagraph != null)
+            {
+                RightClickedParagraph = null;
+                _noClear = true;
+                OnNewSelectionRightClicked.Invoke(this, new ParagraphEventArgs(seconds, NewSelectionParagraph)
+                {
+                    ContextMenuLocation = location,
+                    KeepPlayhead = keepPlayhead,
+                });
+                return;
+            }
+
+            var paragraph = GetParagraphAtMilliseconds((int)(seconds * TimeCode.BaseUnit));
+            RightClickedParagraph = paragraph;
+            RightClickedSeconds = seconds;
+            var args = new ParagraphEventArgs(seconds, paragraph)
+            {
+                ContextMenuLocation = location,
+                KeepPlayhead = keepPlayhead,
+                KeyboardContextMenu = keyboard,
+            };
+            if (paragraph != null)
+            {
+                NewSelectionParagraph = null;
+                OnParagraphRightClicked?.Invoke(this, args);
+            }
+            else
+            {
+                OnNonParagraphRightClicked?.Invoke(this, args);
+            }
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (_wavePeaks != null && _currentVideoPositionSeconds >= 0 &&
+                (keyData == Keys.Apps || keyData == (Keys.Shift | Keys.F10)))
+            {
+                var x = SecondsToXPosition(_currentVideoPositionSeconds - _startPositionSeconds);
+                var location = PointToScreen(new Point(Math.Max(0, Math.Min(Width - 1, x)), Height / 2));
+                OpenWaveformContextMenu(_currentVideoPositionSeconds, location, true, true);
+                return true;
+            }
+
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         private void SetMinMaxViaSeconds(double seconds)
@@ -1560,7 +1773,7 @@ namespace Nikse.SubtitleEdit.Controls
                     }
                 }
 
-                _oldParagraph = new Paragraph(paragraph);
+                _oldParagraph = new Paragraph(paragraph, false);
                 _mouseDownParagraph = paragraph;
                 _mouseDownParagraphs = null;
                 _mouseDownParagraphType = MouseDownParagraphType.Start;
@@ -1582,7 +1795,7 @@ namespace Nikse.SubtitleEdit.Controls
                     }
                 }
 
-                _oldParagraph = new Paragraph(paragraph);
+                _oldParagraph = new Paragraph(paragraph, false);
                 _mouseDownParagraph = paragraph;
                 _mouseDownParagraphs = null;
                 _mouseDownParagraphType = MouseDownParagraphType.End;
@@ -1707,7 +1920,7 @@ namespace Nikse.SubtitleEdit.Controls
                                     _mouseDownParagraph = _mouseDownParagraphs[1];
                                     _mouseDownParagraphType = MouseDownParagraphType.Start;
                                     _mouseDownParagraphs = null;
-                                    _oldParagraph = new Paragraph(_mouseDownParagraph);
+                                    _oldParagraph = new Paragraph(_mouseDownParagraph, false);
                                     _firstMove = false;
                                 }
                             }
@@ -1718,7 +1931,7 @@ namespace Nikse.SubtitleEdit.Controls
                                     _mouseDownParagraph = _mouseDownParagraphs[0];
                                     _mouseDownParagraphType = MouseDownParagraphType.End;
                                     _mouseDownParagraphs = null;
-                                    _oldParagraph = new Paragraph(_mouseDownParagraph);
+                                    _oldParagraph = new Paragraph(_mouseDownParagraph, false);
                                     _firstMove = false;
                                 }
                             }
@@ -2137,6 +2350,17 @@ namespace Nikse.SubtitleEdit.Controls
         {
             if (e.Button == MouseButtons.Left && OnSingleClick != null)
             {
+                if (ModifierKeys == (Keys.Control | Keys.Alt) && OnToggleSelection != null)
+                {
+                    var seconds = RelativeXPositionToSeconds(e.X);
+                    var cue = GetParagraphAtMilliseconds((int)(seconds * TimeCode.BaseUnit));
+                    if (cue != null)
+                    {
+                        OnToggleSelection(this, new ParagraphEventArgs(seconds, cue));
+                        return;
+                    }
+                }
+
                 var diff = Math.Abs(_mouseMoveStartX - e.X);
                 if (_mouseMoveStartX == -1 || _mouseMoveEndX == -1 || diff < 10 && TimeSpan.FromTicks(Stopwatch.GetTimestamp() - _buttonDownTimeTicks).TotalSeconds < 0.25)
                 {
@@ -2148,7 +2372,7 @@ namespace Nikse.SubtitleEdit.Controls
                         {
                             if (seconds < SelectedParagraph.EndTime.TotalSeconds)
                             {
-                                _oldParagraph = new Paragraph(SelectedParagraph);
+                                _oldParagraph = new Paragraph(SelectedParagraph, false);
                                 _mouseDownParagraph = SelectedParagraph;
                                 _mouseDownParagraph.StartTime.TotalMilliseconds = milliseconds;
                                 OnStartTimeChanged?.Invoke(this, new ParagraphEventArgs(seconds, _mouseDownParagraph, _oldParagraph));
@@ -2164,7 +2388,7 @@ namespace Nikse.SubtitleEdit.Controls
                         {
                             if (seconds > SelectedParagraph.StartTime.TotalSeconds)
                             {
-                                _oldParagraph = new Paragraph(SelectedParagraph);
+                                _oldParagraph = new Paragraph(SelectedParagraph, false);
                                 _mouseDownParagraph = SelectedParagraph;
                                 _mouseDownParagraph.EndTime.TotalMilliseconds = milliseconds;
                                 OnTimeChanged?.Invoke(this, new ParagraphEventArgs(seconds, _mouseDownParagraph, _oldParagraph));
@@ -2177,7 +2401,7 @@ namespace Nikse.SubtitleEdit.Controls
                         var seconds = RelativeXPositionToSeconds(e.X);
                         if (_mouseDownParagraphType == MouseDownParagraphType.None || _mouseDownParagraphType == MouseDownParagraphType.Whole)
                         {
-                            _oldParagraph = new Paragraph(SelectedParagraph);
+                            _oldParagraph = new Paragraph(SelectedParagraph, false);
                             _mouseDownParagraph = SelectedParagraph;
                             OnTimeChangedAndOffsetRest?.Invoke(this, new ParagraphEventArgs(seconds, _mouseDownParagraph));
                         }
@@ -2189,7 +2413,7 @@ namespace Nikse.SubtitleEdit.Controls
                         var milliseconds = (int)(seconds * TimeCode.BaseUnit);
                         if (_mouseDownParagraphType == MouseDownParagraphType.None || _mouseDownParagraphType == MouseDownParagraphType.Whole)
                         {
-                            _oldParagraph = new Paragraph(SelectedParagraph);
+                            _oldParagraph = new Paragraph(SelectedParagraph, false);
                             _mouseDownParagraph = SelectedParagraph;
                             var durationMilliseconds = _mouseDownParagraph.DurationTotalMilliseconds;
                             _mouseDownParagraph.StartTime.TotalMilliseconds = milliseconds;
@@ -2212,6 +2436,7 @@ namespace Nikse.SubtitleEdit.Controls
 
         private void WaveformKeyDown(object sender, KeyEventArgs e)
         {
+            GridFocusBeforeHover = false;
             if (_wavePeaks == null)
             {
                 return;
@@ -2407,8 +2632,9 @@ namespace Nikse.SubtitleEdit.Controls
 
         /////////////////////////////////////////////////
 
-        private void InitializeSpectrogram(SpectrogramData spectrogram)
+        private async void InitializeSpectrogram(SpectrogramData spectrogram)
         {
+            var revision = ++_spectrogramLoadRevision;
             ClearSpectrogramViewport();
             if (_spectrogram != null)
             {
@@ -2428,14 +2654,15 @@ namespace Nikse.SubtitleEdit.Controls
             }
             else
             {
-                Task.Factory.StartNew(() =>
+                await Task.Run((Action)spectrogram.Load);
+                if (revision == _spectrogramLoadRevision && !IsDisposed && !Disposing)
                 {
-                    spectrogram.Load();
-                    BeginInvoke((Action)(() =>
-                    {
-                        InitializeSpectrogramInternal(spectrogram);
-                    }));
-                });
+                    InitializeSpectrogramInternal(spectrogram);
+                }
+                else
+                {
+                    spectrogram.Dispose();
+                }
             }
         }
 
@@ -2830,22 +3057,13 @@ namespace Nikse.SubtitleEdit.Controls
                 return -1;
             }
 
-            try
+            var index = ShotChanges.BinarySearch(seconds - 0.04);
+            if (index < 0) index = ~index;
+            while (index < ShotChanges.Count && ShotChanges[index] <= seconds + 0.04)
             {
-                for (var index = 0; index < ShotChanges.Count; index++)
-                {
-                    var shotChange = ShotChanges[index];
-                    if (Math.Abs(shotChange - seconds) < 0.04)
-                    {
-                        return index;
-                    }
-                }
+                if (Math.Abs(ShotChanges[index] - seconds) < 0.04) return index;
+                index++;
             }
-            catch
-            {
-                // ignored
-            }
-
             return -1;
         }
 

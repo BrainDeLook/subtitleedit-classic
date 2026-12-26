@@ -31,7 +31,8 @@ namespace Nikse.SubtitleEdit.Logic
             }
             var labels = Cultures.GetOrAdd(canonical, name=>ReadEntry(name+".json"));
             var key = Whitespace.Replace(english.Replace("&", "").Replace("_", "").Replace("…", "...").Trim().TrimEnd('.', ':', ' '), " ").ToLowerInvariant();
-            if (!labels.TryGetValue(key, out var translated)) return english;
+            var exact = english.Trim().Replace("&", "").Replace("_", "").Replace("…", "...").ToLowerInvariant();
+            if (!labels.TryGetValue("exact:" + exact, out var translated) && !labels.TryGetValue(key, out translated)) return english;
             var trimmed = english.Trim();
             if (trimmed.EndsWith(":", StringComparison.Ordinal) && !translated.TrimEnd().EndsWith(":", StringComparison.Ordinal)) translated += ":";
             if ((trimmed.EndsWith("…", StringComparison.Ordinal) || trimmed.EndsWith("...", StringComparison.Ordinal)) && !translated.EndsWith("…", StringComparison.Ordinal) && !translated.EndsWith("...", StringComparison.Ordinal)) translated += "…";

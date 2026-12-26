@@ -3,6 +3,7 @@ using Nikse.SubtitleEdit.Core.Common;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Linq;
 using System.Reflection;
@@ -12,10 +13,12 @@ namespace Nikse.SubtitleEdit.Logic
 {
     public static class DarkTheme
     {
-        public static Color BackColor => Configuration.Settings.General.DarkThemeBackColor;
-        public static Color ForeColor => Configuration.Settings.General.DarkThemeForeColor;
-        public static Color DarkThemeSelectedBackgroundColor => Configuration.Settings.General.DarkThemeSelectedBackgroundColor;
-        public static Color DarkThemeDisabledColor => Configuration.Settings.General.DarkThemeDisabledColor;
+        internal static bool BrownForest => Configuration.Settings.General.UseDarkTheme && Configuration.Settings.General.UseBrownForestTheme;
+        public static Color BackColor => BrownForest ? Color.FromArgb(0x21, 0x1C, 0x17) : Configuration.Settings.General.DarkThemeBackColor;
+        public static Color ForeColor => BrownForest ? Color.FromArgb(0xFA, 0xED, 0xDA) : Configuration.Settings.General.DarkThemeForeColor;
+        public static Color DarkThemeSelectedBackgroundColor => BrownForest ? Color.FromArgb(0x3D, 0x4B, 0x32) : Configuration.Settings.General.DarkThemeSelectedBackgroundColor;
+        public static Color DarkThemeDisabledColor => BrownForest ? Color.FromArgb(0xAB, 0x94, 0x75) : Configuration.Settings.General.DarkThemeDisabledColor;
+        internal static Color BrownForestAccentColor => Color.FromArgb(0xE5, 0xB7, 0x7E);
         public static Color GreenBackColor => Color.FromArgb(6, 40, 0);
         public static Color GreenBackColorAlternate => Color.FromArgb(2, 32, 0);
 
@@ -512,7 +515,7 @@ namespace Nikse.SubtitleEdit.Logic
 
             if (c is LinkLabel linkLabel)
             {
-                var linkColor = Color.FromArgb(0, 120, 215);
+                var linkColor = BrownForest ? BrownForestAccentColor : Color.FromArgb(0, 120, 215);
                 linkLabel.ActiveLinkColor = linkColor;
                 linkLabel.LinkColor = linkColor;
                 linkLabel.VisitedLinkColor = linkColor;
@@ -841,12 +844,19 @@ namespace Nikse.SubtitleEdit.Logic
         {
             protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
             {
-                e.Graphics.Clear(BackColor);
+                var color = BackColor;
+                if (BrownForest)
+                {
+                    if (e.ToolStrip is MenuStrip) color = Color.FromArgb(0x2C, 0x24, 0x1B);
+                    else if (!(e.ToolStrip is ToolStripDropDown)) color = Color.FromArgb(0x39, 0x2D, 0x21);
+                }
+
+                e.Graphics.Clear(color);
             }
 
             protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
             {
-                e.TextColor = ForeColor;
+                e.TextColor = e.Item.Enabled ? ForeColor : SystemColors.GrayText;
                 base.OnRenderItemText(e);
             }
 
@@ -870,13 +880,38 @@ namespace Nikse.SubtitleEdit.Logic
 
             protected override void OnRenderButtonBackground(ToolStripItemRenderEventArgs e)
             {
-                if (e.Item.Selected)
+                if (e.Item.Selected || e.Item is ToolStripButton { Checked: true })
                 {
                     e.Graphics.Clear(DarkThemeSelectedBackgroundColor);
+                    if (e.Item is ToolStripButton { Checked: true } && e.Item.Width > 2 && e.Item.Height > 2)
+                    {
+                        using var border = new Pen(Color.FromArgb(150, ForeColor));
+                        e.Graphics.DrawRectangle(border, 1, 1, e.Item.Width - 3, e.Item.Height - 3);
+                    }
                     return;
                 }
 
                 base.OnRenderButtonBackground(e);
+            }
+
+            protected override void OnRenderItemImage(ToolStripItemImageRenderEventArgs e)
+            {
+                if (!(e.Item is ToolStripButton button) || !button.Checked || !button.Enabled || e.Image == null)
+                {
+                    base.OnRenderItemImage(e);
+                    return;
+                }
+
+                using var attributes = new ImageAttributes();
+                attributes.SetColorMatrix(new ColorMatrix(new[]
+                {
+                    new float[] { 0, 0, 0, 0, 0 },
+                    new float[] { 0, 0, 0, 0, 0 },
+                    new float[] { 0, 0, 0, 0, 0 },
+                    new float[] { 0, 0, 0, 1, 0 },
+                    new[] { ForeColor.R / 255f, ForeColor.G / 255f, ForeColor.B / 255f, 0f, 1f },
+                }));
+                e.Graphics.DrawImage(e.Image, e.ImageRectangle, 0, 0, e.Image.Width, e.Image.Height, GraphicsUnit.Pixel, attributes);
             }
 
             protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
@@ -889,7 +924,7 @@ namespace Nikse.SubtitleEdit.Logic
 
             protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
             {
-                e.ArrowColor = ForeColor;
+                e.ArrowColor = e.Item.Enabled ? ForeColor : SystemColors.GrayText;
                 base.OnRenderArrow(e);
             }
 
@@ -933,7 +968,8 @@ namespace Nikse.SubtitleEdit.Logic
 
                 if (e.Item.Enabled)
                 {
-                    var bgColor = e.Item.Selected ? DarkThemeSelectedBackgroundColor : e.Item.BackColor;
+                    var bgColor = e.Item.Selected || e.Item.Pressed ? DarkThemeSelectedBackgroundColor
+                        : e.Item.IsOnDropDown ? BackColor : e.Item.BackColor;
 
                     // Normal item
                     var rect = new Rectangle(2, 0, e.Item.Width - 3, e.Item.Height);

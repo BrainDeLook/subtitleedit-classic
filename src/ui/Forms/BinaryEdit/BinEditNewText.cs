@@ -45,6 +45,7 @@ namespace Nikse.SubtitleEdit.Forms.BinaryEdit
             buttonOK.Text = LanguageSettings.Current.General.Ok;
             buttonCancel.Text = LanguageSettings.Current.General.Cancel;
             UiUtil.FixLargeFonts(this, buttonOK);
+            ClassicPickerUi.FontButton(comboBoxSubtitleFont);
         }
 
         private void SetFontSize()

@@ -28,6 +28,7 @@ namespace Nikse.SubtitleEdit
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            Application.AddMessageFilter(new ClassicDialogHelp());
             Application.Run(new Main());
         }
 

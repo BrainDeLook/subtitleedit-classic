@@ -103,6 +103,10 @@ namespace Nikse.SubtitleEdit.Forms
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            FormBorderStyle = FormBorderStyle.Sizable;
+            listBoxSuggestions.Anchor |= AnchorStyles.Right;
+            MaximizeBox = true;
+            MinimumSize = Size;
             Load += (sender, args) => ClassicWindowPlacement.Restore(this, "SpellCheck");
             FormClosed += (sender, args) => ClassicWindowPlacement.Save(this, "SpellCheck");
             UiUtil.FixFonts(this);
@@ -505,7 +509,7 @@ namespace Nikse.SubtitleEdit.Forms
         private void ShowActiveWordWithColor(SpellCheckWord word)
         {
             richTextBoxParagraph.SelectAll();
-            richTextBoxParagraph.SelectionColor = Configuration.Settings.General.UseDarkTheme ? Configuration.Settings.General.DarkThemeForeColor : Color.Black;
+            richTextBoxParagraph.SelectionColor = Configuration.Settings.General.UseDarkTheme ? DarkTheme.ForeColor : Color.Black;
             richTextBoxParagraph.SelectionFont = textBoxWholeText.Font;
             richTextBoxParagraph.SelectionLength = 0;
 
@@ -536,6 +540,11 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 Action = SpellCheckAction.Abort;
                 DialogResult = DialogResult.Cancel;
+            }
+            else if (e.KeyData == Keys.Enter && !richTextBoxParagraph.Focused)
+            {
+                if (buttonChange.Enabled) ButtonChangeClick(sender, EventArgs.Empty);
+                e.SuppressKeyPress = true;
             }
             else if (e.KeyData == UiUtil.HelpKeys)
             {

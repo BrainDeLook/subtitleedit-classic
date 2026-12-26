@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -19,12 +19,45 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         public override string Name => NameOfFormat;
 
-        public override bool IsMine(List<string> lines, string fileName)
+        public override double MaxTimeCodeTotalMilliseconds => TimeCode.MaxSupportedTotalMilliseconds;
+
+        public override bool IsMine(List<string> lines, string fileName) =>
+            TryLoadAndDetect(new Subtitle(), lines, fileName, keep: false);
+
+        internal override bool TryLoadAndDetect(Subtitle subtitle, List<string> lines, string fileName, bool keep)
         {
-            var subtitle = new Subtitle();
+            if (!HasEvents(lines))
+            {
+                Errors = null;
+                _errorCount = 0;
+                return false;
+            }
+
             LoadSubtitle(subtitle, lines, fileName);
-            Errors = null;
-            return subtitle.Paragraphs.Count > _errorCount;
+            var detected = subtitle.Paragraphs.Count > _errorCount;
+            if (!detected || !keep)
+            {
+                Errors = null;
+            }
+
+            return detected;
+        }
+
+        internal static bool HasEvents(List<string> lines)
+        {
+            foreach (var line in lines)
+            {
+                var trimmed = line.TrimStart();
+                if (trimmed.StartsWith("Dialogue:", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.StartsWith("Dialog:", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.StartsWith("Comment:", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.TrimEnd().Equals("[Events]", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private const string HeaderNoStyles =
@@ -147,7 +180,8 @@ Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 var effect = string.Empty;
                 if (!string.IsNullOrEmpty(p.Effect))
                 {
-                    effect = p.Effect;
+                    // A comma ends the Effect field and would move its remainder into Text.
+                    effect = p.Effect.IndexOf(',') >= 0 ? p.Effect.Replace(',', ';') : p.Effect;
                 }
 
                 if (!string.IsNullOrEmpty(p.Extra) && isValidSsaHeader && styles.Contains(p.Extra))

@@ -47,6 +47,9 @@ namespace Nikse.SubtitleEdit.Core.Translate
         private bool BreakIsDialog { get; set; }
         private bool HasReset { get; set; }
         private string ReplaceAllText { get; set; }
+        internal bool KeepsOriginalText => ReplaceAllText != null;
+        private string SpeakerLabel { get; set; }
+        private string WrappedSpeakerLabel { get; set; }
 
         public string SetTagsAndReturnTrimmed(string input, string sourceLanguage)
         {
@@ -67,6 +70,12 @@ namespace Nikse.SubtitleEdit.Core.Translate
                     StartTags = text.Substring(0, endIndex + 1);
                     text = text.Remove(0, endIndex + 1).Trim();
                 }
+            }
+
+            if (SpeakerLabelPrefix.TrySplit(text, out var speaker, out var dialogue))
+            {
+                SpeakerLabel = speaker;
+                text = dialogue;
             }
 
             // ASSA reset tag
@@ -99,6 +108,18 @@ namespace Nikse.SubtitleEdit.Core.Translate
                 Font = text.Substring(0, idxOfGt + 1);
                 text = text.Remove(0, idxOfGt + 1);
                 text = text.Remove(text.Length - "</font>".Length);
+            }
+
+            if (SpeakerLabel == null && SpeakerLabelPrefix.TrySplit(text, out speaker, out dialogue))
+            {
+                WrappedSpeakerLabel = speaker;
+                text = dialogue;
+            }
+            if ((SpeakerLabel != null || WrappedSpeakerLabel != null) &&
+                string.IsNullOrWhiteSpace(HtmlUtil.RemoveHtmlTags(text, true)))
+            {
+                ReplaceAllText = input;
+                return "...";
             }
 
             // Square brackets
@@ -188,6 +209,8 @@ namespace Nikse.SubtitleEdit.Core.Translate
                 text = "[" + text.Trim() + "]";
             }
 
+            text = WrappedSpeakerLabel + text;
+
             // Italic tags
             if (ItalicTwoLines)
             {
@@ -216,8 +239,8 @@ namespace Nikse.SubtitleEdit.Core.Translate
                 text = text.Replace("\\RESET\\", "\\r\\");
             }
 
-            // SSA/ASS tags
-            text = StartTags + text;
+            // SSA/ASS tags and speaker labels keep their original order.
+            text = StartTags + SpeakerLabel + text;
 
             return text;
         }

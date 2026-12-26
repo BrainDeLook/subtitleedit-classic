@@ -1,4 +1,5 @@
-﻿using System;
+﻿using System.Linq;
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 using Newtonsoft.Json;
@@ -21,7 +22,18 @@ namespace Nikse.SubtitleEdit.Forms
             TableLayoutPanel Table(TabPage page) { var t = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Padding = new Padding(12) }; t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44)); t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56)); page.AutoScroll = true; page.Controls.Add(t); return t; }
             void Row(TableLayoutPanel t, string label, Control control, int height = 40) { int r = t.RowCount++; t.RowStyles.Add(new RowStyle(SizeType.Absolute, height)); t.Controls.Add(new Label { Text = label, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, r); control.Dock = DockStyle.Fill; t.Controls.Add(control, 1, r); }
             var g = Table(general); var a = Table(ass); var o = Table(ocr);
-            var languages = new TextBox { Text = Options.TargetLanguages }; Row(g, L("Языки перевода через запятую (ru,en)", "Translation targets, comma separated (de,fr)"), languages);
+            var targets = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+            targets.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            targets.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var languages = new TextBox { Text = Options.TargetLanguages, Dock = DockStyle.Fill, Name = "batchTargetLanguages" };
+            var removeFirst = new Button { AutoSize = true, Text = L("Убрать первый", "Remove first"), Name = "removeFirstTarget" };
+            targets.Controls.Add(languages, 0, 0);
+            targets.Controls.Add(removeFirst, 1, 0);
+            string[] Codes() => languages.Text.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            removeFirst.Visible = Codes().Length > 1;
+            languages.TextChanged += (_, _) => removeFirst.Visible = Codes().Length > 1;
+            removeFirst.Click += (_, _) => languages.Text = string.Join(", ", Codes().Skip(1));
+            Row(g, L("Языки перевода через запятую (ru,en)", "Translation targets, comma separated (de,fr)"), targets, 44);
             var timestamp = new CheckBox { Checked = Options.PreserveSourceTimestamp, Text = L("Сохранять дату исходного файла", "Preserve source modification time") }; Row(g, "", timestamp, 55);
             var filter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }; var ids = new[] { "all", "format", "extension", "error", "forced", "filename", "language" };
             filter.Items.AddRange(new object[] { L("Все файлы", "All files"), L("Формат", "Format"), L("Расширение", "Extension"), L("С ошибкой", "Failed"), L("Форсированные реплики", "Forced cues"), L("Имя файла содержит", "Filename contains"), L("Код языка в имени", "Language code in filename") }); filter.SelectedIndex = Math.Max(0, Array.IndexOf(ids, Options.Filter)); Row(g, L("Фильтр входных файлов", "Input filter"), filter);

@@ -1,6 +1,7 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -158,6 +159,9 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                     ss.CurrentDCinemaTimeCodeRate = "25";
                 }
             }
+            ss.CurrentDCinemaEditRate = DCinemaEditRate.ToValidOrDefault(ss.CurrentDCinemaEditRate, Configuration.Settings.General.CurrentFrameRate);
+            if (string.IsNullOrWhiteSpace(ss.CurrentDCinemaTimeCodeRate) && DCinemaEditRate.TryParse(ss.CurrentDCinemaEditRate, out var editRateNumerator, out var editRateDenominator))
+                ss.CurrentDCinemaTimeCodeRate = ((int)Math.Round((double)editRateNumerator / editRateDenominator, MidpointRounding.AwayFromZero)).ToString(CultureInfo.InvariantCulture);
             xml.DocumentElement.SelectSingleNode("dcst:EditRate", nsmgr).InnerText = ss.CurrentDCinemaEditRate;
             xml.DocumentElement.SelectSingleNode("dcst:TimeCodeRate", nsmgr).InnerText = ss.CurrentDCinemaTimeCodeRate;
             if (string.IsNullOrEmpty(ss.CurrentDCinemaStartTime))
@@ -282,6 +286,13 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                         }
 
                         textNode.Attributes.Append(hAlign);
+
+                        if (alignLeft || alignRight)
+                        {
+                            var hPosition = xml.CreateAttribute("Hposition");
+                            hPosition.InnerText = "10";
+                            textNode.Attributes.Append(hPosition);
+                        }
 
                         var direction = xml.CreateAttribute("Direction");
                         direction.InnerText = "ltr";
@@ -595,6 +606,8 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                     ss.CurrentDCinemaReelNumber = node.InnerText;
                 }
 
+                _frameRate = 24;
+                ResetLoadFrameRate();
                 node = xml.DocumentElement.SelectSingleNode("EditRate");
                 if (node != null)
                 {
@@ -605,18 +618,23 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 if (node != null)
                 {
                     ss.CurrentDCinemaTimeCodeRate = node.InnerText;
-                    if (ss.CurrentDCinemaEditRate == "24")
+                    if (int.TryParse(node.InnerText, out var timeCodeRate) && timeCodeRate > 0)
                     {
-                        Configuration.Settings.General.CurrentFrameRate = 24;
+                        _frameRate = timeCodeRate;
                     }
-                    else if (ss.CurrentDCinemaEditRate == "25")
+
+                    if (DCinemaEditRate.TryParse(ss.CurrentDCinemaEditRate, out var loadedNumerator, out var loadedDenominator) && (long)loadedNumerator == 24L * loadedDenominator)
                     {
-                        Configuration.Settings.General.CurrentFrameRate = 25;
+                        SetLoadFrameRate(24);
+                    }
+                    else if (loadedNumerator > 0 && (long)loadedNumerator == 25L * loadedDenominator)
+                    {
+                        SetLoadFrameRate(25);
                     }
 
                     if (BatchSourceFrameRate.HasValue)
                     {
-                        Configuration.Settings.General.CurrentFrameRate = BatchSourceFrameRate.Value;
+                        SetLoadFrameRate(BatchSourceFrameRate.Value);
                     }
                 }
 

@@ -22,11 +22,13 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<EmbeddedResource Include="../../Dictionaries/*_abbreviations.xml" LogicalName="Classic.%(Filename)%(Extension)" WithCulture="false" />
 		<Compile Remove="Forms\FixCommonErrors\HelperContinuation.cs" />
 	</ItemGroup>
 
 	<ItemGroup Condition="'$(TargetFramework)' == 'net48'">
 		<PackageReference Include="System.Memory" />
+		<Reference Include="System.IO.Compression" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -73,4 +75,7 @@
 		<None Include="$(MSBuildThisFileDirectory)Icon.png" Pack="true" PackagePath="" />
 	</ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Dictionaries/WordSplitAdditions55.txt" LogicalName="WordSplitAdditions55.txt" />
+  </ItemGroup>
 </Project>

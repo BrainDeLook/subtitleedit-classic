@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Controls;
+using Nikse.SubtitleEdit.Controls;
 using Nikse.SubtitleEdit.Core.AutoTranslate;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Translate;
@@ -51,6 +51,50 @@ namespace Nikse.SubtitleEdit.Forms.Translate
             Text = LanguageSettings.Current.Main.VideoControls.AutoTranslate;
             buttonTranslate.Text = LanguageSettings.Current.GoogleTranslate.Translate;
             labelPleaseWait.Text = LanguageSettings.Current.GoogleTranslate.PleaseWait;
+            var retryButton = new Button
+            {
+                Text = ClassicLocalization.Text("Повторы запросов…", "Request retries…"),
+                AutoSize = true,
+                Top = buttonStrategy.Top,
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
+            };
+            retryButton.Left = buttonStrategy.Left - retryButton.PreferredSize.Width - 8;
+            retryButton.Click += (_, _) =>
+            {
+                var tools = Configuration.Settings.Tools;
+                using var dialog = new Form
+                {
+                    Text = retryButton.Text,
+                    Font = Font,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    FormBorderStyle = FormBorderStyle.FixedDialog,
+                    StartPosition = FormStartPosition.CenterParent,
+                    MaximizeBox = false,
+                    MinimizeBox = false,
+                    ShowInTaskbar = false,
+                };
+                var layout = new TableLayoutPanel { AutoSize = true, Padding = new Padding(12), ColumnCount = 2 };
+                var retries = new NumericUpDown { Maximum = 100, Value = tools.AutoTranslateRetryCount, Width = 85 };
+                var delay = new NumericUpDown { Maximum = 3600, Value = tools.AutoTranslateRetryDelaySeconds, Width = 85 };
+                layout.Controls.Add(new Label { AutoSize = true, Text = ClassicLocalization.Text("Число повторов (0 — выкл.)", "Retries (0 disables them)") }, 0, 0);
+                layout.Controls.Add(retries, 1, 0);
+                layout.Controls.Add(new Label { AutoSize = true, Text = ClassicLocalization.Text("Макс. задержка, с", "Maximum delay in seconds") }, 0, 1);
+                layout.Controls.Add(delay, 1, 1);
+                var ok = new Button { AutoSize = true, Text = LanguageSettings.Current.General.Ok, DialogResult = DialogResult.OK };
+                var cancel = new Button { AutoSize = true, Text = LanguageSettings.Current.General.Cancel, DialogResult = DialogResult.Cancel };
+                layout.Controls.Add(ok, 0, 2);
+                layout.Controls.Add(cancel, 1, 2);
+                dialog.AcceptButton = ok;
+                dialog.CancelButton = cancel;
+                dialog.Controls.Add(layout);
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                {
+                    tools.AutoTranslateRetryCount = (int)retries.Value;
+                    tools.AutoTranslateRetryDelaySeconds = (int)delay.Value;
+                }
+            };
+            Controls.Add(retryButton);
             buttonStrategy.Text = LanguageSettings.Current.General.Advanced;
             buttonOK.Text = LanguageSettings.Current.General.Ok;
             buttonCancel.Text = LanguageSettings.Current.General.Cancel;
@@ -116,6 +160,7 @@ namespace Nikse.SubtitleEdit.Forms.Translate
             }
 
             subtitleListViewSource.Fill(_subtitle);
+            InitializeTranslationDictionary();
             AutoTranslate_Resize(null, null);
             UpdateTranslation();
             MergeAndSplitHelper.MergeSplitProblems = false;
@@ -197,11 +242,17 @@ namespace Nikse.SubtitleEdit.Forms.Translate
             if (_autoTranslator is ClassicNewTranslator classic)
             {
                 var saved=ClassicTranslationSettings.Load(classic.Id);
-                FillUrls(new List<string>{saved.Api.Url});
+                var openCode = classic.Id == "opencode-go";
+                if (!openCode) FillUrls(new List<string> { saved.Api.Url });
                 nikseTextBoxApiKey.Text=saved.Api.ApiKey; nikseTextBoxApiKey.Visible=labelApiKey.Visible=classic.Id!="madlad";
                 labelFormality.Text=classic.Id=="madlad" && !ClassicNewTranslator.MadladReady(saved.Variant) ? (Configuration.Settings.General.Language.StartsWith("ru") ? "Модель (не установлена)" : "Model (not installed)") : LanguageSettings.Current.AudioToText.Model;labelFormality.Visible=comboBoxFormality.Visible=classic.Id!="lara";
-                comboBoxFormality.DropDownStyle=ComboBoxStyle.DropDown;comboBoxFormality.Items.Clear();comboBoxFormality.Text=saved.Api.Model;comboBoxFormality.Left=labelFormality.Right+3;
-                labelApiKey.Left=nikseComboBoxUrl.Right+12;nikseTextBoxApiKey.Left=labelApiKey.Right+3;
+                comboBoxFormality.DropDownStyle = ComboBoxStyle.DropDown;
+                comboBoxFormality.Items.Clear();
+                comboBoxFormality.Items.AddRange(ClassicOnlineTranslationModels.ForEngine(classic.Id));
+                comboBoxFormality.Text = saved.Api.Model;
+                comboBoxFormality.Left = labelFormality.Right + 3;
+                labelApiKey.Left = openCode ? labelUrl.Left : nikseComboBoxUrl.Right + 12;
+                nikseTextBoxApiKey.Left = labelApiKey.Right + 3;
                 if(classic.Id=="madlad"){labelUrl.Visible=nikseComboBoxUrl.Visible=false;comboBoxFormality.Items.Add(saved.Api.Model);comboBoxFormality.DropDownStyle=ComboBoxStyle.DropDownList;comboBoxFormality.SelectedIndex=0;}
                 return;
             }
@@ -392,7 +443,7 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                 comboBoxFormality.Left = labelFormality.Right + 3;
                 comboBoxFormality.Visible = true;
                 comboBoxFormality.Items.AddRange(ChatGptTranslate.Models);
-                comboBoxFormality.Text = Configuration.Settings.Tools.ChatGptModel;
+                comboBoxFormality.Text = ChatGptTranslate.ConfiguredModel;
 
                 labelApiKey.Left = nikseComboBoxUrl.Right + 12;
                 nikseTextBoxApiKey.Text = Configuration.Settings.Tools.ChatGptApiKey;
@@ -414,6 +465,10 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                     Configuration.Settings.Tools.LmStudioApiUrl.TrimEnd('/'),
                 });
 
+                labelApiKey.Left = nikseComboBoxUrl.Right + 12;
+                nikseTextBoxApiKey.Left = labelApiKey.Right + 3;
+                labelApiKey.Visible = nikseTextBoxApiKey.Visible = true;
+                nikseTextBoxApiKey.Text = Configuration.Settings.Tools.LmStudioApiKey;
                 return;
             }
 
@@ -429,6 +484,10 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                     Configuration.Settings.Tools.KoboldCppUrl.TrimEnd('/'),
                 });
 
+                labelApiKey.Left = nikseComboBoxUrl.Right + 12;
+                nikseTextBoxApiKey.Left = labelApiKey.Right + 3;
+                labelApiKey.Visible = nikseTextBoxApiKey.Visible = true;
+                nikseTextBoxApiKey.Text = Configuration.Settings.Tools.KoboldCppApiKey;
                 return;
             }
 
@@ -463,6 +522,10 @@ namespace Nikse.SubtitleEdit.Forms.Translate
 
                 comboBoxFormality.ContextMenuStrip = contextMenuStripOlamaModels;
 
+                labelApiKey.Left = nikseComboBoxUrl.Right + 12;
+                nikseTextBoxApiKey.Left = labelApiKey.Right + 3;
+                labelApiKey.Visible = nikseTextBoxApiKey.Visible = true;
+                nikseTextBoxApiKey.Text = Configuration.Settings.Tools.OllamaApiKey;
                 return;
             }
 
@@ -511,7 +574,7 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                 comboBoxFormality.DropDownStyle = ComboBoxStyle.DropDown;
                 comboBoxFormality.Items.Clear();
                 comboBoxFormality.Items.AddRange(GroqTranslate.Models);
-                comboBoxFormality.Text = Configuration.Settings.Tools.GroqModel;
+                comboBoxFormality.Text = GroqTranslate.ResolveModel(Configuration.Settings.Tools.GroqModel, Configuration.Settings.Tools.GroqUrl);
 
                 return;
             }
@@ -586,7 +649,7 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                 comboBoxFormality.DropDownStyle = ComboBoxStyle.DropDown;
                 comboBoxFormality.Items.Clear();
                 comboBoxFormality.Items.AddRange(OpenRouterTranslate.Models);
-                comboBoxFormality.Text = Configuration.Settings.Tools.OpenRouterModel;
+                comboBoxFormality.Text = OpenRouterTranslate.ResolveModel(Configuration.Settings.Tools.OpenRouterModel, Configuration.Settings.Tools.OpenRouterUrl);
 
                 return;
             }
@@ -990,10 +1053,12 @@ namespace Nikse.SubtitleEdit.Forms.Translate
             progressBar1.Visible = true;
             labelPleaseWait.Visible = true;
 
+            var singleRow = _singleLineMode;
+            var returnFocus = subtitleListViewSource.ContainsFocus ? subtitleListViewSource : subtitleListViewTarget;
             var timerUpdate = new Timer();
             timerUpdate.Interval = 1500;
             timerUpdate.Tick += TimerUpdate_Tick;
-            timerUpdate.Start();
+            if (!singleRow) timerUpdate.Start();
             var linesTranslated = 0;
 
             var forceSingleLineMode = Configuration.Settings.Tools.AutoTranslateStrategy == TranslateStrategy.TranslateEachLineSeparately.ToString() ||
@@ -1002,7 +1067,14 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                                       _autoTranslator.Name == NoLanguageLeftBehindServe.StaticName ||
                                       _singleLineMode;
 
-            var delaySeconds = Configuration.Settings.Tools.AutoTranslateDelaySeconds;
+            var tools = Configuration.Settings.Tools;
+            using var retryPolicy = Nikse.SubtitleEdit.Core.Http.ClassicHttpRetry.Configure(
+                tools.AutoTranslateRetryCount, tools.AutoTranslateRetryDelaySeconds, new Progress<TimeSpan>(delay =>
+                {
+                    if (!IsDisposed && labelPleaseWait.Visible)
+                        labelPleaseWait.Text = string.Format(ClassicLocalization.Text("Повтор запроса через {0} с…", "Retrying in {0} s…"), Math.Ceiling(delay.TotalSeconds));
+                }));
+            var delaySeconds = tools.AutoTranslateDelaySeconds;
 
             if (comboBoxSource.SelectedItem is TranslationPair source && comboBoxTarget.SelectedItem is TranslationPair target)
             {
@@ -1015,6 +1087,7 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                 Configuration.Settings.Tools.GoogleTranslateLastTargetLanguage = target.Code ?? target.TwoLetterIsoLanguageName;
                 try
                 {
+                    StartDictionaryTranslation(source, target);
                     var start = subtitleListViewTarget.SelectedIndex >= 0 ? subtitleListViewTarget.SelectedIndex : 0;
                     var index = start;
                     if(_autoTranslator is ClassicNewTranslator advanced && advanced.IsAdvanced)forceSingleLineMode=_singleLineMode;
@@ -1037,9 +1110,14 @@ namespace Nikse.SubtitleEdit.Forms.Translate
 
                         if (linesMergedAndTranslated > 0)
                         {
+                            for (var translatedIndex = index; translatedIndex < index + linesMergedAndTranslated; translatedIndex++)
+                            {
+                                ApplyDictionaryDraft(translatedIndex);
+                            }
                             index += linesMergedAndTranslated;
                             linesTranslated += linesMergedAndTranslated;
                             _translationProgressIndex = index - 1;
+                            _translationProgressDirty = true;
                             if(_singleLineMode)break;
                             continue;
                         }
@@ -1071,7 +1149,10 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                             reFormattedText = reFormattedText.TrimStart('-').Trim();
                         }
 
-                        TranslatedSubtitle.Paragraphs[index].Text = _autoTranslator is ClassicNewTranslator ct && ct.KeepLineBreaks ? reFormattedText : Utilities.AutoBreakLine(reFormattedText);
+                        TranslatedSubtitle.Paragraphs[index].Text = _autoTranslator is ClassicNewTranslator ct && ct.KeepLineBreaks
+                            ? TranslationLineBreaks.PreserveDialogue(p.Text, reFormattedText)
+                            : TranslationLineBreaks.BreakTranslation(p.Text, reFormattedText, target.TwoLetterIsoLanguageName);
+                        ApplyDictionaryDraft(index);
                         linesTranslated++;
 
                         _translationProgressIndex = index;
@@ -1097,6 +1178,7 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                 }
                 finally
                 {
+                    EndDictionaryTranslation();
                     _singleLineMode = false;
                 }
             }
@@ -1116,9 +1198,20 @@ namespace Nikse.SubtitleEdit.Forms.Translate
             _cancellationTokenSource = null;
 
             timerUpdate.Dispose();
-            _translationProgressDirty = true;
-            UpdateTranslation();
-            buttonOK.Focus();
+            if (singleRow)
+            {
+                if (_translationProgressDirty)
+                {
+                    _translationProgressDirty = false;
+                    subtitleListViewTarget.SetText(_translationProgressIndex, TranslatedSubtitle.Paragraphs[_translationProgressIndex].Text);
+                }
+                returnFocus.Focus();
+            }
+            else
+            {
+                UpdateTranslation();
+                buttonOK.Focus();
+            }
         }
 
         private bool EnsureClassicTranslatorReady()
@@ -1168,7 +1261,8 @@ namespace Nikse.SubtitleEdit.Forms.Translate
 
             if (nikseTextBoxApiKey.Visible &&
                 string.IsNullOrWhiteSpace(nikseTextBoxApiKey.Text) &&
-                engineType != typeof(MyMemoryApi))
+                engineType != typeof(MyMemoryApi) && engineType != typeof(LmStudioTranslate) &&
+                engineType != typeof(OllamaTranslate) && engineType != typeof(KoboldCppTranslate))
             {
                 MessageBox.Show(this, string.Format(LanguageSettings.Current.GoogleTranslate.XRequiresAnApiKey, _autoTranslator.Name), Text, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
                 nikseTextBoxApiKey.Focus();
@@ -1301,7 +1395,12 @@ namespace Nikse.SubtitleEdit.Forms.Translate
         {
             if (GetCurrentEngine() is ClassicNewTranslator classic)
             {
-                var saved=ClassicTranslationSettings.Load(classic.Id);if(classic.Id!="madlad")saved.Api.Url=nikseComboBoxUrl.Text.Trim();saved.Api.Model=comboBoxFormality.Text.Trim();saved.Api.ApiKey=nikseTextBoxApiKey.Text.Trim();saved.Save(classic.Id);return;
+                var saved = ClassicTranslationSettings.Load(classic.Id);
+                if (classic.Id != "madlad" && classic.Id != "opencode-go") saved.Api.Url = nikseComboBoxUrl.Text.Trim();
+                saved.Api.Model = comboBoxFormality.Text.Trim();
+                saved.Api.ApiKey = nikseTextBoxApiKey.Text.Trim();
+                saved.Save(classic.Id);
+                return;
             }
 
             if (engineType == typeof(GoogleTranslateV2) && !string.IsNullOrWhiteSpace(nikseTextBoxApiKey.Text))
@@ -1325,7 +1424,7 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                 Configuration.Settings.Tools.AutoTranslateDeepLXUrl = nikseComboBoxUrl.Text.Trim();
             }
 
-            if (engineType == typeof(LibreTranslate) && nikseTextBoxApiKey.Visible && !string.IsNullOrWhiteSpace(nikseTextBoxApiKey.Text))
+            if (engineType == typeof(LibreTranslate) && nikseTextBoxApiKey.Visible)
             {
                 Configuration.Settings.Tools.AutoTranslateLibreApiKey = nikseTextBoxApiKey.Text.Trim();
             }
@@ -1338,7 +1437,7 @@ namespace Nikse.SubtitleEdit.Forms.Translate
             if (engineType == typeof(ChatGptTranslate))
             {
                 Configuration.Settings.Tools.ChatGptApiKey = nikseTextBoxApiKey.Text.Trim();
-                Configuration.Settings.Tools.ChatGptUrl = nikseComboBoxUrl.Text.Trim();
+                Configuration.Settings.Tools.ChatGptUrl = AutoTranslateUrl.Complete(nikseComboBoxUrl.Text, ChatGptTranslate.DefaultUrl);
                 Configuration.Settings.Tools.ChatGptModel = comboBoxFormality.Text.Trim();
             }
 
@@ -1351,17 +1450,20 @@ namespace Nikse.SubtitleEdit.Forms.Translate
 
             if (engineType == typeof(LmStudioTranslate))
             {
+                Configuration.Settings.Tools.LmStudioApiKey = nikseTextBoxApiKey.Text.Trim();
                 Configuration.Settings.Tools.LmStudioApiUrl = nikseComboBoxUrl.Text.Trim();
                 Configuration.Settings.Tools.LmStudioModel = comboBoxFormality.Text.Trim();
             }
 
             if (engineType == typeof(KoboldCppTranslate))
             {
+                Configuration.Settings.Tools.KoboldCppApiKey = nikseTextBoxApiKey.Text.Trim();
                 Configuration.Settings.Tools.KoboldCppUrl = nikseComboBoxUrl.Text.Trim();
             }
 
             if (engineType == typeof(OllamaTranslate))
             {
+                Configuration.Settings.Tools.OllamaApiKey = nikseTextBoxApiKey.Text.Trim();
                 Configuration.Settings.Tools.OllamaApiUrl = nikseComboBoxUrl.Text.Trim();
                 Configuration.Settings.Tools.OllamaModel = comboBoxFormality.Text.Trim();
             }
@@ -1374,12 +1476,14 @@ namespace Nikse.SubtitleEdit.Forms.Translate
 
             if (engineType == typeof(GroqTranslate) && !string.IsNullOrWhiteSpace(nikseTextBoxApiKey.Text))
             {
+                Configuration.Settings.Tools.GroqUrl = AutoTranslateUrl.Complete(nikseComboBoxUrl.Text, GroqTranslate.DefaultUrl);
                 Configuration.Settings.Tools.GroqApiKey = nikseTextBoxApiKey.Text.Trim();
                 Configuration.Settings.Tools.GroqModel = comboBoxFormality.Text.Trim();
             }
 
             if (engineType == typeof(DeepSeekTranslate) && !string.IsNullOrWhiteSpace(nikseTextBoxApiKey.Text))
             {
+                Configuration.Settings.Tools.DeepSeekUrl = AutoTranslateUrl.Complete(nikseComboBoxUrl.Text, DeepSeekTranslate.DefaultUrl);
                 Configuration.Settings.Tools.DeepSeekApiKey = nikseTextBoxApiKey.Text.Trim();
                 Configuration.Settings.Tools.DeepSeekModel = comboBoxFormality.Text.Trim();
             }
@@ -1393,6 +1497,7 @@ namespace Nikse.SubtitleEdit.Forms.Translate
 
             if (engineType == typeof(OpenRouterTranslate) && !string.IsNullOrWhiteSpace(nikseTextBoxApiKey.Text))
             {
+                Configuration.Settings.Tools.OpenRouterUrl = AutoTranslateUrl.Complete(nikseComboBoxUrl.Text, OpenRouterTranslate.DefaultUrl);
                 Configuration.Settings.Tools.OpenRouterApiKey = nikseTextBoxApiKey.Text.Trim();
                 Configuration.Settings.Tools.OpenRouterModel = comboBoxFormality.Text.Trim();
             }
@@ -1452,9 +1557,9 @@ namespace Nikse.SubtitleEdit.Forms.Translate
                 return;
             }
 
+            _translationProgressDirty = false;
             subtitleListViewTarget.BeginUpdate();
             subtitleListViewTarget.Fill(TranslatedSubtitle);
-            _translationProgressDirty = true;
             subtitleListViewTarget.SelectIndexAndEnsureVisible(_translationProgressIndex < 0 ? 0 : _translationProgressIndex);
             subtitleListViewTarget.EndUpdate();
             subtitleListViewSource.SelectIndexAndEnsureVisible(_translationProgressIndex < 0 ? 0 : _translationProgressIndex);
@@ -1758,12 +1863,25 @@ namespace Nikse.SubtitleEdit.Forms.Translate
 
         private void buttonStrategy_Click(object sender, EventArgs e)
         {
-            if(GetCurrentEngine() is ClassicNewTranslator classic){try{SaveSettings(classic.GetType());using(var form=new ClassicTranslationForm(classic.Id, _subtitle))form.ShowDialog(this);SetAutoTranslatorEngine();}catch(Exception error){MessageBox.Show(this,error.Message,Text);}return;}
+            if (GetCurrentEngine() is ClassicNewTranslator classic)
+            {
+                try
+                {
+                    SaveSettings(classic.GetType());
+                    using var form = new ClassicTranslationForm(classic.Id, _subtitle, comboBoxSource.SelectedItem as TranslationPair, comboBoxTarget.SelectedItem as TranslationPair);
+                    form.ShowDialog(this);
+                    SetAutoTranslatorEngine();
+                }
+                catch (Exception error) { MessageBox.Show(this, error.Message, Text); }
+                return;
+            }
 
+            SaveSettings(_autoTranslator.GetType());
             using (var form = new AutoTranslateSettings(_autoTranslator.GetType(), _autoTranslator.Name))
             {
                 form.ShowDialog(this);
             }
+            SetAutoTranslatorEngine();
         }
 
         private void translateCurrentLineToolStripMenuItem1_Click(object sender, EventArgs e)
@@ -1821,7 +1939,9 @@ namespace Nikse.SubtitleEdit.Forms.Translate
 
             async Task<List<string>> GetModelsAsync(string url)
             {
-                var result = await GetOllamaClient().GetAsync(new Uri(url)).ConfigureAwait(false);
+                using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(url));
+                if (!string.IsNullOrWhiteSpace(nikseTextBoxApiKey.Text)) request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", nikseTextBoxApiKey.Text.Trim());
+                using var result = await GetOllamaClient().SendAsync(request).ConfigureAwait(false);
                 var bytes = await result.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
                 if (!result.IsSuccessStatusCode)
                 {

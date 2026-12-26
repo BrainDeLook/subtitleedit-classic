@@ -16,18 +16,18 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
     {
         private static readonly Dictionary<string, string> RuntimeHashes = new Dictionary<string, string>
         {
-            ["crispasr-windows-x86_64-cpu.zip"] = "03565a3c60249ead81b6934f719af3ef09f48d28121d4231490db1c43522c53e",
-            ["crispasr-windows-x86_64-cpu-legacy.zip"] = "4f5d6ef087a6bd6ba5d88fcecb4485320a88c7b762aee1a4b856350484f39ba7",
-            ["crispasr-windows-x86_64-vulkan.zip"] = "ac6fbfd527d782d7b999a135721dd131d76b18016283256c842b8f12411b1978",
-            ["crispasr-windows-x86_64-cuda13.zip"] = "f26ded177372f584f87f2644340d94ece7346ce7b7b8bc4c068a09333bd6b120",
-            ["crispasr-windows-x86_64-cuda.zip"] = "a65777ec0149114f54546a3b6b146059b744ae7b9024b35e30e29fcff8729da0",
+            ["crispasr-windows-x86_64-cpu.zip"] = "35dcb2920a5b0f8f2f9c4f70245baa3ba02b3ad67658e6415273898bb9ae7dee",
+            ["crispasr-windows-x86_64-cpu-legacy.zip"] = "19bcba787ba12519819cf988fc642871e598322b5ac7399d1f65599c6c6e123e",
+            ["crispasr-windows-x86_64-vulkan.zip"] = "528de6bcf1c98691a7c6900ab2599c194725b62613b77429ea534b43b70a8071",
+            ["crispasr-windows-x86_64-cuda13.zip"] = "3de98a08ba70cc2f4ff89faba7c421eda56b12bd042307db2f2483b4cd316009",
+            ["crispasr-windows-x86_64-cuda.zip"] = "4c12cfab5e9cd416c0a122fcee177cd4d955c30ab48f86af5b49923a8ae2d363",
             ["qwen3-asr-cpp-win64.zip"] = "a1f1bac36aac521a27f7f4ed71e252f0fa3577415c3e846984fe5264ac85610f",
             ["qwen3-asr-cpp-win64-vulkan.zip"] = "67e6fb19d27630a7a8857e97c937385eee3c5dad8821be6ce45d4e27e64eedb5",
-            ["whisper-vulkan-x64.zip"] = "89f2c36455939ad42e08b2107bd6b47105b6d9c1a2b0916cbb500ec27deb520a",
+            ["whisper-vulkan-x64.zip"] = "5cb0a2545a51bc2a48804164fbef4d7f1709c5de4764712c68d9940d1e9823ea",
             ["whisperx-standalone-windows-x64.7z"] = "ec1d0e9eff0c2abfbb7331ee321618823b247190323d38aa577f228262c9254d"
         };
         public static async Task DownloadFileAsync(string url, string destination, bool isGguf,
-            CancellationToken cancel, IProgress<SpeechProgress> progress)
+            CancellationToken cancel, IProgress<SpeechProgress> progress, bool allowNotFound = false)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(destination));
             var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".part";
@@ -36,6 +36,7 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
                 using (var client = new HttpClient(new HttpClientHandler { SslProtocols = System.Security.Authentication.SslProtocols.Tls12 }) { Timeout = TimeSpan.FromMinutes(60) })
                 using (var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false))
                 {
+                    if (allowNotFound && response.StatusCode == System.Net.HttpStatusCode.NotFound) return;
                     response.EnsureSuccessStatusCode();
                     var total = response.Content.Headers.ContentLength;
                     using (var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
@@ -76,6 +77,7 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
 
         public static string SafeArchivePath(string directory, string name)
         {
+            if (Path.IsPathRooted(name) || name.Contains(":")) throw new InvalidDataException("Expected a relative archive entry.");
             var root = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             var path = Path.GetFullPath(Path.Combine(root, name.Replace('/', Path.DirectorySeparatorChar)));
             if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Archive entry is outside its installation folder.");
@@ -85,7 +87,8 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
         public static void Extract(string archive, string directory, CancellationToken cancel)
         {
             Directory.CreateDirectory(directory);
-            if (Path.GetExtension(archive).Equals(".7z", StringComparison.OrdinalIgnoreCase))
+            if (archive.EndsWith(".7z", StringComparison.OrdinalIgnoreCase) ||
+                archive.EndsWith(".7z.001", StringComparison.OrdinalIgnoreCase))
             {
                 using (var file = new ArchiveFile(archive))
                     file.Extract(entry =>
@@ -114,9 +117,11 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
         {
             if (File.Exists(ClassicSpeechCatalog.Executable(engine, variant))) return;
             var target = ClassicSpeechCatalog.EngineDirectory(engine, variant);
-            var staging = target + "." + Guid.NewGuid().ToString("N") + ".staging";
+            var operation = Guid.NewGuid().ToString("N");
+            var staging = target + "." + operation + ".staging";
             var url = ClassicSpeechCatalog.RuntimeUrl(engine, variant);
-            var archive = Path.Combine(ClassicSpeechCatalog.Root, "Downloads", engine.Family + "-" + variant + Path.GetExtension(new Uri(url).AbsolutePath));
+            var downloadFolder = Path.Combine(ClassicSpeechCatalog.Root, "Downloads", operation);
+            var archive = Path.Combine(downloadFolder, Path.GetFileName(new Uri(url).AbsolutePath));
             try
             {
                 await DownloadFileAsync(url, archive, false, cancel, progress).ConfigureAwait(false);
@@ -125,7 +130,7 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
                 await Task.Run(() => Extract(archive, staging, cancel), cancel).ConfigureAwait(false);
                 cancel.ThrowIfCancellationRequested();
                 Directory.CreateDirectory(Path.GetDirectoryName(target));
-                if (Directory.Exists(target))
+                if (!File.Exists(ClassicSpeechCatalog.Executable(engine, variant)) && Directory.Exists(target))
                 {
                     foreach (var file in Directory.GetFiles(staging, "*", SearchOption.AllDirectories))
                     {
@@ -134,7 +139,17 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
                         File.Copy(file, destination, true);
                     }
                 }
-                else Directory.Move(staging, target);
+                else if (!Directory.Exists(target))
+                {
+                    try
+                    {
+                        Directory.Move(staging, target);
+                    }
+                    catch (IOException) when (File.Exists(ClassicSpeechCatalog.Executable(engine, variant)))
+                    {
+                        // Another Subtitle Edit process installed the same build first.
+                    }
+                }
                 if (!File.Exists(ClassicSpeechCatalog.Executable(engine, variant))) throw new InvalidDataException("Downloaded engine executable was not found.");
             }
             finally
@@ -142,6 +157,7 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
                 // These paths are generated under our private engine/download root.
                 if (Directory.Exists(staging)) Directory.Delete(staging, true);
                 if (File.Exists(archive)) File.Delete(archive);
+                if (Directory.Exists(downloadFolder)) Directory.Delete(downloadFolder);
             }
         }
 
@@ -160,7 +176,22 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
         public static async Task EnsureModelAsync(SpeechEngine engine, SpeechModel model, CancellationToken cancel, IProgress<SpeechProgress> progress)
         {
             if(engine.Family=="whisperx" && model.Name==ClassicLegacyAsr.AnimeName){await ClassicLegacyAsr.EnsureAnimeAsync(cancel,progress).ConfigureAwait(false);return;}
-            if (engine.Family == "whisperx") return; // WhisperX downloads to its private HF/model cache on first inference.
+            if (engine.Family == "whisperx")
+            {
+                if (ClassicSpeechCatalog.InstalledWhisperXModel(model) != null) return;
+                var folder = ClassicSpeechCatalog.WhisperXModelFolder(model);
+                var source = "https://huggingface.co/" + ClassicSpeechCatalog.WhisperXRepository(model) + "/resolve/main/";
+                // Weights are written last: cancellation cannot make an incomplete folder look installed.
+                foreach (var name in ClassicSpeechModelStorage.WhisperXFiles)
+                {
+                    var destination = Path.Combine(folder, name);
+                    var required = name == "model.bin" || name == "config.json";
+                    if (!File.Exists(destination) || new FileInfo(destination).Length < (name == "model.bin" ? 10000001 : 1))
+                        await DownloadFileAsync(source + name, destination, false, cancel, progress, !required).ConfigureAwait(false);
+                }
+                if (ClassicSpeechCatalog.InstalledWhisperXModel(model) == null) throw new InvalidDataException("WhisperX model download is incomplete.");
+                return;
+            }
             if (model.Assets != null && model.Assets.Length > 0)
             {
                 foreach (var asset in model.Assets)

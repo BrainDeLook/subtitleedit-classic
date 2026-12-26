@@ -12,6 +12,7 @@ namespace Nikse.SubtitleEdit.Logic.SeJob
         public int SubtitleMinimumDisplayMilliseconds { get; set; }
         public int SubtitleMaximumDisplayMilliseconds { get; set; }
         public int MinimumMillisecondsBetweenLines { get; set; }
+        public int? MinimumFramesBetweenLines { get; set; }
         public string CpsLineLengthStrategy { get; set; }
         public int MaxNumberOfLines { get; set; }
     }

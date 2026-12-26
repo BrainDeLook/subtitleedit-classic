@@ -1455,6 +1455,11 @@ namespace Nikse.SubtitleEdit.Core.Common
         /// <returns>A new string without ASS and SSA alignment tags.</returns>
         public static string RemoveAssAlignmentTags(string s)
         {
+            if (s.IndexOf("an", StringComparison.Ordinal) < 0 && s.IndexOf("\\a", StringComparison.Ordinal) < 0)
+            {
+                return s;
+            }
+
             return s.Replace("{\\an1}", string.Empty) // ASS tags alone
                 .Replace("{\\an2}", string.Empty)
                 .Replace("{\\an3}", string.Empty)

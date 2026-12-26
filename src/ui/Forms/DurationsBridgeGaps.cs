@@ -16,11 +16,17 @@ namespace Nikse.SubtitleEdit.Forms
         private readonly Timer _refreshTimer = new Timer();
         public Subtitle FixedSubtitle { get; private set; }
         public int FixedCount { get; private set; }
+        private readonly bool _frames = Configuration.Settings.General.UseTimeFormatHHMMSSFF;
+        private readonly NikseUpDown _share = new NikseUpDown { Name = "previousShare", Minimum = 0, Maximum = 100, Width = 60 };
+        private readonly RadioButton _custom = new RadioButton { Name = "customDistribution", AutoSize = true };
+        public int PercentForPrevious => radioButtonProlongEndTime.Checked ? 100 : radioButtonDivideEven.Checked ? 50 : (int)_share.Value;
         public int MinMsBetweenLines
         {
-            get => (int)numericUpDownMinMsBetweenLines.Value;
-            set => UiUtil.SetNumericUpDownValue(numericUpDownMinMsBetweenLines, value);
+            get => _frames ? SubtitleFormat.FramesToMilliseconds((double)numericUpDownMinMsBetweenLines.Value) : (int)numericUpDownMinMsBetweenLines.Value;
+            set => UiUtil.SetNumericUpDownValue(numericUpDownMinMsBetweenLines, _frames ? SubtitleFormat.MillisecondsToFrames(value) : value);
         }
+
+        public int MaxGapMs => _frames ? SubtitleFormat.FramesToMilliseconds((double)numericUpDownMaxMs.Value) : (int)numericUpDownMaxMs.Value;
 
         private static readonly Color ListViewGreen = Configuration.Settings.General.UseDarkTheme ? Color.Green : Color.LightGreen;
 
@@ -52,7 +58,7 @@ namespace Nikse.SubtitleEdit.Forms
             radioButtonDivideEven.Text = LanguageSettings.Current.DurationsBridgeGaps.DivideEven;
             groupBoxLinesFound.Text = string.Empty;
 
-            _subtitle = subtitle;
+            var tools = Configuration.Settings.Tools;
 
             UiUtil.SetNumericUpDownValue(numericUpDownMaxMs, Configuration.Settings.Tools.BridgeGapMilliseconds);
             UiUtil.SetNumericUpDownValue(numericUpDownMinMsBetweenLines, Configuration.Settings.Tools.BridgeGapMillisecondsMinGap);
@@ -64,10 +70,10 @@ namespace Nikse.SubtitleEdit.Forms
 
                 labelMinMsBetweenLines.Text = LanguageSettings.Current.DurationsBridgeGaps.MinFramesBetweenLines;
 
-                UiUtil.SetNumericUpDownValue(numericUpDownMaxMs, SubtitleFormat.MillisecondsToFrames((double)numericUpDownMaxMs.Value));
+                UiUtil.SetNumericUpDownValue(numericUpDownMaxMs, tools.BridgeLimitFrames ?? SubtitleFormat.MillisecondsToFrames(tools.BridgeGapMilliseconds));
 
                 numericUpDownMaxMs.Increment = 1;
-                UiUtil.SetNumericUpDownValue(numericUpDownMinMsBetweenLines, SubtitleFormat.MillisecondsToFrames((double)numericUpDownMinMsBetweenLines.Value));
+                UiUtil.SetNumericUpDownValue(numericUpDownMinMsBetweenLines, tools.BridgeMinimumFrames ?? SubtitleFormat.MillisecondsToFrames(tools.BridgeGapMillisecondsMinGap));
 
                 numericUpDownMinMsBetweenLines.Increment = 1;
             }
@@ -76,12 +82,66 @@ namespace Nikse.SubtitleEdit.Forms
             numericUpDownMaxMs.Left = labelBridgePart1.Left + labelBridgePart1.Width + 4;
             labelMilliseconds.Left = numericUpDownMaxMs.Left + numericUpDownMaxMs.Width + 4;
 
+            var rowHeight = Math.Max(30, radioButtonDivideEven.Height + 10);
+            var rowTop = groupBoxLinesFound.Top;
+            groupBoxLinesFound.Top += rowHeight;
+            groupBoxLinesFound.Height -= rowHeight;
+            _custom.Text = ClassicLocalization.Text("Доля предыдущей реплики, %", "Previous subtitle share, %");
+            _custom.Location = new Point(labelBridgePart1.Left, rowTop + 3);
+            Controls.Add(_custom);
+            _share.SetBounds(_custom.Right + 8, rowTop, 60, numericUpDownMaxMs.Height);
+            Controls.Add(_share);
+            _share.Value = tools.BridgePercentForPrevious;
+            if (tools.BridgePercentForPrevious == 50)
+            {
+                radioButtonDivideEven.Checked = true;
+            }
+            else if (tools.BridgePercentForPrevious != 100)
+            {
+                _custom.Checked = true;
+            }
+            _share.Enabled = _custom.Checked;
+            _custom.CheckedChanged += (sender, args) =>
+            {
+                _share.Enabled = _custom.Checked;
+                GeneratePreview();
+            };
+            _share.ValueChanged += (sender, args) => GeneratePreview();
+
+            if (!_frames)
+            {
+                AddCalculator(numericUpDownMaxMs, labelMilliseconds.Right, true);
+                AddCalculator(numericUpDownMinMsBetweenLines, numericUpDownMinMsBetweenLines.Right, false);
+            }
+
+            _subtitle = subtitle;
             if (subtitle != null)
             {
                 _refreshTimer.Interval = 400;
                 _refreshTimer.Tick += RefreshTimerTick;
                 GeneratePreview();
             }
+        }
+
+        private void AddCalculator(NikseUpDown target, int left, bool limit)
+        {
+            var button = new Button
+            {
+                Name = limit ? "calculateLimit" : "calculateMinimum",
+                Text = "…",
+                AccessibleName = limit ? labelBridgePart1.Text : labelMinMsBetweenLines.Text,
+                Bounds = new Rectangle(left + 6, target.Top, 32, target.Height),
+            };
+            button.Click += (sender, args) =>
+            {
+                using var calculator = new Options.SettingsGapChoose();
+                calculator.SetGap((int)target.Value, limit);
+                if (calculator.ShowDialog(this) == DialogResult.OK)
+                {
+                    UiUtil.SetNumericUpDownValue(target, calculator.MinGapMs);
+                }
+            };
+            Controls.Add(button);
         }
 
         private void RefreshTimerTick(object sender, EventArgs e)
@@ -98,13 +158,21 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void buttonOK_Click(object sender, EventArgs e)
         {
-            Configuration.Settings.Tools.BridgeGapMilliseconds = (int)numericUpDownMaxMs.Value;
-            Configuration.Settings.Tools.BridgeGapMillisecondsMinGap = (int)numericUpDownMinMsBetweenLines.Value;
-            if (Configuration.Settings.General.UseTimeFormatHHMMSSFF)
+            var tools = Configuration.Settings.Tools;
+            tools.BridgeGapMilliseconds = MaxGapMs;
+            tools.BridgeGapMillisecondsMinGap = MinMsBetweenLines;
+            tools.BridgePercentForPrevious = PercentForPrevious;
+            if (_frames)
             {
-                Configuration.Settings.Tools.BridgeGapMilliseconds = SubtitleFormat.FramesToMilliseconds((double)numericUpDownMaxMs.Value);
+                tools.BridgeLimitFrames = (int)numericUpDownMaxMs.Value;
+                tools.BridgeMinimumFrames = (int)numericUpDownMinMsBetweenLines.Value;
             }
-                
+
+            _refreshTimer.Stop();
+            if (_subtitle != null)
+            {
+                GeneratePreviewReal();
+            }
             DialogResult = DialogResult.OK;
         }
 
@@ -115,6 +183,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void GeneratePreview()
         {
+            if (_subtitle == null) return;
             if (_refreshTimer.Enabled)
             {
                 _refreshTimer.Stop();
@@ -136,15 +205,7 @@ namespace Nikse.SubtitleEdit.Forms
             FixedSubtitle = new Subtitle(_subtitle);
             _dic = new Dictionary<string, string>();
             var fixedIndexes = new List<int>(FixedSubtitle.Paragraphs.Count);
-            var minMsBetweenLines = (int)numericUpDownMinMsBetweenLines.Value;
-            var maxMs = (double)numericUpDownMaxMs.Value;
-            if (Configuration.Settings.General.UseTimeFormatHHMMSSFF)
-            {
-                minMsBetweenLines = SubtitleFormat.FramesToMilliseconds(minMsBetweenLines);
-                maxMs = SubtitleFormat.FramesToMilliseconds(maxMs);
-            }
-
-            FixedCount = Core.Forms.DurationsBridgeGaps.BridgeGaps(FixedSubtitle, minMsBetweenLines, radioButtonDivideEven.Checked, maxMs, fixedIndexes, _dic, Configuration.Settings.General.UseTimeFormatHHMMSSFF);
+            FixedCount = Core.Forms.DurationsBridgeGaps.BridgeGaps(FixedSubtitle, MinMsBetweenLines, PercentForPrevious, MaxGapMs, fixedIndexes, _dic, _frames);
             SubtitleListview1.Fill(FixedSubtitle);
             for (int i = 0; i < FixedSubtitle.Paragraphs.Count; i++)
             {

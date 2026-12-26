@@ -229,9 +229,13 @@ namespace Nikse.SubtitleEdit.Forms
             UiUtil.OpenFolder(dictionaryFolder);
         }
 
-        private void buttonDownload_Click(object sender, EventArgs e)
+        private async void buttonDownload_Click(object sender, EventArgs e)
         {
-            var item = (DictionaryItem)comboBoxDictionaries.SelectedItem;
+            if (!(comboBoxDictionaries.SelectedItem is DictionaryItem item))
+            {
+                return;
+            }
+
             SelectedEnglishName = item.EnglishName;
 
             try
@@ -253,6 +257,7 @@ namespace Nikse.SubtitleEdit.Forms
                 // Direct mode: every link is an individual .aff / .dic file we save by basename.
                 // Legacy mode: a single .oxt / .zip we download and extract.
                 var directMode = item.DownloadLinks.All(IsDirectDictionaryUrl);
+                var files = new List<(string Name, byte[] Bytes)>();
 
                 for (var i = 0; i < item.DownloadLinks.Count; i++)
                 {
@@ -266,26 +271,25 @@ namespace Nikse.SubtitleEdit.Forms
                     {
                         var downloadTask = httpClient.DownloadAsync(link, downloadStream, new Progress<float>((progress) =>
                         {
+                            if (IsDisposed || _cancellationTokenSource.IsCancellationRequested) return;
                             var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
                             var prefix = stepCount > 1 ? $"({stepIndex}/{stepCount}) " : string.Empty;
                             labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + "  " + prefix + pct + "%";
                         }), _cancellationTokenSource.Token);
 
-                        while (!downloadTask.IsCompleted && !downloadTask.IsCanceled)
+                        if (!await DownloadDialog.WaitAsync(this, downloadTask, _cancellationTokenSource))
                         {
-                            Application.DoEvents();
-                        }
-
-                        if (downloadTask.IsCanceled)
-                        {
-                            DialogResult = DialogResult.Cancel;
-                            labelPleaseWait.Refresh();
                             return;
                         }
 
                         if (directMode)
                         {
-                            SaveDirectFile(dictionaryFolder, downloadStream, link);
+                            if (downloadStream.Length == 0)
+                            {
+                                throw new InvalidDataException($"No content downloaded for {link}");
+                            }
+
+                            files.Add((GetFileNameFromUrl(link), downloadStream.ToArray()));
                         }
                         else
                         {
@@ -294,6 +298,13 @@ namespace Nikse.SubtitleEdit.Forms
                             break;
                         }
                     }
+                }
+
+                // Keep the installed dictionary intact when a later download fails or is cancelled.
+                foreach (var file in files)
+                {
+                    File.WriteAllBytes(Path.Combine(dictionaryFolder, file.Name), file.Bytes);
+                    LastDownload = file.Name;
                 }
 
                 FinishDownload();
@@ -329,19 +340,6 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 return Path.GetFileName(url);
             }
-        }
-
-        private void SaveDirectFile(string dictionaryFolder, MemoryStream downloadStream, string url)
-        {
-            if (downloadStream.Length == 0)
-            {
-                throw new Exception($"No content downloaded for {url}");
-            }
-
-            var fileName = GetFileNameFromUrl(url);
-            var path = Path.Combine(dictionaryFolder, fileName);
-            File.WriteAllBytes(path, downloadStream.ToArray());
-            LastDownload = fileName;
         }
 
         private void ExtractZipStream(string dictionaryFolder, MemoryStream downloadStream)
@@ -447,7 +445,11 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
-            var item = (DictionaryItem)comboBoxDictionaries.SelectedItem;
+            if (!(comboBoxDictionaries.SelectedItem is DictionaryItem item))
+            {
+                return;
+            }
+
             labelPleaseWait.Text = item.Description;
         }
 

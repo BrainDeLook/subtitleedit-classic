@@ -307,22 +307,15 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 DialogResult = DialogResult.Cancel;
             }
-            else if (radioButtonNormal.Checked)
-            {
-                DialogResult = DialogResult.OK;
-                SetRegEx();
-                _findAndReplaceMethods.FindDialogFindPrevious(FindText);
-            }
-            else if (radioButtonCaseSensitive.Checked)
-            {
-                DialogResult = DialogResult.OK;
-                SetRegEx();
-                _findAndReplaceMethods.FindDialogFindPrevious(FindText);
-            }
             else
             {
+                if (!radioButtonRegEx.Checked)
+                {
+                    DialogResult = DialogResult.OK;
+                }
+
                 SetRegEx();
-                _findAndReplaceMethods.FindDialogFindPrevious(FindText);
+                _findAndReplaceMethods.FindDialogFindPrevious(searchText, FindReplaceType, _regEx);
             }
 
             buttonFindPrev.Focus();

@@ -22,7 +22,7 @@ namespace Nikse.SubtitleEdit.Forms
         private bool HasPluginToolbarButtons()
         {
             return toolStrip1.Items.Cast<ToolStripItem>().Any(p =>
-                p.Name.StartsWith(PluginToolbarPrefix, StringComparison.Ordinal));
+                p.Available && p.Name.StartsWith(PluginToolbarPrefix, StringComparison.Ordinal));
         }
 
         // Optional plugin metadata. Existing IPlugin implementations require no changes.

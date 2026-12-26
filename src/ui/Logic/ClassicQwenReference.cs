@@ -1,4 +1,4 @@
-using Newtonsoft.Json;
+﻿using Newtonsoft.Json;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Logic.SpeechToText;
 using System;
@@ -43,6 +43,9 @@ namespace Nikse.SubtitleEdit.Logic
             if(!consent)throw new ArgumentException("Confirm permission to use the reference voice");
             if(string.IsNullOrWhiteSpace(name) || requireTranscript && string.IsNullOrWhiteSpace(transcript))throw new ArgumentException("Enter a voice name and the exact reference transcript");
             if(!File.Exists(input) || start<0 || duration<1 || duration>30)throw new ArgumentException("Select a recording and a 1–30 second reference range");
+            var range=MediaTimeline.ForFile(input).ToFfmpegRange(start,duration);
+            if(range.DurationSeconds<1)throw new ArgumentException("Reference range precedes the first audio frame");
+            start=range.StartSeconds;duration=range.DurationSeconds;
             Directory.CreateDirectory(Folder);var id="voice_"+Guid.NewGuid().ToString("N");var root=Path.Combine(Folder,id);
             try
             {

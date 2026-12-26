@@ -121,6 +121,9 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                     }
 
                     textNodes = xml.SelectNodes("//title");
+                    XmlNode styleParent = null;
+                    var parentBold = false;
+                    var parentItalic = false;
                     foreach (XmlNode node in textNodes)
                     {
                         try
@@ -134,12 +137,20 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
                             var text = node.Attributes["name"].InnerText.Replace("\r\r", "\r");
                             var p = new Paragraph { Text = text.Trim() };
-                            if (node.ParentNode.InnerXml.Contains("bold=\"1\""))
+                            if (node.ParentNode != styleParent)
+                            {
+                                styleParent = node.ParentNode;
+                                var parentXml = styleParent.InnerXml;
+                                parentBold = parentXml.Contains("bold=\"1\"");
+                                parentItalic = parentXml.Contains("italic=\"1\"");
+                            }
+
+                            if (parentBold)
                             {
                                 p.Text = "<b>" + p.Text + "</b>";
                             }
 
-                            if (node.ParentNode.InnerXml.Contains("italic=\"1\""))
+                            if (parentItalic)
                             {
                                 p.Text = "<i>" + p.Text + "</i>";
                             }

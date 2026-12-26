@@ -45,6 +45,7 @@ namespace Nikse.SubtitleEdit.Forms
             _statusTimer=new Timer {Interval=3000};_statusTimer.Tick+=(s,e)=> {_status.Text="";_statusTimer.Stop();};FormClosed+=(s,e)=> {_statusTimer.Dispose();_exportMenu.Dispose();};
             KeyPreview=true;KeyDown+=(s,e)=> {if(e.KeyData==UiUtil.HelpKeys){UiUtil.ShowHelp("#list-errors");e.SuppressKeyPress=true;}};
             UiUtil.FixFonts(this);Resize+=(s,e)=>_cards.MaximumSize=new Size(Math.Max(200,ClientSize.Width-25),0);_cards.MaximumSize=new Size(ClientSize.Width-25,0);Filter(null);
+            Shown+=(s,e)=>_grid.Focus();
         }
         private void AddExport(string label,string kind) {var item=_exportMenu.Items.Add(label);item.Click+=(s,e)=>Export(kind);}
         public void Filter(ClassicLineErrorType? type)

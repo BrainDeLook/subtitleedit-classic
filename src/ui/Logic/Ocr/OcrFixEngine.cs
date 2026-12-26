@@ -86,15 +86,214 @@ namespace Nikse.SubtitleEdit.Logic.Ocr
         private static readonly Regex RegexAloneIasL = new Regex(@"\bl\b", RegexOptions.Compiled);
         private static readonly Regex RegexLowercaseL = new Regex("[A-ZÆØÅÄÖÉÈÀÙÂÊÎÔÛËÏ]l[A-ZÆØÅÄÖÉÈÀÙÂÊÎÔÛËÏ]", RegexOptions.Compiled);
         private static readonly Regex RegexUppercaseI = new Regex("[a-zæøåöääöéèàùâêîôûëï]I.", RegexOptions.Compiled);
-        private static readonly Regex RegexNumber1 = new Regex(@"(?<=\d) 1(?!/\d)", RegexOptions.Compiled);
+        private static readonly Regex RegexNumber1 = new Regex(@"(?<=\d) 1(?!\w|/\d)", RegexOptions.Compiled);
 
         public bool Abort { get; set; }
         public OcrSpellCheck.Action LastAction { get; set; } = OcrSpellCheck.Action.Abort;
         public bool IsBinaryImageCompareOrNOcr { get; set; }
+    private static readonly Dictionary<string, string[]> MissingAccentGroups = new(StringComparer.Ordinal)
+    {
+        ["da"] = ["aå", "oø"],
+        ["no"] = ["aå", "oø"],
+        ["nb"] = ["aå", "oø"],
+        ["nn"] = ["aå", "oø"],
+        ["sv"] = ["aåä", "oö"],
+        ["de"] = ["aä", "oö", "uü"],
+        ["fr"] = ["aàâ", "cç", "eéèêë", "iîï", "oô", "uùûü", "yÿ"],
+        ["es"] = ["aá", "eé", "ií", "nñ", "oó", "uúü"],
+        ["pl"] = ["aą", "cć", "eę", "lł", "nń", "oó", "sś", "zźż"],
+        ["cs"] = ["aá", "cč", "dď", "eéě", "ií", "nň", "oó", "rř", "sš", "tť", "uúů", "yý", "zž"],
+        ["sk"] = ["aáä", "cč", "dď", "eé", "ií", "lĺľ", "nň", "oóô", "rŕ", "sš", "tť", "uú", "yý", "zž"],
+        ["ro"] = ["aăâ", "iî", "sș", "tț"],
+        ["tr"] = ["cç", "gğ", "iı", "oö", "sş", "uü"],
+    };
+
+    private bool TryRestoreMissingAccent(string word, string ocrLanguage, out string restored)
+    {
+        restored = word;
+        // Avoid fragments, acronyms and long compounds. The length cap also bounds
+        // the number of dictionary probes for an unknown word.
+        if (word.Length is < 3 or > 16 || !MissingAccentGroups.TryGetValue(ocrLanguage, out var groups))
+        {
+            return false;
+        }
+
+        for (var i = 0; i < word.Length; i++)
+        {
+            if (!char.IsLetter(word[i]) || (i > 0 && char.IsUpper(word[i])))
+            {
+                return false;
+            }
+        }
+
+        string match = null;
+        bool HasConflictingMatch(int index, int length, char replacement)
+        {
+            var candidate = word.Substring(0, index) + replacement + word.Substring(index + length);
+            if (!DoSpell(candidate))
+            {
+                return false;
+            }
+
+            match ??= candidate;
+            return match != candidate;
+        }
+
+        for (var i = 0; i < word.Length; i++)
+        {
+            var letter = word[i];
+            var lower = char.ToLowerInvariant(letter);
+            foreach (var group in groups)
+            {
+                if (group[0] != lower)
+                {
+                    continue;
+                }
+
+                foreach (var accent in group.AsSpan(1))
+                {
+                    var replacement = char.IsUpper(letter) ? char.ToUpperInvariant(accent) : accent;
+                    if (HasConflictingMatch(i, 1, replacement))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            if (ocrLanguage is "da" or "no" or "nb" or "nn" &&
+                word.AsSpan(i).StartsWith("ae", StringComparison.OrdinalIgnoreCase) &&
+                HasConflictingMatch(i, 2, letter == 'A' ? 'Æ' : 'æ'))
+            {
+                return false;
+            }
+
+            if (ocrLanguage == "de" && word.AsSpan(i).StartsWith("ss", StringComparison.Ordinal) &&
+                HasConflictingMatch(i, 2, 'ß'))
+            {
+                return false;
+            }
+        }
+
+        if (match == null)
+        {
+            return false;
+        }
+
+        // Avoid changing names such as Vulkan and Subtitle Edit. Restrict changes
+        // to capitalized words to the initial Nordic letters and Polish Ł.
+        if (char.IsUpper(word[0]) && (word[0] == match[0] || !"ÆØÅŁ".Contains(match[0])))
+        {
+            return false;
+        }
+
+        // Short plain words are often abbreviations or loanwords (e.g. beta).
+        var plain = word.All(ch => ch <= 127);
+        if (plain && word.Length < 5 && word[0] == match[0])
+        {
+            return false;
+        }
+
+        // Danish Hunspell accepts speculative compounds ("logfiler" -> "løgfiler").
+        // Require independent evidence for an internal o -> ø in an unmarked word.
+        if (ocrLanguage == "da" && plain && match.Contains('ø') &&
+            !_wordSplitList.Contains(match, StringComparer.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        restored = match;
+        return true;
+    }
+
+        private static readonly Regex AccentWords = new Regex(@"<[^>]*>|\{\\[^}]*\}|[\p{L}\d]+(?:\.[\p{L}\d]+)+|[\p{L}]+", RegexOptions.Compiled);
+        private static readonly Regex NordicTokens = new Regex(
+            @"<[^>]*>|\{\\[^}]*\}|[\p{L}\d]+(?:\.[\p{L}\d]+)+|[\p{L}\d]+|\s+|[^\s\p{L}\d<{]+|.", RegexOptions.Compiled);
+
+        internal static string CorrectNordicContext(string text, string code, Func<string, bool> canEdit, Func<string, bool> known)
+        {
+            var tokens = NordicTokens.Matches(text).Cast<Match>().ToArray();
+            var output = new StringBuilder(text.Length);
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                var word = tokens[i].Value;
+                string replacement = null;
+                if (code == "da" && i >= 2 && tokens[i - 1].Value == " ")
+                {
+                    var previous = tokens[i - 2].Value;
+                    if (word == "modes" && (previous == "Vi" || previous == "vi")) replacement = "mødes";
+                    if (word == "gor" && (previous == "Det" || previous == "det")) replacement = "gør";
+                }
+                else if (code == "sv" && word == "År" && IsSwedishQuestion(tokens, i)) replacement = "Är";
+                output.Append(replacement != null && canEdit(word) && known(replacement) ? replacement : word);
+            }
+            return output.ToString();
+        }
+
+        private static bool IsSwedishQuestion(Match[] tokens, int index)
+        {
+            var dash = false;
+            for (int i = index - 1; i >= 0; i--)
+            {
+                var token = tokens[i].Value;
+                if (token[0] == '<' || token[0] == '{') continue;
+                if (char.IsWhiteSpace(token[0]))
+                {
+                    if (!token.Contains("\r") && !token.Contains("\n")) continue;
+                    if (!dash) return false;
+                    break;
+                }
+                if (dash || (token != "-" && token != "–" && token != "—")) return false;
+                dash = true;
+            }
+            int words = 0;
+            bool separated = false;
+            for (int i = index + 1; i < tokens.Length; i++)
+            {
+                var token = tokens[i].Value;
+                if (token[0] == '<' || token[0] == '{') continue;
+                if (char.IsWhiteSpace(token[0])) { separated = true; continue; }
+                if (char.IsLetterOrDigit(token[0]))
+                {
+                    if ((words < 2 && !separated) || (words == 0 && token != "du")) return false;
+                    words++;
+                }
+                else
+                {
+                    if (words == 1 && separated && token is "”" or "“" or "\"" or "«" or "»") continue;
+                    if ((token == "–" || token == "—") && i + 1 < tokens.Length &&
+                        char.IsDigit(tokens[i-1].Value.Last()) && char.IsDigit(tokens[i+1].Value[0])) continue;
+                    if (words < 2 || token.Any(c => "-–—.…".Contains(c))) return false;
+                    if (token.Contains("?") || token.Contains("!")) return token.Contains("?");
+                }
+                separated = false;
+            }
+            return false;
+        }
+
+        private string RestoreClassicOcrAccents(string text)
+        {
+            var code = Iso639Dash2LanguageCode.GetTwoLetterCodeFromThreeLetterCode(_threeLetterIsoLanguageName);
+            if (!MissingAccentGroups.ContainsKey(code)) return text;
+
+            bool CanEdit(string word) => !_wordSkipList.Contains(word) && !_nameList.Contains(word) &&
+                _spellCheckWordLists?.HasUserWord(word) != true && _spellCheckWordLists?.HasName(word) != true &&
+                _spellCheckWordLists?.HasNameExtended(word, text) != true && _changeAllDictionary?.ContainsKey(word) != true;
+
+            if (code == "da" || code == "sv")
+                text = CorrectNordicContext(text, code, CanEdit, w => DoSpell(w));
+
+            return AccentWords.Replace(text, match =>
+            {
+                var word = match.Value;
+                return word.All(char.IsLetter) && CanEdit(word) && !DoSpell(word) &&
+                    TryRestoreMissingAccent(word, code, out var restored) ? restored : word;
+            });
+        }
+
         private OcrImageMatcherRepairs _imageMatcherRepairs;
         private OcrImageMatcherRepairs ImageMatcherRepairs => _imageMatcherRepairs ?? (_imageMatcherRepairs = new OcrImageMatcherRepairs(word =>
             _nameList.Contains(word) || _wordSkipList.Contains(word) || _wordSpellOkList.Contains(word) ||
-            (_spellCheckWordLists?.HasUserWord(word) == true) || (_hunspell != null && DoSpell(word))));
+            (_spellCheckWordLists?.HasUserWord(word) == true) || (_hunspell != null && DoSpell(word)), _threeLetterIsoLanguageName));
         public List<LogItem> AutoGuessesUsed { get; set; }
         public List<LogItem> UnknownWordsFound { get; set; }
         public bool IsDictionaryLoaded { get; private set; }
@@ -443,7 +642,173 @@ namespace Nikse.SubtitleEdit.Logic.Ocr
             }
         }
 
+        private static readonly Regex Address = new Regex("""
+
+        ["“](?:[a-z]:[/\\]|\\\\|/[\w.-]{3,}/(?=[\w.-][\w./-])|(?:\.{1,2}|~)[/\\])[^"”\r\n]+["”] # quoted path with spaces
+        | (?<![\w/\\])
+        (?:
+            [a-z][a-z0-9+.-]*:// | www\. | [\w.-]+\.[a-z]{2,}/  # URL or bare domain
+          | [a-z]:[/\\] | \\\\ | (?:\.{1,2}|~)[/\\]              # drive, UNC or relative path
+          | //(?=\w) | /[\w.-]{3,}/(?=[\w.-][\w./-])     # avoid italic /itt/e
+          | \\(?=[\w'’-]+\.\w+)                                # root-relative file (\A.txt)
+          | [\w.-]+[/\\](?=[^\s<>"]*\.\w+)                     # directory and filename
+        ) [^\s<>"“”]+
+        """, RegexOptions.IgnorePatternWhitespace | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex ImageToken = new Regex(@"\{[^{}\r\n]*\}|<[^<>\r\n]+>|(?<stem>shou/dn)[ \t]*['’‘][t1]\b|[\p{L}\d_/'\\»]+(?:€(?!\d)[\p{L}\d_/'\\»]*)?(?:<(?![/\p{L}]))?", RegexOptions.Compiled);
+    private string FixImageMatcherToken(string text, Match match, bool atLineStart, bool preserveBreaks)
+    {
+        var token = match.Value;
+        if (token[0] is '{' or '<' || _wordSkipList.Contains(token))
+        {
+            return token;
+        }
+
+        // The marked rule already supplies the apostrophe and t. Leave the entire
+        // match alone if that rule was removed or the user skipped its stem.
+        if (token.Contains('/') && match.Groups["stem"] is { Success: true } stem)
+        {
+            var contraction = _ocrFixReplaceList.FixImageMatcherWord(stem.Value);
+            return !_wordSkipList.Contains(stem.Value) && contraction.EndsWith("n't", StringComparison.Ordinal)
+                ? contraction : token;
+        }
+
+        var rest = text.Substring(match.Index + match.Length);
+        // Keep the period in the line, but allow a title listed with its period (li/lr. → Mr.).
+        if (rest.StartsWith(".") && token.Contains('/'))
+        {
+            var dotted = token + ".";
+            if (_wordSkipList.Contains(dotted))
+            {
+                return token;
+            }
+
+            var title = _ocrFixReplaceList.FixImageMatcherWord(dotted);
+            if (title != dotted && title.EndsWith(".",StringComparison.Ordinal))
+            {
+                return title.Substring(0, title.Length-1);
+            }
+        }
+
+        var replacement = _ocrFixReplaceList.FixImageMatcherWord(token);
+        if (replacement == token)
+        {
+            return token;
+        }
+
+        // A split W can look like an ASS hard break. Only repair isolated image
+        // tokens in dialogue, never an embedded break or a raw subtitle event.
+        if (token.StartsWith(@"\N", StringComparison.Ordinal) &&
+            (preserveBreaks || !IsDialogueWordStart(text, match.Index)))
+        {
+            return token;
+        }
+
+        if (_ocrFixReplaceList.UsesSentenceCase(token) && !IsSentenceStart(text, match.Index, atLineStart))
+        {
+            return char.ToLowerInvariant(replacement[0]) + replacement.Substring(1);
+        }
+
+        return replacement;
+    }
+
+    private static bool IsDialogueWordStart(string text, int index) =>
+        index == 0 || char.IsWhiteSpace(text[index - 1]) || text[index - 1] is '>' or '“' or '"' or '(' or '[' or '«';
+
+    private static bool HasSubtitleEscapes(string text)
+    {
+        var firstBreak = text.IndexOf(@"\N", StringComparison.Ordinal);
+        if (firstBreak < 0)
+        {
+            return false;
+        }
+
+        var line = text.TrimStart();
+        return line.StartsWith("Dialogue:", StringComparison.OrdinalIgnoreCase) ||
+               line.StartsWith("Comment:", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains(@"{\", StringComparison.Ordinal) ||
+               text.Contains(@"\n", StringComparison.Ordinal) ||
+               text.Contains(@"\h", StringComparison.Ordinal) ||
+               text.IndexOf(@"\N", firstBreak + 2, StringComparison.Ordinal) >= 0;
+    }
+
+    private static bool IsSentenceStart(string text, int index, bool atLineStart = true)
+    {
+        var i = index - 1;
+        while (i >= 0)
+        {
+            var c = text[i];
+            if (c == '>')
+            {
+                var open = text.LastIndexOf('<', i);
+                if (open < 0)
+                {
+                    return false;
+                }
+
+                i = open - 1;
+                continue;
+            }
+
+            if (char.IsWhiteSpace(c) || c is '-' or '–' or '"' or '\'' or '“' or '‘' or '«' or '(' or '[')
+            {
+                i--;
+                continue;
+            }
+
+            return c is '.' or '!' or '?' or '…' or ':';
+        }
+
+        return atLineStart;
+    }
         public string FixOcrErrors(string input, Subtitle subtitle, int index, string prevLine, string lastLastLine, bool logSuggestions, AutoGuessLevel autoGuess)
+        {
+            var protectedText = new List<string>();
+            var preserveBreaks = HasSubtitleEscapes(input);
+            if (input.IndexOf('/') >= 0 || input.IndexOf('\\') >= 0)
+                input = Address.Replace(input, match =>
+                {
+                    if (match.Value[0] == '/' && _ocrFixReplaceList.WordReplaceList.ContainsKey(match.Value.TrimEnd('.', ',', '!', '?')))
+                        return match.Value;
+                    protectedText.Add(match.Value);
+                    return "\uE101" + protectedText.Count + "\uE102";
+                });
+            if (!IsBinaryImageCompareOrNOcr)
+            {
+                input = ImageToken.Replace(input, match =>
+                {
+                    var value = match.Value;
+                    if (_ocrFixReplaceList.FixImageMatcherWord(value) == value) return value;
+                    protectedText.Add(value);
+                    return "\uE101" + protectedText.Count + "\uE102";
+                });
+            }
+            // Match dictionary entries before generic ligature expansion and slash heuristics.
+            if (input.IndexOfAny(new[] { 'ﬁ', 'ﬂ', 'ﬀ', 'ﬃ', 'ﬄ', '¤' }) >= 0)
+                input = Regex.Replace(input, @"[^\s<>.?!,;:]+", m =>
+                {
+                    if (_wordSkipList.Contains(m.Value)) return m.Value;
+                    return _ocrFixReplaceList.WordReplaceList.TryGetValue(m.Value, out var word) ||
+                        _ocrFixReplaceList.PartialLineWordBoundaryReplaceList.TryGetValue(m.Value, out word) ? word : m.Value;
+                });
+            if (IsBinaryImageCompareOrNOcr)
+                input = ImageToken.Replace(input, m =>
+                {
+                    var value = FixImageMatcherToken(input, m, true, preserveBreaks);
+                    if (value == m.Value && value.IndexOf('/') > 0 && value.Any(char.IsLetter) && (value.Count(c => c == '/') > 1 || !value.Any(char.IsDigit)) && value[0] != '<' && value[0] != '{' &&
+                        _ocrFixReplaceList.WordReplaceList.ContainsKey(value))
+                    {
+                        protectedText.Add(value);
+                        return "\uE101" + protectedText.Count + "\uE102";
+                    }
+                    return value;
+                });
+            var result = FixText(input, subtitle, index, prevLine, lastLastLine, logSuggestions, autoGuess);
+            for (int i = 0; i < protectedText.Count; i++)
+                result = result.Replace("\uE101" + (i + 1) + "\uE102", protectedText[i]);
+            return result;
+        }
+
+        private string FixText(string input, Subtitle subtitle, int index, string prevLine, string lastLastLine, bool logSuggestions, AutoGuessLevel autoGuess)
         {
             var text = IsBinaryImageCompareOrNOcr
                 ? ImageMatcherRepairs.RepairLine(input, _threeLetterIsoLanguageName == "fra" || _threeLetterIsoLanguageName == "fre")
@@ -589,6 +954,8 @@ namespace Nikse.SubtitleEdit.Logic.Ocr
             {
                 text = OcrImageMatcherRepairs.NormalizeApostrophes(text);
                 text = OcrImageMatcherRepairs.NormalizeSpacedEllipses(text);
+                if (IsDictionaryLoaded)
+                    text = RestoreClassicOcrAccents(text);
             }
             if (Configuration.Settings.Tools.OcrFixUseHardcodedRules)
             {
@@ -609,7 +976,7 @@ namespace Nikse.SubtitleEdit.Logic.Ocr
                     }
                 }
 
-                text = Utilities.RemoveSpaceBetweenNumbers(text);
+
             }
 
             // must be last - counts/logs unknown words
@@ -871,9 +1238,13 @@ namespace Nikse.SubtitleEdit.Logic.Ocr
         private string FixCommonOcrLineErrors(string input, Subtitle subtitle, int index, string lastLine, string lastLastLine)
         {
             var text = input;
-            text = _ocrFixReplaceList.FixOcrErrorViaLineReplaceList(text, subtitle, index, _hunspell == null ? null : this, _wordSkipList.ToList(), false);
+            text = _ocrFixReplaceList.FixOcrErrorViaLineReplaceList(text, subtitle, index, _hunspell == null ? null : this, _wordSkipList.ToList(), false, word =>
+                _nameList.Contains(word) || _wordSkipList.Contains(word) || _wordSpellOkList.Contains(word) ||
+                (_spellCheckWordLists?.HasUserWord(word) == true) || (_hunspell != null && DoSpell(word)));
             text = FixOcrErrorsViaHardcodedRules(text, lastLine, lastLastLine, _abbreviationList);
-            text = _ocrFixReplaceList.FixOcrErrorViaLineReplaceList(text, subtitle, index, _hunspell == null ? null : this, _wordSkipList.ToList(), false);
+            text = _ocrFixReplaceList.FixOcrErrorViaLineReplaceList(text, subtitle, index, _hunspell == null ? null : this, _wordSkipList.ToList(), false, word =>
+                _nameList.Contains(word) || _wordSkipList.Contains(word) || _wordSpellOkList.Contains(word) ||
+                (_spellCheckWordLists?.HasUserWord(word) == true) || (_hunspell != null && DoSpell(word)));
 
             if (Configuration.Settings.Tools.OcrFixUseHardcodedRules)
             {
@@ -931,10 +1302,8 @@ namespace Nikse.SubtitleEdit.Logic.Ocr
 
                 lastLine = HtmlUtil.RemoveHtmlTags(lastLine);
 
-                if (string.IsNullOrEmpty(lastLine) ||
-                    lastLine.EndsWith('.') ||
-                    lastLine.EndsWith('!') ||
-                    lastLine.EndsWith('?'))
+                if (!string.IsNullOrEmpty(lastLine) && (lastLine.EndsWith('.') ||
+                    lastLine.EndsWith('!') || lastLine.EndsWith('?')))
                 {
                     var st = new StrippableText(l);
                     if (st.StrippedText.StartsWith('i') && !st.Pre.EndsWith('[') && !st.Pre.EndsWith('(') && !st.Pre.EndsWith("...", StringComparison.Ordinal))
@@ -1172,7 +1541,7 @@ namespace Nikse.SubtitleEdit.Logic.Ocr
                 }
             }
 
-            if (string.IsNullOrEmpty(lastLine) || lastLineNoTags.HasSentenceEnding(Iso639Dash2LanguageCode.GetTwoLetterCodeFromThreeLetterCode(_threeLetterIsoLanguageName)))
+            if (!string.IsNullOrEmpty(lastLine) && lastLineNoTags.HasSentenceEnding(Iso639Dash2LanguageCode.GetTwoLetterCodeFromThreeLetterCode(_threeLetterIsoLanguageName)))
             {
                 lastLine = HtmlUtil.RemoveHtmlTags(lastLine);
                 var st = new StrippableText(text);

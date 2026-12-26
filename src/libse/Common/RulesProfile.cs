@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Enums;
+using Nikse.SubtitleEdit.Core.Enums;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using System;
 using System.Collections.Generic;
@@ -18,6 +18,7 @@ namespace Nikse.SubtitleEdit.Core.Common
         public int SubtitleMinimumDisplayMilliseconds { get; set; }
         public int SubtitleMaximumDisplayMilliseconds { get; set; }
         public int MinimumMillisecondsBetweenLines { get; set; }
+        public int? MinimumFramesBetweenLines { get; set; }
         public string CpsLineLengthStrategy { get; set; }
         public int MaxNumberOfLines { get; set; }
         public int MergeLinesShorterThan { get; set; }
@@ -42,6 +43,7 @@ namespace Nikse.SubtitleEdit.Core.Common
             SubtitleMinimumDisplayMilliseconds = profile.SubtitleMinimumDisplayMilliseconds;
             SubtitleMaximumDisplayMilliseconds = profile.SubtitleMaximumDisplayMilliseconds;
             MinimumMillisecondsBetweenLines = profile.MinimumMillisecondsBetweenLines;
+            MinimumFramesBetweenLines = profile.MinimumFramesBetweenLines;
             CpsLineLengthStrategy = profile.CpsLineLengthStrategy;
             MaxNumberOfLines = profile.MaxNumberOfLines;
             MergeLinesShorterThan = profile.MergeLinesShorterThan;
@@ -66,6 +68,7 @@ namespace Nikse.SubtitleEdit.Core.Common
                           "\"maxNumberOfLines\":\"" + p.MaxNumberOfLines.ToString(CultureInfo.InvariantCulture) + "\"," +
                           "\"cpsLineLengthStrategy\":\"" + p.CpsLineLengthStrategy + "\"," +
                           "\"mergeLinesShorterThan\":\"" + p.MergeLinesShorterThan.ToString(CultureInfo.InvariantCulture) + "\"," +
+                          "\"minimumFramesBetweenLines\":\"" + p.MinimumFramesBetweenLines?.ToString(CultureInfo.InvariantCulture) + "\"," +
                           "\"minimumMillisecondsBetweenLines\":\"" + p.MinimumMillisecondsBetweenLines.ToString(CultureInfo.InvariantCulture) + "\"," +
                           "\"subtitleLineMaximumLength\":\"" + p.SubtitleLineMaximumLength.ToString(CultureInfo.InvariantCulture) + "\"," +
                           "\"subtitleMaximumCharactersPerSeconds\":\"" + p.SubtitleMaximumCharactersPerSeconds.ToString(CultureInfo.InvariantCulture) + "\"," +
@@ -118,6 +121,7 @@ namespace Nikse.SubtitleEdit.Core.Common
                     CpsLineLengthStrategy = cpsLineLengthStrategy,
                     MergeLinesShorterThan = mergeLinesShorterThan,
                     MinimumMillisecondsBetweenLines = minimumMillisecondsBetweenLines,
+                    MinimumFramesBetweenLines = int.TryParse(Json.ReadTag(p, "minimumFramesBetweenLines"), NumberStyles.None, CultureInfo.InvariantCulture, out var frames) ? (int?)frames : null,
                     SubtitleLineMaximumLength = subtitleLineMaximumLength,
                     SubtitleMaximumCharactersPerSeconds = subtitleMaximumCharactersPerSeconds,
                     SubtitleMaximumWordsPerMinute = subtitleMaximumWordsPerMinute,

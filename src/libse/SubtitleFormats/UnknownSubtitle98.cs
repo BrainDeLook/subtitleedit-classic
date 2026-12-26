@@ -32,13 +32,12 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         public override void LoadSubtitle(Subtitle subtitle, List<string> lines, string fileName)
         {
-            var sb = new StringBuilder();
-            foreach (string line in lines)
+            if (!StartsWithRtfHeader(lines))
             {
-                sb.AppendLine(line);
+                return;
             }
 
-            var rtf = sb.ToString().Trim();
+            var rtf = JoinLinesTrimmed(lines);
             if (!rtf.StartsWith("{\\rtf", StringComparison.Ordinal))
             {
                 return;
@@ -49,7 +48,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             foreach (string line in lines)
             {
                 string s = line.Trim();
-                if (RegexTimeCodes.Match(s).Success)
+                if (RegexTimeCodes.IsMatch(s))
                 {
                     try
                     {
@@ -84,6 +83,11 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 if (next != null)
                 {
                     paragraph.EndTime.TotalMilliseconds = next.StartTime.TotalMilliseconds - 1;
+                }
+                else
+                {
+                    // the last cue has no successor - it reloaded with EndTime 0
+                    paragraph.EndTime.TotalMilliseconds = paragraph.StartTime.TotalMilliseconds + Utilities.GetOptimalDisplayMilliseconds(paragraph.Text);
                 }
                 if (paragraph.DurationTotalMilliseconds > Configuration.Settings.General.SubtitleMaximumDisplayMilliseconds)
                 {

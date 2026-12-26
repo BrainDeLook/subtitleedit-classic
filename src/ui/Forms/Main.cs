@@ -75,7 +75,7 @@ namespace Nikse.SubtitleEdit.Forms
         private bool InSourceView => textBoxSource.Visible;
         private int MinGapBetweenLines => Configuration.Settings.General.MinimumMillisecondsBetweenLines;
         private bool _isOriginalActive;
-        private bool IsOriginalEditable => _isOriginalActive && Configuration.Settings.General.AllowEditOfOriginalSubtitle;
+        private bool IsOriginalEditable => _isOriginalActive && CanClassicEditOriginal;
         private bool IsVideoVisible => _layout != LayoutManager.LayoutNoVideo;
 
         private Subtitle _subtitle = new Subtitle();
@@ -130,6 +130,7 @@ namespace Nikse.SubtitleEdit.Forms
         private Paragraph _oldSelectedParagraph;
         private bool _converted;
         private bool _formatManuallyChanged;
+        private bool _preserveCurrentSaveFormat;
         private SubtitleFormat _oldSubtitleFormat;
         private SubtitleFormat _currentSubtitleFormat;
         private List<int> _selectedIndices;
@@ -266,15 +267,23 @@ namespace Nikse.SubtitleEdit.Forms
                 {
                     if (name == format.FriendlyName)
                     {
-                        var oldIdx = comboBoxSubtitleFormats.SelectedIndex;
-                        comboBoxSubtitleFormats.SelectedIndex = index;
-                        if (oldIdx != index)
+                        if (comboBoxSubtitleFormats.SelectedIndex != index)
                         {
-                            var oldFormat = _currentSubtitleFormat;
-                            _makeHistoryPaused = true;
-                            _currentSubtitleFormat = format;
-                            MakeFormatChange(_currentSubtitleFormat, oldFormat);
-                            _makeHistoryPaused = false;
+                            var previous = _currentSubtitleFormat;
+                            var paused = _makeHistoryPaused;
+                            comboBoxSubtitleFormats.SelectedIndexChanged -= ComboBoxSubtitleFormatsSelectedIndexChanged;
+                            try
+                            {
+                                _makeHistoryPaused = true;
+                                comboBoxSubtitleFormats.SelectedIndex = index;
+                                _currentSubtitleFormat = format;
+                                MakeFormatChange(format, previous);
+                            }
+                            finally
+                            {
+                                comboBoxSubtitleFormats.SelectedIndexChanged += ComboBoxSubtitleFormatsSelectedIndexChanged;
+                                _makeHistoryPaused = paused;
+                            }
                         }
 
                         return;
@@ -379,6 +388,13 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 UiUtil.PreInitialize(this);
                 InitializeComponent();
+                foreach (var editor in new[] { textBoxListViewText, textBoxListViewTextOriginal })
+                {
+                    editor.TextChanged += (_, _) => RefreshEditorDirection(editor);
+                    editor.RightToLeftChanged += (_, _) => RefreshEditorDirection(editor);
+                    editor.Leave += (_, _) => _directionTarget = null;
+                }
+                InitializeClassicTextEditor();
 
                 comboBoxSubtitleFormats.Padding = new Padding(2, 7, 2, 7);
                 comboBoxEncoding.Padding = new Padding(2, 7, 2, 7);
@@ -416,6 +432,7 @@ namespace Nikse.SubtitleEdit.Forms
                 checkBoxSyncListViewWithVideoWhilePlaying.Checked = Configuration.Settings.General.SyncListViewWithVideoWhilePlaying;
 
                 SetFormatTo(Configuration.Settings.General.DefaultSubtitleFormat);
+                _converted = false; // Initial format selection is not a conversion.
 
                 UiUtil.InitializeTextEncodingComboBox(comboBoxEncoding.ComboBox);
 
@@ -425,13 +442,10 @@ namespace Nikse.SubtitleEdit.Forms
                 Pac.GetPacEncodingImplementation = new UiGetPacEncoding(this);
                 RichTextToPlainText.NativeRtfTextConverter = new RtfTextConverterRichTextBox();
 
-                toolStripComboBoxFrameRate.Items.Add(23.976.ToString(CultureInfo.CurrentCulture));
-                toolStripComboBoxFrameRate.Items.Add(24.0.ToString(CultureInfo.CurrentCulture));
-                toolStripComboBoxFrameRate.Items.Add(25.0.ToString(CultureInfo.CurrentCulture));
-                toolStripComboBoxFrameRate.Items.Add(29.97.ToString(CultureInfo.CurrentCulture));
-                toolStripComboBoxFrameRate.Items.Add(30.ToString(CultureInfo.CurrentCulture));
-                toolStripComboBoxFrameRate.Items.Add(59.94.ToString(CultureInfo.CurrentCulture));
-                toolStripComboBoxFrameRate.Items.Add(60.ToString(CultureInfo.CurrentCulture));
+                foreach (var rate in FrameRateHelper.StandardRates)
+                {
+                    toolStripComboBoxFrameRate.Items.Add(rate.ToString(CultureInfo.CurrentCulture));
+                }
                 toolStripComboBoxFrameRate.Text = Configuration.Settings.General.DefaultFrameRate.ToString();
                 pictureBoxBookmark.Visible = false;
 
@@ -620,6 +634,7 @@ namespace Nikse.SubtitleEdit.Forms
                 audioVisualizer.OnParagraphRightClicked += AudioWaveform_OnParagraphRightClicked;
                 audioVisualizer.OnNonParagraphRightClicked += AudioWaveform_OnNonParagraphRightClicked;
                 audioVisualizer.OnSingleClick += AudioWaveform_OnSingleClick;
+                audioVisualizer.OnToggleSelection += ToggleClassicWaveformSelection;
                 audioVisualizer.OnPause += AudioWaveform_OnPause;
                 audioVisualizer.OnTimeChangedAndOffsetRest += AudioWaveform_OnTimeChangedAndOffsetRest;
                 audioVisualizer.OnZoomedChanged += AudioWaveform_OnZoomedChanged;
@@ -895,7 +910,7 @@ namespace Nikse.SubtitleEdit.Forms
                         selectIndices.Add(idx);
                         if (IsOriginalEditable && SubtitleListview1.IsOriginalTextColumnVisible)
                         {
-                            var original = Utilities.GetOriginalParagraph(idx + i + 1, p, _subtitleOriginal.Paragraphs);
+                            var original = ClassicOriginalForCurrent(idx + i + 1, p);
                             if (original == null)
                             {
                                 _subtitleOriginal.InsertParagraphInCorrectTimeOrder(new Paragraph(string.Empty, p.StartTime.TotalMilliseconds, p.EndTime.TotalMilliseconds));
@@ -961,6 +976,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void AudioWaveform_OnNonParagraphRightClicked(object sender, AudioVisualizer.ParagraphEventArgs e)
         {
+            var seconds = PositionWaveformContextMenu(e);
             SetClassicVoiceReferenceRange(null,false);
             addParagraphHereToolStripMenuItem.Visible = false;
             addParagraphAndPasteToolStripMenuItem.Visible = false;
@@ -976,7 +992,7 @@ namespace Nikse.SubtitleEdit.Forms
             toolStripSeparator6.Visible = false;
             toolStripMenuItemWaveformPlaySelection.Visible = false;
             toolStripSeparator23.Visible = false;
-            if (audioVisualizer.GetShotChangeIndex(e.Seconds) >= 0)
+            if (audioVisualizer.GetShotChangeIndex(seconds) >= 0)
             {
                 removeShotChangeToolStripMenuItem.Visible = true;
                 addShotChangeToolStripMenuItem.Visible = false;
@@ -987,17 +1003,19 @@ namespace Nikse.SubtitleEdit.Forms
                 addShotChangeToolStripMenuItem.Visible = true;
             }
 
-            var ms = e.Seconds * 1000.0;
+            var ms = seconds * 1000.0;
             var paragraphsHere = _subtitle.Paragraphs
                 .Count(p => ms > p.StartTime.TotalMilliseconds - 250 && p.EndTime.TotalMilliseconds > ms);
             insertNewSubtitleHereToolStripMenuItem.Visible = paragraphsHere == 0 && mediaPlayer.IsPaused;
 
-            _audioWaveformRightClickSeconds = e.Seconds;
-            contextMenuStripWaveform.Show(MousePosition.X, MousePosition.Y);
+            _audioWaveformRightClickSeconds = seconds;
+            contextMenuStripWaveform.Show(e.ContextMenuLocation ?? MousePosition);
         }
 
         private void ResetPlaySelection()
         {
+            _classicSubtitleEndPreview = false;
+            _classicSubtitleEndSeekTicks = 0;
             _endSeconds = -1;
             _playSelectionIndex = -1;
             _playSelectionIndexLoopStart = -1;
@@ -1050,6 +1068,11 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void AudioWaveform_OnTimeChangedAndOffsetRest(object sender, AudioVisualizer.ParagraphEventArgs e)
         {
+            if (IsClassicOriginalTiming && e.Paragraph != null && _subtitleOriginal.Paragraphs.Contains(e.Paragraph))
+            {
+                OffsetClassicOriginal(_subtitleOriginal.Paragraphs.IndexOf(e.Paragraph), e.Seconds, false);
+                return;
+            }
             if (mediaPlayer.VideoPlayer == null)
             {
                 return;
@@ -1060,15 +1083,8 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 if (IsOriginalEditable)
                 {
-                    index = _subtitleOriginal.GetIndex(e.Paragraph);
-                    if (index >= 0)
-                    {
-                        var current = Utilities.GetOriginalParagraph(index, e.Paragraph, _subtitle.Paragraphs);
-                        if (current != null)
-                        {
-                            index = _subtitle.Paragraphs.IndexOf(current);
-                        }
-                    }
+                    var originalIndex = _subtitleOriginal.GetIndex(e.Paragraph);
+                    index = ClassicOriginalSelectionMap().TryGetValue(originalIndex, out var workingIndex) ? workingIndex : -1;
                 }
                 else if (_subtitleOriginal != null && SubtitleListview1.IsOriginalTextColumnVisible)
                 {
@@ -1105,28 +1121,49 @@ namespace Nikse.SubtitleEdit.Forms
                 mediaPlayer.Pause();
             }
 
-            mediaPlayer.CurrentPosition = e.Seconds;
+            var seconds = SnapWaveformPosition(e.Seconds);
+            mediaPlayer.CurrentPosition = seconds;
 
-            int index = -1;
-            if (SubtitleListview1.SelectedIndices.Count > 0)
-            {
-                index = SubtitleListview1.SelectedIndices[0];
-            }
-
-            SetWaveformPosition(audioVisualizer.StartPositionSeconds, e.Seconds, index);
+            int index = FirstSelectedIndex;
+            SetWaveformPosition(audioVisualizer.StartPositionSeconds, seconds, index);
 
             if (Configuration.Settings.VideoControls.WaveformSingleClickSelect && e.Paragraph != null)
             {
-                SelectListViewIndexAndEnsureVisible(_subtitle.GetIndex(e.Paragraph));
+                if (IsClassicOriginalTiming && _subtitleOriginal.Paragraphs.Contains(e.Paragraph)) SelectClassicOriginalCue(_subtitleOriginal.GetIndex(e.Paragraph));
+                else SelectListViewIndexAndEnsureVisible(_subtitle.GetIndex(e.Paragraph));
             }
 
             timerWaveform?.Start();
         }
 
+        private double SnapWaveformPosition(double seconds)
+        {
+            var frameRate = _videoInfo?.FramesPerSecond ?? 0;
+            if (_waveModes?.SnapToFrames == true && frameRate > 0 && !double.IsInfinity(frameRate))
+            {
+                var offset = _classicFrameGridFile == _videoFileName ? _classicFrameGridOffsetSeconds : 0;
+                seconds = FrameNumberTime.Snap(seconds, 1.0 / frameRate, offset);
+            }
+
+            return Math.Max(0, seconds);
+        }
+
+        private double PositionWaveformContextMenu(AudioVisualizer.ParagraphEventArgs e)
+        {
+            var seconds = e.KeepPlayhead ? e.Seconds : SnapWaveformPosition(e.Seconds);
+            if (!e.KeepPlayhead && mediaPlayer.VideoPlayer != null && Math.Abs(mediaPlayer.CurrentPosition - seconds) > 0.0005)
+            {
+                mediaPlayer.CurrentPosition = seconds;
+                SetWaveformPosition(audioVisualizer.StartPositionSeconds, seconds, FirstSelectedIndex);
+            }
+
+            return seconds;
+        }
+
         private void AudioWaveform_OnParagraphRightClicked(object sender, AudioVisualizer.ParagraphEventArgs e)
         {
             SetClassicVoiceReferenceRange(e.Paragraph,false);
-            if (ModifierKeys == Keys.Control)
+            if (!e.KeyboardContextMenu && ModifierKeys == Keys.Control)
             {
                 // toggle selection
                 var idx = _subtitle.GetIndex(e.Paragraph);
@@ -1138,7 +1175,7 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
-            if ((ModifierKeys & Keys.Shift) != 0)
+            if (!e.KeyboardContextMenu && (ModifierKeys & Keys.Shift) != 0)
             {
                 // select range
                 var start = FirstSelectedIndex;
@@ -1160,7 +1197,8 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
-            SelectListViewIndexAndEnsureVisible(_subtitle.GetIndex(e.Paragraph));
+            if (IsClassicOriginalTiming && _subtitleOriginal.Paragraphs.Contains(e.Paragraph)) SelectClassicOriginalCue(_subtitleOriginal.GetIndex(e.Paragraph));
+                else SelectListViewIndexAndEnsureVisible(_subtitle.GetIndex(e.Paragraph));
 
             insertNewSubtitleHereToolStripMenuItem.Visible = false;
             addParagraphHereToolStripMenuItem.Visible = false;
@@ -1178,7 +1216,8 @@ namespace Nikse.SubtitleEdit.Forms
             toolStripSeparator6.Visible = true;
             toolStripMenuItemWaveformPlaySelection.Visible = true;
             toolStripSeparator23.Visible = true;
-            if (audioVisualizer.GetShotChangeIndex(e.Seconds) >= 0)
+            var seconds = PositionWaveformContextMenu(e);
+            if (audioVisualizer.GetShotChangeIndex(seconds) >= 0)
             {
                 removeShotChangeToolStripMenuItem.Visible = true;
                 addShotChangeToolStripMenuItem.Visible = false;
@@ -1189,8 +1228,8 @@ namespace Nikse.SubtitleEdit.Forms
                 addShotChangeToolStripMenuItem.Visible = true;
             }
 
-            _audioWaveformRightClickSeconds = e.Seconds;
-            contextMenuStripWaveform.Show(MousePosition.X, MousePosition.Y);
+            _audioWaveformRightClickSeconds = seconds;
+            contextMenuStripWaveform.Show(e.ContextMenuLocation ?? MousePosition);
         }
 
         private void RemoveShotChangeToolStripMenuItemClick(object sender, EventArgs e)
@@ -1224,7 +1263,7 @@ namespace Nikse.SubtitleEdit.Forms
                 var temp = new List<double>(audioVisualizer.ShotChanges);
                 temp.RemoveAt(idx);
                 audioVisualizer.ShotChanges = temp;
-                ShotChangeHelper.SaveShotChanges(_videoFileName, temp);
+                ShotChangeHelper.SaveShotChanges(_videoFileName, temp, _videoAudioTrackNumber);
             }
         }
 
@@ -1239,13 +1278,14 @@ namespace Nikse.SubtitleEdit.Forms
             list.Add(_audioWaveformRightClickSeconds.Value);
             list.Sort();
             audioVisualizer.ShotChanges = list;
-            ShotChangeHelper.SaveShotChanges(_videoFileName, list);
+            ShotChangeHelper.SaveShotChanges(_videoFileName, list, _videoAudioTrackNumber);
         }
 
         private void AudioWaveform_OnNewSelectionRightClicked(object sender, AudioVisualizer.ParagraphEventArgs e)
         {
             SetClassicVoiceReferenceRange(e.Paragraph,true);
-            SelectListViewIndexAndEnsureVisible(_subtitle.GetIndex(e.Paragraph));
+            if (IsClassicOriginalTiming && _subtitleOriginal.Paragraphs.Contains(e.Paragraph)) SelectClassicOriginalCue(_subtitleOriginal.GetIndex(e.Paragraph));
+                else SelectListViewIndexAndEnsureVisible(_subtitle.GetIndex(e.Paragraph));
 
             addParagraphHereToolStripMenuItem.Visible = true;
 
@@ -1289,11 +1329,13 @@ namespace Nikse.SubtitleEdit.Forms
                 removeShotChangeToolStripMenuItem.Text = LanguageSettings.Current.Waveform.RemoveShotChangesFromSelection;
             }
 
-            contextMenuStripWaveform.Show(MousePosition.X, MousePosition.Y);
+            _audioWaveformRightClickSeconds = PositionWaveformContextMenu(e);
+            contextMenuStripWaveform.Show(e.ContextMenuLocation ?? MousePosition);
         }
 
         private void AudioWaveform_OnStartTimeChanged(object sender, AudioVisualizer.ParagraphEventArgs e)
         {
+            if (HandleClassicOriginalWaveformTime(e)) return;
             if (e.Paragraph == null || e.BeforeParagraph == null)
             {
                 return;
@@ -1309,7 +1351,7 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
-            _subtitle.Paragraphs[index] = new Paragraph(e.BeforeParagraph);
+            _subtitle.Paragraphs[index] = new Paragraph(e.BeforeParagraph, false);
             MakeHistoryForUndo(string.Format(_language.VideoControls.BeforeChangingTimeInWaveformX, "#" + p.Number + " " + p.Text));
             _subtitle.Paragraphs[index] = p;
 
@@ -1321,7 +1363,7 @@ namespace Nikse.SubtitleEdit.Forms
             p.StartTime.TotalMilliseconds = e.Paragraph.StartTime.TotalMilliseconds;
             if (IsOriginalEditable)
             {
-                var original = Utilities.GetOriginalParagraph(index, e.BeforeParagraph, _subtitleOriginal.Paragraphs);
+                var original = ClassicOriginalForCurrent(index, e.BeforeParagraph);
                 if (original != null)
                 {
                     original.StartTime.TotalMilliseconds = e.Paragraph.StartTime.TotalMilliseconds;
@@ -1336,6 +1378,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void AudioWaveform_OnTimeChanged(object sender, AudioVisualizer.ParagraphEventArgs e)
         {
+            if (HandleClassicOriginalWaveformTime(e)) return;
             var paragraph = e.Paragraph;
             var beforeParagraph = e.BeforeParagraph ?? paragraph;
             if(_subtitleOriginal!=null && _subtitleOriginal.Paragraphs.Contains(paragraph) && !IsOriginalEditable)
@@ -1375,7 +1418,7 @@ namespace Nikse.SubtitleEdit.Forms
             if (index == _subtitleListViewIndex && _subtitleListViewIndex != -1)
             {
                 // Make history item for rollback (change paragraph back for history + change again)
-                _subtitle.Paragraphs[index] = new Paragraph(beforeParagraph);
+                _subtitle.Paragraphs[index] = new Paragraph(beforeParagraph, false);
                 MakeHistoryForUndoOnlyIfNotRecent(string.Format(_language.VideoControls.BeforeChangingTimeInWaveformX, "#" + paragraph.Number + " " + paragraph.Text));
                 _subtitle.Paragraphs[index] = paragraph;
                 _makeHistoryPaused = true;
@@ -1383,7 +1426,7 @@ namespace Nikse.SubtitleEdit.Forms
                 Paragraph original = null;
                 if (_subtitleOriginal != null && IsOriginalEditable && SubtitleListview1.IsOriginalTextColumnVisible)
                 {
-                    original = Utilities.GetOriginalParagraph(index, beforeParagraph, _subtitleOriginal.Paragraphs);
+                    original = ClassicOriginalForCurrent(index, beforeParagraph);
                 }
 
                 if (Configuration.Settings.General.UseTimeFormatHHMMSSFF)
@@ -1434,18 +1477,17 @@ namespace Nikse.SubtitleEdit.Forms
                 if (index >= 0)
                 {
                     // Make history item for rollback (change paragraph back for history + change again)
-                    _subtitleOriginal.Paragraphs[index] = new Paragraph(beforeParagraph);
+                    _subtitleOriginal.Paragraphs[index] = new Paragraph(beforeParagraph, false);
                     MakeHistoryForUndoOnlyIfNotRecent(string.Format(_language.VideoControls.BeforeChangingTimeInWaveformX, "#" + paragraph.Number + " " + paragraph.Text));
                     _subtitleOriginal.Paragraphs[index] = paragraph;
                     _makeHistoryPaused = true;
 
-                    var current = Utilities.GetOriginalParagraph(index, beforeParagraph, _subtitle.Paragraphs);
-                    if (current != null)
+                    if (ClassicOriginalSelectionMap().TryGetValue(index, out var workingIndex))
                     {
+                        index = workingIndex;
+                        var current = _subtitle.Paragraphs[index];
                         current.StartTime.TotalMilliseconds = paragraph.StartTime.TotalMilliseconds;
                         current.EndTime.TotalMilliseconds = paragraph.EndTime.TotalMilliseconds;
-
-                        index = _subtitle.GetIndex(current);
 
                         SubtitleListview1.SetStartTimeAndDurationBackground(index, paragraph, _subtitle.GetParagraphOrDefault(index + 1), _subtitle.GetParagraphOrDefault(index - 1));
 
@@ -1469,14 +1511,14 @@ namespace Nikse.SubtitleEdit.Forms
                 if (index >= 0)
                 {
                     // Make history item for rollback (change paragraph back for history + change again)
-                    _subtitle.Paragraphs[index] = new Paragraph(beforeParagraph);
+                    _subtitle.Paragraphs[index] = new Paragraph(beforeParagraph, false);
                     MakeHistoryForUndoOnlyIfNotRecent(string.Format(_language.VideoControls.BeforeChangingTimeInWaveformX, "#" + paragraph.Number + " " + paragraph.Text));
                     _subtitle.Paragraphs[index] = paragraph;
                     _makeHistoryPaused = true;
 
                     MovePrevNext(e, beforeParagraph, index);
 
-                    var original = Utilities.GetOriginalParagraph(index, beforeParagraph, _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(index, beforeParagraph);
                     if (original != null && IsOriginalEditable)
                     {
                         original.StartTime.TotalMilliseconds = paragraph.StartTime.TotalMilliseconds;
@@ -1491,7 +1533,7 @@ namespace Nikse.SubtitleEdit.Forms
                 if (index >= 0)
                 {
                     // Make history item for rollback (change paragraph back for history + change again)
-                    _subtitle.Paragraphs[index] = new Paragraph(beforeParagraph);
+                    _subtitle.Paragraphs[index] = new Paragraph(beforeParagraph, false);
                     MakeHistoryForUndoOnlyIfNotRecent(string.Format(_language.VideoControls.BeforeChangingTimeInWaveformX, "#" + paragraph.Number + " " + paragraph.Text));
                     _subtitle.Paragraphs[index] = paragraph;
                     _makeHistoryPaused = true;
@@ -1499,7 +1541,7 @@ namespace Nikse.SubtitleEdit.Forms
                     MovePrevNext(e, beforeParagraph, index);
                     if (_subtitleOriginal != null && IsOriginalEditable)
                     {
-                        var original = Utilities.GetOriginalParagraph(index, beforeParagraph, _subtitleOriginal.Paragraphs);
+                        var original = ClassicOriginalForCurrent(index, beforeParagraph);
                         if (original != null)
                         {
                             original.StartTime.TotalMilliseconds = paragraph.StartTime.TotalMilliseconds;
@@ -1572,7 +1614,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     if (_subtitleOriginal != null && IsOriginalEditable)
                     {
-                        var original = Utilities.GetOriginalParagraph(idx, oldParagraph, _subtitleOriginal.Paragraphs);
+                        var original = ClassicOriginalForCurrent(idx, oldParagraph);
                         if (original != null)
                         {
                             original.StartTime.TotalMilliseconds = p.StartTime.TotalMilliseconds;
@@ -1596,7 +1638,7 @@ namespace Nikse.SubtitleEdit.Forms
                         Paragraph originalPrev = null;
                         if (IsOriginalEditable)
                         {
-                            originalPrev = Utilities.GetOriginalParagraph(index - 1, prev, _subtitleOriginal.Paragraphs);
+                            originalPrev = ClassicOriginalForCurrent(index - 1, prev);
                         }
 
                         prev.EndTime.TotalMilliseconds = prev.EndTime.TotalMilliseconds + (e.Paragraph.StartTime.TotalMilliseconds - beforeParagraph.StartTime.TotalMilliseconds);
@@ -1626,7 +1668,7 @@ namespace Nikse.SubtitleEdit.Forms
                         Paragraph originalNext = null;
                         if (_subtitleOriginal != null && SubtitleListview1.IsOriginalTextColumnVisible)
                         {
-                            originalNext = Utilities.GetOriginalParagraph(index + 1, next, _subtitleOriginal.Paragraphs);
+                            originalNext = ClassicOriginalForCurrent(index + 1, next);
                         }
 
                         next.StartTime.TotalMilliseconds = next.StartTime.TotalMilliseconds + (e.Paragraph.EndTime.TotalMilliseconds - beforeParagraph.EndTime.TotalMilliseconds);
@@ -1657,7 +1699,8 @@ namespace Nikse.SubtitleEdit.Forms
             mediaPlayer.CurrentPosition = e.Seconds;
             if (e.Paragraph != null)
             {
-                SelectListViewIndexAndEnsureVisible(_subtitle.GetIndex(e.Paragraph));
+                if (IsClassicOriginalTiming && _subtitleOriginal.Paragraphs.Contains(e.Paragraph)) SelectClassicOriginalCue(_subtitleOriginal.GetIndex(e.Paragraph));
+                else SelectListViewIndexAndEnsureVisible(_subtitle.GetIndex(e.Paragraph));
             }
         }
 
@@ -1769,6 +1812,7 @@ namespace Nikse.SubtitleEdit.Forms
             InitializeClassicColumns();
             InitializeClassicGridSpelling();
             InitializeClassicCuePickers();
+            InitializeClassicEditor55();
             InitializeClassicExternalChanges();
             InitializeClassicFiveBlocks();
             InitializeClassicCustomShortcuts();
@@ -1977,6 +2021,14 @@ namespace Nikse.SubtitleEdit.Forms
             toolStripMenuItemEmptyGoToSourceView.Text = _language.Menu.ContextMenu.GoToSourceView;
             toolStripMenuItemInsertBefore.Text = _language.Menu.ContextMenu.InsertBefore;
             toolStripMenuItemInsertAfter.Text = _language.Menu.ContextMenu.InsertAfter;
+            if (_classicDuplicateSelected == null && toolStripMenuItemInsertAfter.Owner is ToolStrip strip)
+            {
+                _classicDuplicateSelected = new ToolStripMenuItem();
+                _classicDuplicateSelected.Click += (_, _) => DuplicateClassicSelection();
+                strip.Items.Insert(strip.Items.IndexOf(toolStripMenuItemInsertAfter) + 1, _classicDuplicateSelected);
+            }
+            if (_classicDuplicateSelected != null)
+                _classicDuplicateSelected.Text = ClassicLocalization.Text("Дублировать выбранные строки", "Duplicate selected lines");
             toolStripMenuItemInsertSubtitle.Text = _language.Menu.ContextMenu.InsertSubtitleAfter;
 
             toolStripMenuItemCopySourceText.Text = _language.Menu.ContextMenu.CopyToClipboard;
@@ -2054,6 +2106,15 @@ namespace Nikse.SubtitleEdit.Forms
             cutToolStripMenuItem1.Text = _language.Menu.ContextMenu.Cut;
             copyToolStripMenuItem1.Text = _language.Menu.ContextMenu.Copy;
             pasteToolStripMenuItem1.Text = _language.Menu.ContextMenu.Paste;
+            const string pasteWrappedName = "classicPasteAndAutoBreak";
+            var pasteWrapped = contextMenuStripTextBoxListView.Items[pasteWrappedName];
+            if (pasteWrapped == null)
+            {
+                pasteWrapped = new ToolStripMenuItem { Name = pasteWrappedName };
+                pasteWrapped.Click += (s, e) => PasteWrappedSubtitleText(GetFocusedTextBox(), true);
+                contextMenuStripTextBoxListView.Items.Insert(contextMenuStripTextBoxListView.Items.IndexOf(pasteToolStripMenuItem1) + 1, pasteWrapped);
+            }
+            pasteWrapped.Text = ClassicTextTools.L("Вставить и расставить переносы", "Paste and auto-break");
             deleteToolStripMenuItem1.Text = _language.Menu.ContextMenu.Delete;
             selectAllToolStripMenuItem1.Text = _language.Menu.ContextMenu.SelectAll;
             toolStripMenuItemSplitTextAtCursor.Text = _language.Menu.ContextMenu.SplitLineAtCursorPosition;
@@ -2091,14 +2152,25 @@ namespace Nikse.SubtitleEdit.Forms
 
             // main controls
             SubtitleListview1.InitializeLanguage(_languageGeneral, Configuration.Settings);
+            SubtitleListview1.AccessibleName = ClassicEditor55Settings.L("Список субтитров", "Subtitle list");
             toolStripLabelSubtitleFormat.Text = _language.Controls.SubtitleFormat;
             toolStripLabelEncoding.Text = _language.Controls.FileEncoding;
             toolStripLabelFrameRate.Text = _languageGeneral.FrameRate;
             labelStartTime.Text = _languageGeneral.StartTime;
             labelDuration.Text = _languageGeneral.Duration;
             labelText.Text = _languageGeneral.Text;
+            timeUpDownStartTime.AccessibleName = labelStartTime.Text;
+            numericUpDownDuration.AccessibleName = labelDuration.Text;
+            numericUpDownLayer.AccessibleName = _languageGeneral.Layer;
+            textBoxListViewText.AccessibleName = labelText.Text;
             UpdateListViewTextInfo(labelTextLineLengths, labelSingleLine, labelSingleLinePixels, labelTextLineTotal, labelCharactersPerSecond, _subtitle?.GetParagraphOrDefault(_subtitleListViewIndex), textBoxListViewText);
             labelOriginalText.Text = _languageGeneral.OriginalText;
+            textBoxListViewTextOriginal.AccessibleName = labelOriginalText.Text;
+            foreach (var editor in new Control[] { timeUpDownStartTime, numericUpDownDuration, numericUpDownLayer, textBoxListViewText, textBoxListViewTextOriginal })
+            {
+                foreach (var input in editor.Controls.OfType<TextBoxBase>())
+                    input.AccessibleName = editor.AccessibleName;
+            }
             UpdateListViewTextInfo(labelTextOriginalLineLengths, labelOriginalSingleLine, labelOriginalSingleLinePixels, labelTextOriginalLineTotal, labelOriginalCharactersPerSecond, _subtitleOriginal?.GetParagraphOrDefault(_subtitleListViewIndex), textBoxListViewTextOriginal);
             buttonPrevious.Text = _language.Controls.Previous;
             buttonNext.Text = _language.Controls.Next;
@@ -2233,11 +2305,16 @@ namespace Nikse.SubtitleEdit.Forms
         {
             var oldFormat = _currentSubtitleFormat;
             comboBoxSubtitleFormats.SelectedIndexChanged -= ComboBoxSubtitleFormatsSelectedIndexChanged;
-            _currentSubtitleFormat = null;
-            UiUtil.InitializeSubtitleFormatComboBox(comboBoxSubtitleFormats.ComboBox, subtitleFormat.FriendlyName);
-            _currentSubtitleFormat = GetCurrentSubtitleFormat();
-            MakeFormatChange(oldFormat, _currentSubtitleFormat);
-            comboBoxSubtitleFormats.SelectedIndexChanged += ComboBoxSubtitleFormatsSelectedIndexChanged;
+            try
+            {
+                UiUtil.InitializeSubtitleFormatComboBox(comboBoxSubtitleFormats.ComboBox, subtitleFormat.FriendlyName);
+                _currentSubtitleFormat = Utilities.GetSubtitleFormatByFriendlyName(comboBoxSubtitleFormats.SelectedItem.ToString());
+            }
+            finally
+            {
+                comboBoxSubtitleFormats.SelectedIndexChanged += ComboBoxSubtitleFormatsSelectedIndexChanged;
+            }
+            MakeFormatChange(_currentSubtitleFormat, oldFormat);
         }
 
         private void MakeFormatChange(SubtitleFormat currentSubtitleFormat, SubtitleFormat oldFormat)
@@ -2249,6 +2326,7 @@ namespace Nikse.SubtitleEdit.Forms
                 format = new SubRip();
             }
 
+            NikseTimeUpDown.MaxInputTotalMilliseconds = format.MaxTimeCodeTotalMilliseconds;
             var formatType = format.GetType();
 
             _oldSubtitleFormat = oldFormat;
@@ -2527,6 +2605,7 @@ namespace Nikse.SubtitleEdit.Forms
         {
             _lastAutoSave = Stopwatch.GetTimestamp() + 1009000;
             var currentSubtitleHash = GetFastSubtitleHash();
+            var encodingWarnings = new List<string>();
             if (_changeSubtitleHash != currentSubtitleHash && _lastDoNotPrompt != currentSubtitleHash && _subtitle?.Paragraphs.Count > 0)
             {
                 if (string.IsNullOrEmpty(_fileName) || _converted)
@@ -2534,12 +2613,17 @@ namespace Nikse.SubtitleEdit.Forms
                     return;
                 }
 
-                SaveSubtitle(GetCurrentSubtitleFormat(), false, true);
+                SaveSubtitle(GetCurrentSubtitleFormat(), autoSaveEncodingWarnings: encodingWarnings);
             }
 
-            if (!string.IsNullOrEmpty(_subtitleOriginalFileName) && Configuration.Settings.General.AllowEditOfOriginalSubtitle)
+            if (!string.IsNullOrEmpty(_subtitleOriginalFileName) && CanClassicEditOriginal)
             {
-                SaveOriginalSubtitle(GetCurrentSubtitleFormat(), true);
+                SaveOriginalSubtitle(null, encodingWarnings);
+            }
+
+            if (encodingWarnings.Count > 0)
+            {
+                ShowStatus(string.Join(" | ", encodingWarnings));
             }
 
             _lastAutoSave = Stopwatch.GetTimestamp();
@@ -2568,27 +2652,9 @@ namespace Nikse.SubtitleEdit.Forms
                 {
                     if (string.IsNullOrEmpty(_fileName))
                     {
-                        if (!string.IsNullOrEmpty(openFileDialog1.InitialDirectory))
-                        {
-                            saveFileDialog1.InitialDirectory = openFileDialog1.InitialDirectory;
-                        }
-
-                        saveFileDialog1.Title = _language.SaveSubtitleAs;
-                        if (saveFileDialog1.ShowDialog(this) == DialogResult.OK)
-                        {
-                            openFileDialog1.InitialDirectory = saveFileDialog1.InitialDirectory;
-                            _fileName = saveFileDialog1.FileName;
-                            SetTitle();
-                            Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte);
-                            Configuration.Settings.Save();
-                        }
-                        else
-                        {
-                            return false;
-                        }
+                        if (FileSaveAs(false) != DialogResult.OK) return false;
                     }
-
-                    if (SaveSubtitle(GetCurrentSubtitleFormat()) != DialogResult.OK)
+                    else if (SaveSubtitle(GetCurrentSubtitleFormat()) != DialogResult.OK)
                     {
                         return false;
                     }
@@ -2600,8 +2666,22 @@ namespace Nikse.SubtitleEdit.Forms
 
         private bool ContinueNewOrExitOriginal()
         {
-            if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0 && _changeOriginalSubtitleHash != GetFastSubtitleOriginalHash())
+            if (IsOriginalEditable && _subtitleOriginal != null && _changeOriginalSubtitleHash != GetFastSubtitleOriginalHash())
             {
+                if (!HasOriginalText)
+                {
+                    var discard = ClassicLocalization.Text(
+                        "В исходных субтитрах не осталось текста. Отбросить изменения?",
+                        "The original subtitle has no text left. Discard the changes?");
+                    if (System.Windows.Forms.MessageBox.Show(this, discard, Title, MessageBoxButtons.YesNo, MessageBoxIcon.Exclamation, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                    {
+                        return false;
+                    }
+
+                    _lastDoNotPrompt = GetFastSubtitleHash();
+                    return true;
+                }
+
                 string promptText = _language.SaveChangesToUntitledOriginal;
                 if (!string.IsNullOrEmpty(_subtitleOriginalFileName))
                 {
@@ -2619,24 +2699,9 @@ namespace Nikse.SubtitleEdit.Forms
                 {
                     if (string.IsNullOrEmpty(_subtitleOriginalFileName))
                     {
-                        if (!string.IsNullOrEmpty(openFileDialog1.InitialDirectory))
-                        {
-                            saveFileDialog1.InitialDirectory = openFileDialog1.InitialDirectory;
-                        }
-
-                        saveFileDialog1.Title = _language.SaveOriginalSubtitleAs;
-                        if (saveFileDialog1.ShowDialog(this) == DialogResult.OK)
-                        {
-                            openFileDialog1.InitialDirectory = saveFileDialog1.InitialDirectory;
-                            _subtitleOriginalFileName = saveFileDialog1.FileName;
-                        }
-                        else
-                        {
-                            return false;
-                        }
+                        if (FileSaveOriginalAs() != DialogResult.OK) return false;
                     }
-
-                    if (SaveOriginalSubtitle(GetCurrentSubtitleFormat()) != DialogResult.OK)
+                    else if (SaveOriginalSubtitle(null) != DialogResult.OK)
                     {
                         return false;
                     }
@@ -2760,7 +2825,7 @@ namespace Nikse.SubtitleEdit.Forms
                         selectedLines.Paragraphs.Add(p);
                         if (selectedLinesOriginal != null)
                         {
-                            var original = Utilities.GetOriginalParagraph(index, p, _subtitleOriginal.Paragraphs);
+                            var original = ClassicOriginalForCurrent(index, p);
                             if (original != null)
                             {
                                 selectedLinesOriginal.Paragraphs.Add(original);
@@ -2874,17 +2939,9 @@ namespace Nikse.SubtitleEdit.Forms
             if (rfe != null)
             {
                 OpenRecentFile(rfe);
-                GotoSubPosAndPause();
                 SubtitleListview1.EndUpdate();
                 SetRecentIndices(rfe);
-                if (!string.IsNullOrEmpty(rfe.VideoFileName))
-                {
-                    var p = _subtitle.GetParagraphOrDefault(rfe.FirstSelectedIndex);
-                    if (p != null)
-                    {
-                        mediaPlayer.CurrentPosition = p.StartTime.TotalSeconds;
-                    }
-                }
+                RestoreLegacyVideoPosition(rfe);
 
                 _openFileDialogOn = false;
                 return true;
@@ -2897,7 +2954,7 @@ namespace Nikse.SubtitleEdit.Forms
         {
             get
             {
-                if (double.TryParse(toolStripComboBoxFrameRate.Text, out var f))
+                if (FrameRateHelper.TryParseTypedFrameRate(toolStripComboBoxFrameRate.Text, out var f))
                 {
                     return f;
                 }
@@ -2922,7 +2979,7 @@ namespace Nikse.SubtitleEdit.Forms
             OpenSubtitle(fileName, encoding, videoFileName, audioTrack, originalFileName, false);
         }
 
-        private void OpenSubtitle(string fileName, Encoding encoding, string videoFileName, int audioTrack, string originalFileName, bool updateRecentFile)
+        private void OpenSubtitle(string fileName, Encoding encoding, string videoFileName, int audioTrack, string originalFileName, bool updateRecentFile, RecentFileEntry restored = null)
         {
             if (!File.Exists(fileName))
             {
@@ -2939,13 +2996,14 @@ namespace Nikse.SubtitleEdit.Forms
             _lastAutoSave = Stopwatch.GetTimestamp();
             bool videoFileLoaded = false;
             _formatManuallyChanged = false;
+            _preserveCurrentSaveFormat = false;
             var file = new FileInfo(fileName);
             var ext = file.Extension.ToLowerInvariant();
 
             // save last first visible index + first selected index from listview
             if (_fileName != null && updateRecentFile)
             {
-                Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte);
+                Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte, preserveMedia: !IsVideoVisible);
             }
 
             Configuration.Settings.General.CurrentVideoOffsetInMs = 0;
@@ -3287,7 +3345,12 @@ namespace Nikse.SubtitleEdit.Forms
 
             ShowHideTextBasedFeatures(format);
 
-            bool justConverted = false;
+            bool justConverted = format != null && (ext == ".doc" || ext == ".docx");
+            if (format == null && ext == ".docx")
+            {
+                ShowUnknownSubtitle(fileName);
+                return;
+            }
 
             if (ext == ".m2ts" || ext == ".textst")
             {
@@ -4089,6 +4152,7 @@ namespace Nikse.SubtitleEdit.Forms
                     {
                         if (!string.IsNullOrEmpty(videoFileName) && File.Exists(videoFileName))
                         {
+                            _restoredVideo = (videoFileName, RestoredStartSeconds(_subtitle, restored, Configuration.Settings.General.RememberSelectedLine));
                             OpenVideo(videoFileName, audioTrack);
                         }
                         else if (!string.IsNullOrEmpty(fileName))
@@ -4280,7 +4344,7 @@ namespace Nikse.SubtitleEdit.Forms
                     audioVisualizer.ShotChanges = new List<double>();
                     audioVisualizer.Chapters = Array.Empty<MatroskaChapter>();
 
-                    Configuration.Settings.RecentFiles.Add(fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte);
+                    Configuration.Settings.RecentFiles.Add(fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte, preserveMedia: !IsVideoVisible);
                     Configuration.Settings.Save();
                     UpdateRecentFilesUI();
                     _fileName = fileName;
@@ -4430,7 +4494,7 @@ namespace Nikse.SubtitleEdit.Forms
                 audioVisualizer.ShotChanges = seJob.ShotChanges;
                 var dir = Configuration.ShotChangesDirectory.TrimEnd(Path.DirectorySeparatorChar);
                 var shotChangesFileName = Path.Combine(dir, $"{seJob.VideoHash}.shotchanges");
-                ShotChangeHelper.SaveShotChanges(shotChangesFileName, audioVisualizer.ShotChanges);
+                ShotChangeHelper.SaveShotChanges(shotChangesFileName, audioVisualizer.ShotChanges, _videoAudioTrackNumber);
             }
 
             if (seJob.Rules != null)
@@ -4442,6 +4506,7 @@ namespace Nikse.SubtitleEdit.Forms
                     p.SubtitleMinimumDisplayMilliseconds == seJob.Rules.SubtitleMinimumDisplayMilliseconds &&
                     p.SubtitleMaximumDisplayMilliseconds == seJob.Rules.SubtitleMaximumDisplayMilliseconds &&
                     p.MinimumMillisecondsBetweenLines == seJob.Rules.MinimumMillisecondsBetweenLines &&
+                    p.MinimumFramesBetweenLines == seJob.Rules.MinimumFramesBetweenLines &&
                     p.SubtitleMaximumWordsPerMinute == seJob.Rules.SubtitleMaximumWordsPerMinute &&
                     p.SubtitleOptimalCharactersPerSeconds == seJob.Rules.SubtitleOptimalCharactersPerSeconds);
                 if (profile == null)
@@ -4461,6 +4526,7 @@ namespace Nikse.SubtitleEdit.Forms
                         SubtitleMinimumDisplayMilliseconds = seJob.Rules.SubtitleMinimumDisplayMilliseconds,
                         SubtitleMaximumDisplayMilliseconds = seJob.Rules.SubtitleMaximumDisplayMilliseconds,
                         MinimumMillisecondsBetweenLines = seJob.Rules.MinimumMillisecondsBetweenLines,
+                        MinimumFramesBetweenLines = seJob.Rules.MinimumFramesBetweenLines,
                         SubtitleMaximumWordsPerMinute = seJob.Rules.SubtitleMaximumWordsPerMinute,
                         SubtitleOptimalCharactersPerSeconds = seJob.Rules.SubtitleOptimalCharactersPerSeconds
                     };
@@ -4509,6 +4575,7 @@ namespace Nikse.SubtitleEdit.Forms
             g.SubtitleMinimumDisplayMilliseconds = seJob.Rules.SubtitleMinimumDisplayMilliseconds;
             g.SubtitleMaximumDisplayMilliseconds = seJob.Rules.SubtitleMaximumDisplayMilliseconds;
             g.MinimumMillisecondsBetweenLines = seJob.Rules.MinimumMillisecondsBetweenLines;
+            g.MinimumFramesBetweenLines = seJob.Rules.MinimumFramesBetweenLines;
             g.SubtitleMaximumWordsPerMinute = (double)seJob.Rules.SubtitleMaximumWordsPerMinute;
             g.SubtitleOptimalCharactersPerSeconds = (double)seJob.Rules.SubtitleOptimalCharactersPerSeconds;
         }
@@ -4557,10 +4624,7 @@ namespace Nikse.SubtitleEdit.Forms
                     FileNew();
                     _subtitle.Paragraphs.Clear();
                     SetCurrentFormat(Configuration.Settings.General.DefaultSubtitleFormat);
-                    foreach (var p in formSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(formSubOcr);
 
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -4590,10 +4654,7 @@ namespace Nikse.SubtitleEdit.Forms
                     FileNew();
                     _subtitle.Paragraphs.Clear();
                     SetCurrentFormat(Configuration.Settings.General.DefaultSubtitleFormat);
-                    foreach (var p in formSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(formSubOcr);
 
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -4624,10 +4685,7 @@ namespace Nikse.SubtitleEdit.Forms
                     _subtitle.Paragraphs.Clear();
                     _subtitle.OriginalFormat = format;
                     SetCurrentFormat(Configuration.Settings.General.DefaultSubtitleFormat);
-                    foreach (var p in formSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(formSubOcr);
 
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -4658,10 +4716,7 @@ namespace Nikse.SubtitleEdit.Forms
                     _subtitle.Paragraphs.Clear();
                     _subtitle.OriginalFormat = format;
                     SetCurrentFormat(Configuration.Settings.General.DefaultSubtitleFormat);
-                    foreach (var p in formSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(formSubOcr);
 
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -4687,10 +4742,7 @@ namespace Nikse.SubtitleEdit.Forms
                     FileNew();
                     _subtitle.Paragraphs.Clear();
                     SetCurrentFormat(Configuration.Settings.General.DefaultSubtitleFormat);
-                    foreach (var p in formSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(formSubOcr);
 
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -4719,10 +4771,7 @@ namespace Nikse.SubtitleEdit.Forms
                     FileNew();
                     _subtitle.Paragraphs.Clear();
                     SetCurrentFormat(Configuration.Settings.General.DefaultSubtitleFormat);
-                    foreach (var p in formSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(formSubOcr);
 
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -4748,10 +4797,7 @@ namespace Nikse.SubtitleEdit.Forms
                     FileNew();
                     _subtitle.Paragraphs.Clear();
                     SetCurrentFormat(Configuration.Settings.General.DefaultSubtitleFormat);
-                    foreach (var p in formSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(formSubOcr);
 
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -4893,7 +4939,7 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 if (!string.IsNullOrEmpty(_fileName) && !_converted)
                 {
-                    Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte);
+                    Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte, preserveMedia: !IsVideoVisible);
                 }
 
                 RecentFileEntry rfe = null;
@@ -4919,6 +4965,9 @@ namespace Nikse.SubtitleEdit.Forms
                     }
                 }
 
+                if (!IsVideoVisible && !Configuration.Settings.General.DisableVideoAutoLoading &&
+                    !string.IsNullOrEmpty(rfe?.VideoFileName) && File.Exists(rfe.VideoFileName) && !EnsureSelectedVideoLayout())
+                    return;
                 CheckSecondSubtitleReset();
                 SubtitleListview1.BeginUpdate();
                 if (rfe == null)
@@ -4934,23 +4983,24 @@ namespace Nikse.SubtitleEdit.Forms
                     Interlocked.Decrement(ref _openSaveCounter);
                 }
 
-                GotoSubPosAndPause();
                 SetRecentIndices(rfe);
                 SubtitleListview1.EndUpdate();
-                if (rfe != null && !string.IsNullOrEmpty(rfe.VideoFileName))
-                {
-                    var p = _subtitle.GetParagraphOrDefault(rfe.FirstSelectedIndex);
-                    if (p != null)
-                    {
-                        mediaPlayer.CurrentPosition = p.StartTime.TotalSeconds;
-                    }
-                }
+                RestoreLegacyVideoPosition(rfe);
             }
+        }
+
+        private (string Path, double Seconds) _restoredVideo;
+
+        private static double RestoredStartSeconds(Subtitle subtitle, RecentFileEntry entry, bool remember)
+        {
+            if (!remember || entry == null || entry.FirstSelectedIndex < 0 ||
+                entry.FirstSelectedIndex >= subtitle.Paragraphs.Count) return 0;
+            return Math.Max(0, (subtitle.Paragraphs[entry.FirstSelectedIndex].StartTime.TotalMilliseconds - entry.VideoOffsetInMs) / 1000.0);
         }
 
         private void OpenRecentFile(RecentFileEntry rfe)
         {
-            OpenSubtitle(rfe.FileName, null, rfe.VideoFileName, rfe.AudioTrack, rfe.OriginalFileName, false);
+            OpenSubtitle(rfe.FileName, null, rfe.VideoFileName, rfe.AudioTrack, rfe.OriginalFileName, false, rfe);
             Configuration.Settings.General.CurrentVideoOffsetInMs = rfe.VideoOffsetInMs;
             if (rfe.VideoOffsetInMs != 0)
             {
@@ -4982,7 +5032,7 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             if (!Configuration.Settings.General.DisableVideoAutoLoading &&
-                rfe.VideoFileName != null && rfe.VideoFileName.StartsWith("http", StringComparison.OrdinalIgnoreCase) &&
+                IsVideoVisible && rfe.VideoFileName != null && rfe.VideoFileName.StartsWith("http", StringComparison.OrdinalIgnoreCase) &&
                 Configuration.IsRunningOnWindows)
             {
                 var isMpvAvailable = LibMpvDynamic.IsInstalled;
@@ -4994,6 +5044,15 @@ namespace Nikse.SubtitleEdit.Forms
                     OpenVideoFromUrl(rfe.VideoFileName);
                 }
             }
+        }
+
+        private void RestoreLegacyVideoPosition(RecentFileEntry entry)
+        {
+            if (string.IsNullOrEmpty(entry?.VideoFileName) || !Configuration.Settings.General.RememberSelectedLine ||
+                entry.FirstSelectedIndex < 0 || entry.FirstSelectedIndex >= _subtitle.Paragraphs.Count ||
+                mediaPlayer.VideoPlayer is LibMpvDynamic) return;
+            GotoSubPosAndPause();
+            mediaPlayer.SeekToSubtitleStart(_subtitle.Paragraphs[entry.FirstSelectedIndex].StartTime.TotalSeconds);
         }
 
         private void GotoSubPosAndPause()
@@ -5075,8 +5134,8 @@ namespace Nikse.SubtitleEdit.Forms
         private DialogResult FileSaveAs(bool allowUsingDefaultOrLastSaveAsFormat)
         {
             var oldFormat = GetCurrentSubtitleFormat();
-            SubtitleFormat currentFormat = null;
-            if (allowUsingDefaultOrLastSaveAsFormat)
+            SubtitleFormat currentFormat = _preserveCurrentSaveFormat ? oldFormat : null;
+            if (allowUsingDefaultOrLastSaveAsFormat && !_preserveCurrentSaveFormat)
             {
                 if (!string.IsNullOrEmpty(Configuration.Settings.General.DefaultSaveAsFormat))
                 {
@@ -5128,7 +5187,10 @@ namespace Nikse.SubtitleEdit.Forms
 
             if (!string.IsNullOrWhiteSpace(_fileName) && Configuration.Settings.General.SaveAsUseFileNameFrom.Equals("file", StringComparison.OrdinalIgnoreCase))
             {
-                saveFileDialog1.FileName = Utilities.GetFileNameWithoutExtension(_fileName) + suffix;
+                var stem = Utilities.GetFileNameWithoutExtension(_fileName);
+                saveFileDialog1.FileName = suffix.StartsWith(".", StringComparison.Ordinal) && Configuration.Settings.General.TranslationAutoSuffixDefault.StartsWith("<", StringComparison.Ordinal)
+                    ? SubtitleFileNameLanguage.Parse(stem, includeEnglishNames: true).ForTranslation(suffix.Substring(1))
+                    : stem + suffix;
                 saveFileDialog1.InitialDirectory = Path.GetDirectoryName(_fileName);
             }
             else if (!string.IsNullOrWhiteSpace(_subtitleOriginalFileName) && Configuration.Settings.General.SaveAsUseFileNameFrom.Equals("file", StringComparison.OrdinalIgnoreCase))
@@ -5145,7 +5207,20 @@ namespace Nikse.SubtitleEdit.Forms
             }
             else if (!string.IsNullOrEmpty(_videoFileName) && Configuration.Settings.General.SaveAsUseFileNameFrom.Equals("video", StringComparison.OrdinalIgnoreCase))
             {
-                saveFileDialog1.FileName = Utilities.GetFileNameWithoutExtension(_videoFileName) + suffix;
+                var videoStem = Utilities.GetFileNameWithoutExtension(_videoFileName);
+                var subtitleStem = Utilities.GetFileNameWithoutExtension(_fileName ?? string.Empty);
+                var anchored = SubtitleFileNameLanguage.ParseForVideoTitle(subtitleStem, videoStem);
+                if (anchored != null)
+                {
+                    saveFileDialog1.FileName = suffix.StartsWith(".", StringComparison.Ordinal) &&
+                        Configuration.Settings.General.TranslationAutoSuffixDefault.StartsWith("<", StringComparison.Ordinal)
+                        ? anchored.ForTranslation(suffix.Substring(1))
+                        : subtitleStem + suffix;
+                }
+                else
+                {
+                    saveFileDialog1.FileName = videoStem + suffix;
+                }
                 saveFileDialog1.InitialDirectory = Path.GetDirectoryName(_videoFileName);
             }
             else if (!string.IsNullOrWhiteSpace(_fileName))
@@ -5175,6 +5250,16 @@ namespace Nikse.SubtitleEdit.Forms
                 saveFileDialog1.FileName = string.Empty;
             }
 
+            var languageMode = Configuration.Settings.General.SaveAsAppendLanguageCode;
+            if (saveFileDialog1.FileName.Length > 0 && languageMode != SaveAsLanguageAppendType.None)
+            {
+                var stem = saveFileDialog1.FileName;
+                var videoStem = Utilities.GetFileNameWithoutExtension(_videoFileName ?? string.Empty);
+                var fromVideo = !string.IsNullOrEmpty(videoStem) && Configuration.Settings.General.SaveAsUseFileNameFrom.Equals("video", StringComparison.OrdinalIgnoreCase);
+                var language = LanguageAutoDetect.AutoDetectGoogleLanguageOrNull(_subtitle);
+                saveFileDialog1.FileName = SubtitleFileNameLanguage.ApplySaveAsLanguage(stem, language, languageMode, fromVideo ? videoStem : null);
+            }
+
             if (!string.IsNullOrEmpty(saveFileDialog1.FileName) &&
                 saveFileDialog1.FileName.Contains('.') &&
                 !saveFileDialog1.FileName.EndsWith(currentFormat.Extension, StringComparison.OrdinalIgnoreCase))
@@ -5201,13 +5286,13 @@ namespace Nikse.SubtitleEdit.Forms
                 MakeHistoryForUndo(_language.Menu.File.SaveAs);
 
                 int index = 0;
-                foreach (SubtitleFormat format in SubtitleFormat.AllSubtitleFormats)
+                foreach (SubtitleFormat format in UiUtil.GetSaveDialogFormats())
                 {
                     if (saveFileDialog1.FilterIndex == index + 1)
                     {
                         // only allow current extension or ".txt"
                         string ext = Path.GetExtension(_fileName).ToLowerInvariant();
-                        bool extOk = ext.Equals(format.Extension, StringComparison.OrdinalIgnoreCase) || format.AlternateExtensions.Contains(ext) || ext == ".txt";
+                        bool extOk = ext.Equals(format.Extension, StringComparison.OrdinalIgnoreCase) || format.AlternateExtensions.Contains(ext);
                         if (!extOk)
                         {
                             if (_fileName.EndsWith('.'))
@@ -5230,7 +5315,7 @@ namespace Nikse.SubtitleEdit.Forms
                         {
                             Configuration.Settings.General.LastSaveAsFormat = format.Name;
                             SetCurrentFormat(format);
-                            Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte);
+                            Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte, preserveMedia: !IsVideoVisible);
                             Configuration.Settings.Save();
                             UpdateRecentFilesUI();
                             _changeSubtitleHash = GetFastSubtitleHash();
@@ -5253,8 +5338,9 @@ namespace Nikse.SubtitleEdit.Forms
             return result;
         }
 
-        private DialogResult SaveSubtitle(SubtitleFormat format, bool useNewLineWithOnly0A = false, bool skipPrompts = false)
+        private DialogResult SaveSubtitle(SubtitleFormat format, bool useNewLineWithOnly0A = false, List<string> autoSaveEncodingWarnings = null)
         {
+            var skipPrompts = autoSaveEncodingWarnings != null;
             if (string.IsNullOrEmpty(_fileName) || _converted)
             {
                 return FileSaveAs(_converted && !_formatManuallyChanged);
@@ -5265,6 +5351,8 @@ namespace Nikse.SubtitleEdit.Forms
             try
             {
                 var sub = GetSaveSubtitle(_subtitle);
+                var snapshotHash = GetFastSubtitleHash();
+                if (!ConfirmClassicFormatLimitsBeforeSave(sub, format, autoSaveEncodingWarnings)) return DialogResult.Cancel;
 
                 if (format != null && !format.IsTextBased)
                 {
@@ -5278,8 +5366,8 @@ namespace Nikse.SubtitleEdit.Forms
 
                         if (ebu.Save(_fileName, sub, !_saveAsCalled, header))
                         {
-                            _changeSubtitleHash = GetFastSubtitleHash();
-                            Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte);
+                            _changeSubtitleHash = snapshotHash;
+                            Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte, preserveMedia: !IsVideoVisible);
                             Configuration.Settings.Save();
                         }
                     }
@@ -5305,20 +5393,6 @@ namespace Nikse.SubtitleEdit.Forms
                 // Seungki end
 
                 var currentEncoding = GetCurrentEncoding();
-                bool isUnicode = currentEncoding.Equals(Encoding.Unicode) || currentEncoding.Equals(Encoding.UTF32) || currentEncoding.Equals(Encoding.GetEncoding(12001)) || currentEncoding.Equals(Encoding.UTF7) || currentEncoding.Equals(Encoding.UTF8);
-                if (!isUnicode)
-                {
-                    if (!skipPrompts && currentEncoding.GetString(currentEncoding.GetBytes(allText)) != allText)
-                    {
-                        if (MessageBox.Show(string.Format(_language.UnicodeMusicSymbolsAnsiWarning), Title, MessageBoxButtons.YesNoCancel) != DialogResult.Yes)
-                        {
-                            return DialogResult.No;
-                        }
-                    }
-
-                    allText = allText.NormalizeUnicode(currentEncoding);
-                }
-
                 bool containsNegativeTime = false;
                 var negativeTimeLines = new List<string>();
                 foreach (var p in sub.Paragraphs)
@@ -5385,7 +5459,7 @@ namespace Nikse.SubtitleEdit.Forms
                     currentEncoding = Encoding.Unicode;
                 }
 
-                if (Configuration.Settings.General.ShowFormatRequiresUtf8Warning && !currentEncoding.Equals(Encoding.UTF8) &&
+                if (!skipPrompts && Configuration.Settings.General.ShowFormatRequiresUtf8Warning && !currentEncoding.Equals(Encoding.UTF8) &&
                     (formatType == typeof(DCinemaInterop) || formatType == typeof(DCinemaSmpte2007) ||
                      formatType == typeof(DCinemaSmpte2010) || formatType == typeof(DCinemaSmpte2014)))
                 {
@@ -5409,58 +5483,53 @@ namespace Nikse.SubtitleEdit.Forms
                     }
                 }
 
+                var forcesUtf8WithoutBom = formatType == typeof(ItunesTimedText) || formatType == typeof(ScenaristClosedCaptions) || formatType == typeof(ScenaristClosedCaptionsDropFrame);
+                var allowsUtf8 = format.Extension != ".rtf" && formatType != typeof(ProjectionSubtitleList);
+                var previousEncoding = currentEncoding;
+                string encodingWarning = null;
+                if (!forcesUtf8WithoutBom)
+                {
+                    if (skipPrompts)
+                    {
+                        encodingWarning = GetClassicAutoSaveEncodingWarning(allText, currentEncoding, _fileName);
+                    }
+                    else if (!ConfirmClassicSaveEncoding(allText, allowsUtf8, ref currentEncoding))
+                    {
+                        return DialogResult.Cancel;
+                    }
+
+                    if (!currentEncoding.IsUnicodeEncoding())
+                    {
+                        allText = allText.NormalizeUnicode(currentEncoding);
+                    }
+                }
+
                 if (useNewLineWithOnly0A)
                 {
                     allText = allText.Replace("\r\n", "\n");
                 }
 
-                if (formatType == typeof(ItunesTimedText) || formatType == typeof(ScenaristClosedCaptions) || formatType == typeof(ScenaristClosedCaptionsDropFrame))
+                var outputEncoding = forcesUtf8WithoutBom ||
+                    Equals(currentEncoding, Encoding.UTF8) && (formatType == typeof(TmpegEncAW5) || formatType == typeof(TmpegEncXml)) ||
+                    currentEncoding.CodePage == Encoding.UTF8.CodePage && comboBoxEncoding.SelectedIndex == TextEncoding.Utf8WithoutBomIndex
+                    ? new UTF8Encoding(false)
+                    : currentEncoding;
+                if (string.IsNullOrWhiteSpace(allText) && !forcesUtf8WithoutBom)
                 {
-                    var outputEnc = new UTF8Encoding(false); // create encoding with no BOM
-                    using (var file = new StreamWriter(_fileName, false, outputEnc)) // open file with encoding
-                    {
-                        file.Write(allText);
-                    }
-                }
-                else if (Equals(currentEncoding, Encoding.UTF8) && (formatType == typeof(TmpegEncAW5) || formatType == typeof(TmpegEncXml)))
-                {
-                    var outputEnc = new UTF8Encoding(false); // create encoding with no BOM
-                    using (var file = new StreamWriter(_fileName, false, outputEnc)) // open file with encoding
-                    {
-                        file.Write(allText);
-                    }
-                }
-                else
-                {
-                    if (string.IsNullOrWhiteSpace(allText))
-                    {
+                    if (!skipPrompts)
                         MessageBox.Show(string.Format(_language.UnableToSaveSubtitleX, _fileName), string.Empty, MessageBoxButtons.OK, MessageBoxIcon.Stop);
-                        return DialogResult.Cancel;
-                    }
-
-                    Retry.Do(() =>
-                    {
-                        if (comboBoxEncoding.SelectedIndex == TextEncoding.Utf8WithoutBomIndex)
-                        {
-                            var outputEnc = new UTF8Encoding(false); // create encoding with no BOM
-                            using (var file = new StreamWriter(_fileName, false, outputEnc)) // open file with encoding
-                            {
-                                file.Write(allText);
-                            }
-                        }
-                        else
-                        {
-                            // create file - includes BOM for Unicode formats
-                            using (var fs = new FileStream(_fileName, FileMode.Create, FileAccess.Write, FileShare.Read))
-                            using (var sw = new StreamWriter(fs, currentEncoding))
-                            {
-                                sw.Write(allText);
-                            }
-                        }
-                    }, TimeSpan.FromSeconds(1), 4);
+                    return DialogResult.Cancel;
                 }
 
-                Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte);
+                Retry.Do(() => SubtitleFileWrite.Text(_fileName, allText, outputEncoding), TimeSpan.FromSeconds(1), 4);
+                var editsDuringSave = snapshotHash != GetFastSubtitleHash();
+
+                if (!ReferenceEquals(currentEncoding, previousEncoding) && currentEncoding.CodePage == Encoding.UTF8.CodePage)
+                {
+                    SetEncoding(TextEncoding.Utf8WithoutBom);
+                }
+
+                Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte, preserveMedia: !IsVideoVisible);
                 Configuration.Settings.Save();
                 new ClassicSubtitleMarksPersistence(_subtitle, _fileName).Save();
                 _fileDateTime = File.GetLastWriteTime(_fileName);
@@ -5472,9 +5541,14 @@ namespace Nikse.SubtitleEdit.Forms
                     NetflixGlyphCheck(true);
                 }
 
-                _changeSubtitleHash = GetFastSubtitleHash();
+                _changeSubtitleHash = editsDuringSave ? snapshotHash : GetFastSubtitleHash();
                 _converted = false;
                 RememberClassicExternalStamp();
+                if (encodingWarning != null)
+                {
+                    autoSaveEncodingWarnings.Add(encodingWarning);
+                }
+
                 return DialogResult.OK;
             }
             catch (Exception exception)
@@ -5488,11 +5562,27 @@ namespace Nikse.SubtitleEdit.Forms
             }
         }
 
-        private DialogResult SaveOriginalSubtitle(SubtitleFormat format, bool skipPrompts = false)
+        private bool HasOriginalText => _subtitleOriginal.Paragraphs.Any(p => !string.IsNullOrWhiteSpace(p.Text));
+
+        private DialogResult SaveOriginalSubtitle(SubtitleFormat format, List<string> autoSaveEncodingWarnings = null)
         {
+            var skipPrompts = autoSaveEncodingWarnings != null;
+            if (!HasOriginalText)
+            {
+                if (!skipPrompts)
+                {
+                    MessageBox.Show(this, ClassicLocalization.Text("В исходных субтитрах нет текста для сохранения.", "There is no original subtitle text to save."), Title);
+                }
+
+                return DialogResult.Cancel;
+            }
+
+            format = format ?? _subtitleOriginal.OriginalFormat ?? GetCurrentSubtitleFormat();
             try
             {
                 var subAlt = GetSaveSubtitle(_subtitleOriginal);
+                var snapshotHash = GetFastSubtitleOriginalHash();
+                if (!ConfirmClassicFormatLimitsBeforeSave(subAlt, format, autoSaveEncodingWarnings)) return DialogResult.Cancel;
 
                 bool containsNegativeTime = false;
                 foreach (var p in subAlt.Paragraphs)
@@ -5518,10 +5608,11 @@ namespace Nikse.SubtitleEdit.Forms
                     {
                         if (ebu.Save(_subtitleOriginalFileName, subAlt))
                         {
-                            Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte);
+                            Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte, preserveMedia: !IsVideoVisible);
                             Configuration.Settings.Save();
                             ShowStatus(string.Format(_language.SavedOriginalSubtitleX, _subtitleOriginalFileName));
-                            _changeOriginalSubtitleHash = GetFastSubtitleOriginalHash();
+                            _changeOriginalSubtitleHash = snapshotHash;
+                            _subtitleOriginal.OriginalFormat = format;
                             return DialogResult.OK;
                         }
 
@@ -5533,23 +5624,28 @@ namespace Nikse.SubtitleEdit.Forms
 
                 string allText = subAlt.ToText(format);
                 var currentEncoding = GetCurrentEncoding();
-                bool isUnicode = currentEncoding != null && (currentEncoding.Equals(Encoding.Unicode) || currentEncoding.Equals(Encoding.UTF32) || currentEncoding.Equals(Encoding.UTF7) || currentEncoding.Equals(Encoding.UTF8));
-                if (!skipPrompts && !isUnicode && currentEncoding.GetString(currentEncoding.GetBytes(allText)) != allText)
+                var encodingWarning = autoSaveEncodingWarnings != null
+                    ? GetClassicAutoSaveEncodingWarning(allText, currentEncoding, _subtitleOriginalFileName)
+                    : null;
+                if (!skipPrompts && !ConfirmClassicSaveEncoding(allText, true, ref currentEncoding))
                 {
-                    if (MessageBox.Show(string.Format(_language.UnicodeMusicSymbolsAnsiWarning), Title, MessageBoxButtons.YesNoCancel) != DialogResult.Yes)
-                    {
-                        return DialogResult.No;
-                    }
+                    return DialogResult.Cancel;
                 }
 
-                if (!isUnicode)
+                if (!currentEncoding.IsUnicodeEncoding())
                 {
                     allText = allText.NormalizeUnicode(currentEncoding);
                 }
 
-                File.WriteAllText(_subtitleOriginalFileName, allText, currentEncoding);
+                SubtitleFileWrite.Text(_subtitleOriginalFileName, allText, currentEncoding);
                 ShowStatus(string.Format(_language.SavedOriginalSubtitleX, _subtitleOriginalFileName));
-                _changeOriginalSubtitleHash = GetFastSubtitleOriginalHash();
+                _changeOriginalSubtitleHash = snapshotHash;
+                _subtitleOriginal.OriginalFormat = format;
+                if (encodingWarning != null)
+                {
+                    autoSaveEncodingWarnings.Add(encodingWarning);
+                }
+
                 return DialogResult.OK;
             }
             catch
@@ -5569,6 +5665,9 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ResetSubtitle()
         {
+            _classicOcrImages.Clear();
+            RefreshClassicOcrImageColumn();
+            _preserveCurrentSaveFormat = false;
             SubtitleListview1.SetAssRowFilter(null);
             if (ModifierKeys != Keys.Shift)
             {
@@ -5622,6 +5721,8 @@ namespace Nikse.SubtitleEdit.Forms
                 VideoAudioTrackNumber = -1;
                 toolStripComboBoxFrameRate.Text = Configuration.Settings.General.DefaultFrameRate.ToString();
                 labelVideoInfo.Text = _languageGeneral.NoVideoLoaded;
+                _classicWaveformCancellation?.Cancel();
+                _speechWaveJob?.Cancel();
                 audioVisualizer.WavePeaks = null;
                 audioVisualizer.SetSpectrogram(null);
                 audioVisualizer.ShotChanges = new List<double>();
@@ -5660,7 +5761,7 @@ namespace Nikse.SubtitleEdit.Forms
             ResetShowEarlierOrLater();
 
             // Set default RTL or LTR
-            if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+            if (CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
             {
                 textBoxListViewTextOriginal.RightToLeft = Configuration.Settings.General.RightToLeftMode ? RightToLeft.Yes : RightToLeft.No;
             }
@@ -5702,7 +5803,7 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 if (Configuration.Settings.General.ShowRecentFiles && File.Exists(_fileName))
                 {
-                    Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte);
+                    Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte, preserveMedia: !IsVideoVisible);
                 }
 
                 if (IsSubtitleLoaded)
@@ -5770,6 +5871,7 @@ namespace Nikse.SubtitleEdit.Forms
                 SubtitleFormat format = GetCurrentSubtitleFormat();
                 if (format != null)
                 {
+                    textBoxSource.SourceExtension = format.Extension;
                     textBoxSource.TextChanged -= TextBoxSourceTextChanged;
                     textBoxSource.Text = GetSaveSubtitle(_subtitle).ToText(format);
                     textBoxSource.TextChanged += TextBoxSourceTextChanged;
@@ -5794,8 +5896,11 @@ namespace Nikse.SubtitleEdit.Forms
             SaveSubtitleListviewIndices();
             FixFfmpegWrongPath();
 
+            var oldEditorPlacement = _classicEditor55.SubtitleEditBoxPosition;
             var oldVideoPlayer = Configuration.Settings.General.VideoPlayer;
             var oldMpvVideoOutput = Configuration.Settings.General.MpvVideoOutputWindows;
+            var oldGenerateSpectrogram = Configuration.Settings.VideoControls.GenerateSpectrogram;
+            var oldSpectrumStyle = Configuration.Settings.VideoControls.SpectrogramAppearance;
             var oldUseCenterChannelOnly = Configuration.Settings.General.FFmpegUseCenterChannelOnly;
             var oldListViewLineSeparatorString = Configuration.Settings.General.ListViewLineSeparatorString;
             var oldCpsWhiteSpaceSetting = Configuration.Settings.General.CpsLineLengthStrategy;
@@ -5823,7 +5928,7 @@ namespace Nikse.SubtitleEdit.Forms
                                        Configuration.Settings.Tools.ListViewSyntaxErrorColor.ToArgb();
 
             var oldFavoriteFormats = Configuration.Settings.General.FavoriteSubtitleFormats;
-            var oldAllowEditOfOriginalSubtitle = Configuration.Settings.General.AllowEditOfOriginalSubtitle;
+            var oldAllowEditOfOriginalSubtitle = CanClassicEditOriginal;
             var oldShowColumnStartTime = Configuration.Settings.Tools.ListViewShowColumnStartTime;
             var oldShowColumnEndTime = Configuration.Settings.Tools.ListViewShowColumnEndTime;
             var oldShowcolumnDuration = Configuration.Settings.Tools.ListViewShowColumnDuration;
@@ -5836,8 +5941,9 @@ namespace Nikse.SubtitleEdit.Forms
             var oldSubtitleTextBoxHtmlColor = Configuration.Settings.General.SubtitleTextBoxHtmlColor.ToArgb().ToString();
             var oldSubtitleTextBoxAssaColor = Configuration.Settings.General.SubtitleTextBoxAssColor.ToArgb().ToString();
             var oldUseDarkTheme = Configuration.Settings.General.UseDarkTheme;
-            var oldUseDarkForeColor = Configuration.Settings.General.DarkThemeForeColor;
-            var oldUseDarkBackColor = Configuration.Settings.General.DarkThemeBackColor;
+            var oldBrownForest = DarkTheme.BrownForest;
+            var oldUseDarkForeColor = DarkTheme.ForeColor;
+            var oldUseDarkBackColor = DarkTheme.BackColor;
             var oldDarkThemeShowListViewGridLines = Configuration.Settings.General.DarkThemeShowListViewGridLines;
             var resetApplied = false;
             using (var settings = new Options.Settings(this))
@@ -5988,9 +6094,9 @@ namespace Nikse.SubtitleEdit.Forms
                 SubtitleListview1.InitializeLanguage(_languageGeneral, Configuration.Settings);
             }
 
-            if (oldAllowEditOfOriginalSubtitle != Configuration.Settings.General.AllowEditOfOriginalSubtitle && _isOriginalActive)
+            if (oldAllowEditOfOriginalSubtitle != CanClassicEditOriginal && _isOriginalActive)
             {
-                textBoxListViewTextOriginal.Enabled = Configuration.Settings.General.AllowEditOfOriginalSubtitle;
+                textBoxListViewTextOriginal.Enabled = CanClassicEditOriginal;
                 Main_ResizeEnd(null, null);
             }
 
@@ -6000,8 +6106,13 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             SetLanguage(Configuration.Settings.General.Language);
+            if (oldEditorPlacement != _classicEditor55.SubtitleEditBoxPosition)
+            {
+                ApplyClassicTextEditorPlacement();
+                MainResize();
+            }
 
-            textBoxListViewTextOriginal.Enabled = Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleListViewIndex >= 0;
+            textBoxListViewTextOriginal.Enabled = CanClassicEditOriginal && _subtitleListViewIndex >= 0;
 
             SetShortcuts();
 
@@ -6022,21 +6133,36 @@ namespace Nikse.SubtitleEdit.Forms
 
             mediaPlayer.ShowPlayerLogo();
 
-            if (oldUseCenterChannelOnly != Configuration.Settings.General.FFmpegUseCenterChannelOnly &&
-                !string.IsNullOrEmpty(_videoFileName) &&
-                !VideoFileNameIsUrl &&
-                mediaPlayer.VideoPlayer is LibMpvDynamic libmpvCenterChannel &&
-                FfmpegMediaInfo.Parse(_videoFileName).HasFrontCenterAudio(_videoAudioTrackNumber))
+            var centerChannelChanged = oldUseCenterChannelOnly != Configuration.Settings.General.FFmpegUseCenterChannelOnly &&
+                !VideoFileNameIsUrl && File.Exists(_videoFileName);
+            if (centerChannelChanged && mediaPlayer.VideoPlayer is LibMpvDynamic libmpvCenterChannel)
             {
-                if (Configuration.Settings.General.FFmpegUseCenterChannelOnly)
+                UpdateClassicFrontCenterAudio(libmpvCenterChannel, libmpvCenterChannel.AudioTrackNumber);
+            }
+            var generateSpectrum = Configuration.Settings.VideoControls.GenerateSpectrogram;
+            var spectrumChanged = oldGenerateSpectrogram != generateSpectrum;
+            if (spectrumChanged && !string.IsNullOrEmpty(_videoFileName))
+            {
+                audioVisualizer.SetSpectrogram(null);
+                audioVisualizer.ShowWaveform = true;
+                audioVisualizer.ShowSpectrogram = generateSpectrum;
+                audioVisualizer.CombineSpectrogramAndWaveform = false;
+                Configuration.Settings.General.ShowWaveform = true;
+                Configuration.Settings.General.ShowSpectrogram = generateSpectrum;
+                Configuration.Settings.General.CombineSpectrogramAndWaveform = false;
+            }
+
+            if (!VideoFileNameIsUrl && File.Exists(_videoFileName) &&
+                !_classicTimelineOptions.ForProject(_fileName, _videoFileName).EmptyWaveform)
+            {
+                if (centerChannelChanged)
                 {
-                    mediaPlayer.UsingFrontCenterAudioChannelOnly = true;
-                    libmpvCenterChannel.SetAudioChannelFrontCenter();
+                    ReloadWaveform(_videoFileName, VideoAudioTrackNumber);
                 }
-                else
+                else if (generateSpectrum && (spectrumChanged ||
+                         (oldSpectrumStyle != Configuration.Settings.VideoControls.SpectrogramAppearance && audioVisualizer.ShowSpectrogram)))
                 {
-                    libmpvCenterChannel.SetAudioChannelFrontReset();
-                    mediaPlayer.UsingFrontCenterAudioChannelOnly = false;
+                    RefreshClassicSpectrogramAppearance(promptForFfmpeg: false);
                 }
             }
 
@@ -6059,8 +6185,8 @@ namespace Nikse.SubtitleEdit.Forms
                 RefreshTimeCodeMode();
             }
 
-            var darkThemeBackColor = Configuration.Settings.General.DarkThemeBackColor;
-            var darkThemeForeColor = Configuration.Settings.General.DarkThemeForeColor;
+            var darkThemeBackColor = DarkTheme.BackColor;
+            var darkThemeForeColor = DarkTheme.ForeColor;
             var darkModeListViewSyntaxErrorColor = Color.FromArgb(125, 21, 0);
             var defaultListViewSyntaxErrorColor = new ToolsSettings().ListViewSyntaxErrorColor;
             var darkModeWaveformSelectedColor = Color.FromArgb(150, 0, 0);
@@ -6069,8 +6195,9 @@ namespace Nikse.SubtitleEdit.Forms
 
             if (resetApplied ||
                 oldUseDarkTheme != Configuration.Settings.General.UseDarkTheme ||
-                oldUseDarkForeColor != Configuration.Settings.General.DarkThemeForeColor ||
-                oldUseDarkBackColor != Configuration.Settings.General.DarkThemeBackColor ||
+                oldBrownForest != DarkTheme.BrownForest ||
+                oldUseDarkForeColor != darkThemeForeColor ||
+                oldUseDarkBackColor != darkThemeBackColor ||
                 oldDarkThemeShowListViewGridLines != Configuration.Settings.General.DarkThemeShowListViewGridLines ||
                 (oldUseDarkTheme && Configuration.Settings.General.UseDarkTheme && SubtitleListview1.BackColor == Color.White))
             {
@@ -6215,6 +6342,7 @@ namespace Nikse.SubtitleEdit.Forms
             audioVisualizer.Color = Configuration.Settings.VideoControls.WaveformColor;
             audioVisualizer.BackgroundColor = Configuration.Settings.VideoControls.WaveformBackgroundColor;
             audioVisualizer.TextColor = Configuration.Settings.VideoControls.WaveformTextColor;
+            audioVisualizer.OriginalTextColor = Configuration.Settings.VideoControls.WaveformOriginalTextColor;
             audioVisualizer.CursorColor = Configuration.Settings.VideoControls.WaveformCursorColor;
             audioVisualizer.ChaptersColor = Configuration.Settings.VideoControls.WaveformChaptersColor;
             audioVisualizer.TextSize = Configuration.Settings.VideoControls.WaveformTextSize;
@@ -6380,6 +6508,7 @@ namespace Nikse.SubtitleEdit.Forms
                 // Other images: IttProperties, WebVttProperties, WebVttStyle, EbuProperties
             }
 
+            toolStripButtonLayout.Available = gs.ShowToolbarLayout;
             toolStripButtonFileNew.Visible = gs.ShowToolbarNew;
             toolStripButtonFileOpen.Visible = gs.ShowToolbarOpen;
             toolStripButtonVideoOpen.Visible = gs.ShowToolbarOpenVideo;
@@ -6407,10 +6536,6 @@ namespace Nikse.SubtitleEdit.Forms
             toolStripSeparatorFindReplace.Visible = gs.ShowToolbarFind || gs.ShowToolbarReplace;
             toolStripSeparatorFixSyncSpell.Visible = gs.ShowToolbarFixCommonErrors || gs.ShowToolbarVisualSync || gs.ShowToolbarSpellCheck || gs.ShowToolbarSettings;
             toolStripSeparatorHelp.Visible = gs.ShowToolbarHelp;
-
-            toolStrip1.Visible = gs.ShowToolbarNew || gs.ShowToolbarOpen || gs.ShowToolbarOpenVideo || gs.ShowToolbarSave || gs.ShowToolbarSaveAs || gs.ShowToolbarFind || gs.ShowToolbarReplace ||
-                                 gs.ShowToolbarFixCommonErrors || gs.ShowToolbarVisualSync || gs.ShowToolbarSpellCheck || gs.ShowToolbarNetflixGlyphCheck ||
-                                 gs.ShowToolbarBeautifyTimeCodes || gs.ShowToolbarSettings || gs.ShowToolbarHelp || HasPluginToolbarButtons() || _classicQuickButtons.Any(x => x.Button.Available);
 
             InitializeClassicQuickToolbar();
             UpdateToolbarButtonsToCurrentFormat(GetCurrentSubtitleFormat());
@@ -6543,6 +6668,12 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void TextBoxSourceKeyDown(object sender, KeyEventArgs e)
         {
+            if (IsBareDelete(e.KeyData))
+            {
+                ShowSourceLineNumber();
+                return;
+            }
+
             if(e.KeyData==(Keys.Control|Keys.Enter)){ReloadFromSourceView();e.SuppressKeyPress=true;return;}
             var typeName = textBoxSource.GetType().Name;
             if (UiUtil.SkipSingleLetterShortcut(typeName, e))
@@ -6710,11 +6841,12 @@ namespace Nikse.SubtitleEdit.Forms
             Focus();
         }
 
-        public void FindDialogFindPrevious(string findText)
+        public void FindDialogFindPrevious(string findText, ReplaceType findReplaceType, Regex regex)
         {
             _findHelper = _findHelper ?? _findDialog.GetFindDialogHelper(_subtitleListViewIndex);
+            _findHelper.FindReplaceType = findReplaceType;
             _findHelper.FindText = findText;
-            _findHelper.FindTextLength = findText.Length;
+            _findHelper.SetRegex(regex);
             FindPrevious();
         }
 
@@ -6741,6 +6873,15 @@ namespace Nikse.SubtitleEdit.Forms
         private SETextBox GetFindReplaceTextBox()
         {
             return _findHelper.MatchInOriginal ? textBoxListViewTextOriginal : textBoxListViewText;
+        }
+
+        private void SelectFindMatch()
+        {
+            SelectListViewIndexAndEnsureVisible(_findHelper.SelectedLineIndex);
+            var editor = GetFindReplaceTextBox();
+            editor.Focus();
+            editor.Select(_findHelper.SelectedPosition, _findHelper.FindTextLength);
+            ShowStatus(string.Format(_language.XFoundAtLineNumberY, _findHelper.FindText, _findHelper.SelectedLineIndex + 1));
         }
 
         private void FindNext()
@@ -6777,15 +6918,9 @@ namespace Nikse.SubtitleEdit.Forms
                         }
                     }
 
-                    if (_findHelper.FindNext(_subtitle, _subtitleOriginal, selectedIndex, textBoxStart, Configuration.Settings.General.AllowEditOfOriginalSubtitle))
+                    if (_findHelper.FindNext(_subtitle, _subtitleOriginal, selectedIndex, textBoxStart, CanClassicEditOriginal))
                     {
-                        tb = GetFindReplaceTextBox();
-
-                        SelectListViewIndexAndEnsureVisible(_findHelper.SelectedLineIndex);
-                        ShowStatus(string.Format(_language.XFoundAtLineNumberY, _findHelper.FindText, _findHelper.SelectedLineIndex + 1));
-                        tb.Focus();
-                        tb.SelectionStart = _findHelper.SelectedPosition;
-                        tb.SelectionLength = _findHelper.FindTextLength;
+                        SelectFindMatch();
                         _findHelper.SelectedPosition++;
                     }
                     else
@@ -6796,14 +6931,12 @@ namespace Nikse.SubtitleEdit.Forms
                             {
                                 _findHelper.StartLineIndex = 0;
                                 _findHelper.StartFindText = _findHelper.FindText;
-                                if (_findHelper.Find(_subtitle, _subtitleOriginal, 0))
+                                _findHelper.MatchInOriginal = false;
+                                if (_findHelper.FindNext(_subtitle, _subtitleOriginal, 0, 0, CanClassicEditOriginal))
                                 {
-                                    SelectListViewIndexAndEnsureVisible(_findHelper.SelectedLineIndex);
-                                    tb.Focus();
-                                    tb.SelectionStart = _findHelper.SelectedPosition;
-                                    tb.SelectionLength = _findHelper.FindTextLength;
-                                    ShowStatus(string.Format(_language.XFoundAtLineNumberY, _findHelper.FindText, _findHelper.SelectedLineIndex + 1));
+                                    SelectFindMatch();
                                     _findHelper.SelectedPosition++;
+                                    _findHelper.InProgress = false;
                                     return;
                                 }
                             }
@@ -6865,63 +6998,22 @@ namespace Nikse.SubtitleEdit.Forms
             var tb = GetFindReplaceTextBox();
             if (InListView)
             {
-                int selectedIndex = -1;
-                if (SubtitleListview1.SelectedItems.Count > 0)
+                var selectedIndex = FirstSelectedIndex;
+                var start = tb.SelectionStart;
+                if (selectedIndex == _findHelper.SelectedLineIndex && start <= _findHelper.SelectedPosition + 1 &&
+                    (tb.SelectionLength > 0 || _findHelper.FindTextLength == 0))
                 {
-                    selectedIndex = SubtitleListview1.SelectedItems[0].Index;
+                    start--;
                 }
 
-                int textBoxStart = tb.SelectionStart;
-                var oldStart = textBoxStart;
-                var oldLineIndex = _findHelper.SelectedLineIndex;
-                var repeat = true;
-                int count = 0;
-                while (repeat)
+                if (_findHelper.FindPrevious(_subtitle, _subtitleOriginal, selectedIndex, start, CanClassicEditOriginal))
                 {
-                    if (_findHelper.FindPrevious(_subtitle, _subtitleOriginal, selectedIndex, textBoxStart, Configuration.Settings.General.AllowEditOfOriginalSubtitle))
-                    {
-                        count++;
-                        if (count > 100)
-                        {
-                            repeat = false;
-                        }
-                        else if (oldLineIndex != _findHelper.SelectedLineIndex)
-                        {
-                            repeat = false;
-                        }
-                        else if (oldStart <= _findHelper.SelectedPosition)
-                        {
-                            textBoxStart--;
-                            repeat = true;
-                            continue;
-                        }
-                        else
-                        {
-                            repeat = false;
-                        }
-
-                        tb = GetFindReplaceTextBox();
-                        SelectListViewIndexAndEnsureVisible(_findHelper.SelectedLineIndex);
-                        ShowStatus(string.Format(_language.XFoundAtLineNumberY, _findHelper.FindText, _findHelper.SelectedLineIndex + 1));
-                        tb.Focus();
-                        tb.SelectionStart = _findHelper.SelectedPosition;
-                        tb.SelectionLength = _findHelper.FindTextLength;
-                        _findHelper.SelectedPosition--;
-                    }
-                    else
-                    {
-                        ShowStatus(string.Format(_language.XNotFound, _findHelper.FindText));
-                        repeat = false;
-                    }
+                    SelectFindMatch();
                 }
-
-                //if ((_findHelper.SelectedPosition - 1 == tb.SelectionStart || _findHelper.SelectedPosition +1 == tb.SelectionStart) && 
-                //    tb.SelectionLength > 0 ||
-                //    _findHelper.FindText.Equals(tb.SelectedText, StringComparison.OrdinalIgnoreCase))
-                //{
-                //    textBoxStart = tb.SelectionStart - 1;
-                //}
-
+                else
+                {
+                    ShowStatus(string.Format(_language.XNotFound, _findHelper.FindText));
+                }
             }
             else if (InSourceView)
             {
@@ -7123,7 +7215,7 @@ namespace Nikse.SubtitleEdit.Forms
                 _findHelper.SelectedPosition += _findHelper.ReplaceText.Length;
             }
 
-            if (_findHelper.FindNext(_subtitle, _subtitleOriginal, _findHelper.SelectedLineIndex, _findHelper.SelectedPosition, Configuration.Settings.General.AllowEditOfOriginalSubtitle))
+            if (_findHelper.FindNext(_subtitle, _subtitleOriginal, _findHelper.SelectedLineIndex, _findHelper.SelectedPosition, CanClassicEditOriginal))
             {
                 SelectListViewIndexAndEnsureVisible(_findHelper.SelectedLineIndex);
                 textBoxListViewText.SelectionStart = 0;
@@ -7156,7 +7248,7 @@ namespace Nikse.SubtitleEdit.Forms
                         _findHelper.SelectedLineIndex = 0;
                         _findHelper.SelectedPosition = 0;
                         _findHelper.ReplaceFromPosition = 0;
-                        if (_findHelper.FindNext(_subtitle, _subtitleOriginal, _findHelper.SelectedLineIndex, _findHelper.SelectedPosition, Configuration.Settings.General.AllowEditOfOriginalSubtitle))
+                        if (_findHelper.FindNext(_subtitle, _subtitleOriginal, _findHelper.SelectedLineIndex, _findHelper.SelectedPosition, CanClassicEditOriginal))
                         {
                             SelectListViewIndexAndEnsureVisible(_findHelper.SelectedLineIndex);
                             tb = GetFindReplaceTextBox();
@@ -7319,7 +7411,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (replaceDialog.ReplaceAll)
                 {
-                    replaceCount = ReplaceAllHelper.ReplaceAll(_findHelper, _subtitle, _subtitleOriginal, Configuration.Settings.General.AllowEditOfOriginalSubtitle, stopAtIndex);
+                    replaceCount = ReplaceAllHelper.ReplaceAll(_findHelper, _subtitle, _subtitleOriginal, CanClassicEditOriginal, stopAtIndex);
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
                     RestoreSubtitleListviewIndices();
 
@@ -7341,7 +7433,7 @@ namespace Nikse.SubtitleEdit.Forms
                         textBoxListViewText.SelectionLength = 0;
                         textBoxListViewTextOriginal.SelectionStart = 0;
                         textBoxListViewTextOriginal.SelectionLength = 0;
-                        replaceCount = ReplaceAllHelper.ReplaceAll(_findHelper, _subtitle, _subtitleOriginal, Configuration.Settings.General.AllowEditOfOriginalSubtitle, stopAtIndex);
+                        replaceCount = ReplaceAllHelper.ReplaceAll(_findHelper, _subtitle, _subtitleOriginal, CanClassicEditOriginal, stopAtIndex);
                         SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
                     }
                 }
@@ -7404,7 +7496,7 @@ namespace Nikse.SubtitleEdit.Forms
                 if (_findHelper.FindNext(text, start))
                 {
                     text = text.Remove(findHelper.SelectedLineIndex, findHelper.FindTextLength).Insert(findHelper.SelectedLineIndex, findHelper.ReplaceText);
-                    start = findHelper.SelectedLineIndex + findHelper.FindTextLength;
+                    start = findHelper.SelectedLineIndex + findHelper.ReplaceText.Length;
                     replaceCount++;
                     searchStringFound = true;
                 }
@@ -7863,11 +7955,16 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 if (InListView)
                 {
-                    goToLine.Initialize(1, SubtitleListview1.Items.Count);
+                    var current = SubtitleListview1.SelectedIndices.Count == 0 ? 1 : SubtitleListview1.SelectedIndices[0] + 1;
+                    goToLine.Initialize(1, SubtitleListview1.Items.Count, current, index =>
+                    {
+                        var paragraph = _subtitle.GetParagraphOrDefault(index);
+                        return paragraph == null ? (string.Empty, string.Empty) : (paragraph.StartTime.ToDisplayString(), paragraph.Text);
+                    });
                 }
                 else if (InSourceView)
                 {
-                    goToLine.Initialize(1, textBoxSource.Lines.Length);
+                    goToLine.Initialize(1, textBoxSource.Lines.Length, textBoxSource.GetLineFromCharIndex(textBoxSource.SelectionStart) + 1);
                 }
 
                 if (goToLine.ShowDialog(this) == DialogResult.OK)
@@ -7881,6 +7978,11 @@ namespace Nikse.SubtitleEdit.Forms
                         SubtitleListview1.Items[goToLine.LineNumber - 1].Selected = true;
                         SubtitleListview1.Items[goToLine.LineNumber - 1].EnsureVisible();
                         SubtitleListview1.Items[goToLine.LineNumber - 1].Focused = true;
+                        if (_classicEditorPreferences.GoToLineSetsVideoPosition && mediaPlayer.VideoPlayer != null &&
+                            _subtitle.GetParagraphOrDefault(goToLine.LineNumber - 1) is Paragraph target)
+                        {
+                            mediaPlayer.CurrentPosition = target.StartTime.TotalSeconds;
+                        }
                         ShowStatus(string.Format(_language.GoToLineNumberX, goToLine.LineNumber));
                     }
                     else if (InSourceView)
@@ -7954,6 +8056,11 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (adjustDisplayTime.ShowDialog(this) == DialogResult.OK)
                 {
+                    if (adjustDisplayTime.AdjustUsingFixed && adjustDisplayTime.FixedMilliseconds <= 0)
+                    {
+                        return;
+                    }
+
                     MakeHistoryForUndo(_language.BeforeDisplayTimeAdjustment);
                     List<double> shotChanges = adjustDisplayTime.CheckShotChanges ? audioVisualizer.ShotChanges : new List<double>();
 
@@ -8023,12 +8130,12 @@ namespace Nikse.SubtitleEdit.Forms
                     // save original paragraphs
                     var oldSub = new Subtitle(_subtitle, false);
                     var listOldList = new Dictionary<string, Paragraph>();
-                    if (_subtitleOriginal != null && Configuration.Settings.General.AllowEditOfOriginalSubtitle && SubtitleListview1.IsOriginalTextColumnVisible)
+                    if (_subtitleOriginal != null && CanClassicEditOriginal && SubtitleListview1.IsOriginalTextColumnVisible)
                     {
                         var i = 0;
                         foreach (var x in _subtitle.Paragraphs)
                         {
-                            var original = Utilities.GetOriginalParagraph(i, x, _subtitleOriginal.Paragraphs);
+                            var original = ClassicOriginalForCurrent(i, x);
                             if (original != null)
                             {
                                 listOldList.Add(x.Id, original);
@@ -8441,6 +8548,8 @@ namespace Nikse.SubtitleEdit.Forms
                 {
                     var undoLineIndex = -1;
                     int selectedIndex = FirstSelectedIndex;
+                    var firstVisibleIndex = FirstVisibleIndex;
+                    var selectedRowOffset = selectedIndex - firstVisibleIndex;
                     if (undo)
                     {
                         _subtitle.HistoryItems[_undoIndex].RedoParagraphs = new List<Paragraph>();
@@ -8452,7 +8561,8 @@ namespace Nikse.SubtitleEdit.Forms
                             _subtitle.HistoryItems[_undoIndex].RedoParagraphs.Add(new Paragraph(p));
                         }
 
-                        if (IsOriginalEditable)
+                        if (_subtitleOriginal != null &&
+                            (IsOriginalEditable || _subtitle.HistoryItems[_undoIndex].VideoOffsetBefore.HasValue))
                         {
                             foreach (var p in _subtitleOriginal.Paragraphs)
                             {
@@ -8521,7 +8631,8 @@ namespace Nikse.SubtitleEdit.Forms
                                 _subtitle.Paragraphs.Add(new Paragraph(p));
                             }
 
-                            if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null)
+                            if (_subtitleOriginal != null &&
+                                (CanClassicEditOriginal || _subtitle.HistoryItems[_undoIndex].VideoOffsetAfter.HasValue))
                             {
                                 _subtitleOriginal.Paragraphs.Clear();
                                 foreach (var p in _subtitle.HistoryItems[_undoIndex].RedoParagraphsOriginal)
@@ -8558,6 +8669,14 @@ namespace Nikse.SubtitleEdit.Forms
                         _makeHistoryPaused = oldPaused;
                     }
 
+                    var videoOffset = undo
+                        ? _subtitle.HistoryItems[_undoIndex].VideoOffsetBefore
+                        : _subtitle.HistoryItems[_undoIndex].VideoOffsetAfter;
+                    if (videoOffset.HasValue)
+                    {
+                        Configuration.Settings.General.CurrentVideoOffsetInMs = videoOffset.Value;
+                    }
+
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
 
@@ -8579,6 +8698,13 @@ namespace Nikse.SubtitleEdit.Forms
                     else
                     {
                         SubtitleListview1.SelectIndexAndEnsureVisible(0, true);
+                    }
+
+                    if (!SubtitleListview1.HasAssRowFilter && firstVisibleIndex >= 0 && selectedRowOffset >= 0 && FirstSelectedIndex >= 0)
+                    {
+                        var anchor = Math.Max(0, FirstSelectedIndex - selectedRowOffset);
+                        SubtitleListview1.TopItem = SubtitleListview1.Items[anchor];
+                        SubtitleListview1.EnsureVisible(FirstSelectedIndex);
                     }
 
                     audioVisualizer.Invalidate();
@@ -9017,6 +9143,7 @@ namespace Nikse.SubtitleEdit.Forms
 
             var selectLinesMultipleReplace = new ToolStripMenuItem(LanguageSettings.Current.Main.Menu.Edit.MultipleReplace);
             AddClassicAiSelectedMenu();
+            AddClassicOcrImageMenu();
             UiUtil.FixFonts(selectLinesMultipleReplace);
             selectLinesMultipleReplace.Tag = "(REMOVE)";
             if (SubtitleListview1.SelectedItems.Count > 0)
@@ -9639,6 +9766,8 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             toolStripMenuItemGoogleMicrosoftTranslateSelLine.Visible = false;
+            if (_classicDuplicateSelected != null)
+                _classicDuplicateSelected.Visible = _networkSession == null && SubtitleListview1.SelectedItems.Count > 0;
             if (SubtitleListview1.SelectedItems.Count == 0)
             {
                 contextMenuStripEmpty.Show(MousePosition.X, MousePosition.Y);
@@ -9784,6 +9913,7 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             var audioClips = GetAudioClips();
+            if (audioClips == null || audioClips.Count == 0) return;
             UiUtil.OpenFolder(Path.GetDirectoryName(audioClips[0].AudioFileName));
         }
 
@@ -9817,57 +9947,69 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             var audioClips = GetAudioClips();
-
-            if (audioClips.Count == 1 && audioClips[0].Paragraph.DurationTotalMilliseconds > 10_000)
+            if (audioClips == null || audioClips.Count == 0) return;
+            try
             {
-                using (var form = new VoskAudioToText(audioClips[0].AudioFileName, _videoAudioTrackNumber, this))
+
+                if (audioClips.Count == 1 && audioClips[0].Paragraph.DurationTotalMilliseconds > 10_000)
                 {
-                    var result = form.ShowDialog(this);
-                    if (result != DialogResult.OK)
+                    using (var form = new VoskAudioToText(audioClips[0].AudioFileName, _videoAudioTrackNumber, this))
                     {
-                        return;
-                    }
-
-                    if (form.TranscribedSubtitle.Paragraphs.Count == 0)
-                    {
-                        MessageBox.Show(LanguageSettings.Current.AudioToText.NoTextFound);
-                        return;
-                    }
-
-                    _subtitle.Paragraphs.RemoveAll(p => p.Id == audioClips[0].Paragraph.Id);
-
-                    foreach (var p in form.TranscribedSubtitle.Paragraphs)
-                    {
-                        p.Adjust(1, audioClips[0].Paragraph.StartTime.TotalSeconds);
-                        _subtitle.InsertParagraphInCorrectTimeOrder(p);
-                    }
-
-                    SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
-                    RestoreSubtitleListviewIndices();
-                    RefreshSelectedParagraph();
-                }
-            }
-
-            using (var form = new VoskAudioToTextSelectedLines(audioClips, this))
-            {
-                if (form.ShowDialog(this) == DialogResult.OK)
-                {
-                    MakeHistoryForUndo(string.Format(_language.BeforeX, string.Format(LanguageSettings.Current.Main.Menu.Video.VideoAudioToTextX, "Vosk/Kaldi")));
-                    SubtitleListview1.BeginUpdate();
-                    foreach (var ac in audioClips)
-                    {
-                        var p = _subtitle.Paragraphs.FirstOrDefault(pa => pa.Id == ac.Paragraph.Id);
-                        if (p != null)
+                        var result = form.ShowDialog(this);
+                        if (result != DialogResult.OK)
                         {
-                            p.Text = ac.Paragraph.Text;
-                            var idx = _subtitle.Paragraphs.IndexOf(p);
-                            SubtitleListview1.SetText(idx, p.Text);
+                            return;
                         }
-                    }
 
-                    SubtitleListview1.EndUpdate();
-                    RefreshSelectedParagraph();
+                        if (form.TranscribedSubtitle.Paragraphs.Count == 0)
+                        {
+                            MessageBox.Show(LanguageSettings.Current.AudioToText.NoTextFound);
+                            return;
+                        }
+
+                        _subtitle.Paragraphs.RemoveAll(p => p.Id == audioClips[0].Paragraph.Id);
+
+                        foreach (var p in form.TranscribedSubtitle.Paragraphs)
+                        {
+                            p.Adjust(Configuration.Settings.General.CurrentVideoIsSmpte ? 1.0 / 1.001 : 1.0, audioClips[0].SourceStartSeconds);
+                            _subtitle.InsertParagraphInCorrectTimeOrder(p);
+                        }
+
+                        SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
+                        RestoreSubtitleListviewIndices();
+                        RefreshSelectedParagraph();
+                    }
+                    return;
                 }
+
+                using (var form = new VoskAudioToTextSelectedLines(audioClips, this))
+                {
+                    if (form.ShowDialog(this) == DialogResult.OK)
+                    {
+                        MakeHistoryForUndo(string.Format(_language.BeforeX, string.Format(LanguageSettings.Current.Main.Menu.Video.VideoAudioToTextX, "Vosk/Kaldi")));
+                        SubtitleListview1.BeginUpdate();
+                        foreach (var ac in audioClips)
+                        {
+                            var p = _subtitle.Paragraphs.FirstOrDefault(pa => pa.Id == ac.Paragraph.Id);
+                            if (p != null)
+                            {
+                                p.Text = ac.Paragraph.Text;
+                                var idx = _subtitle.Paragraphs.IndexOf(p);
+                                SubtitleListview1.SetText(idx, p.Text);
+                            }
+                        }
+
+                        SubtitleListview1.EndUpdate();
+                        RefreshSelectedParagraph();
+                    }
+                }
+
+            }
+            finally
+            {
+                foreach (var clip in audioClips) File.Delete(clip.AudioFileName);
+                var folder = Path.GetDirectoryName(audioClips[0].AudioFileName);
+                if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
             }
         }
 
@@ -9878,81 +10020,91 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
-            var useOriginal = Configuration.Settings.General.AllowEditOfOriginalSubtitle &&
+            var useOriginal = CanClassicEditOriginal &&
                               _subtitleOriginal != null &&
                               SubtitleListview1.IsOriginalTextColumnVisible;
             var audioClips = GetAudioClips();
             if (audioClips == null || audioClips.Count == 0) return;
-            if (!ReviewSelectedSpeechClips(audioClips, useOriginal)) return;
-            if (audioClips.Count == 1 && audioClips[0].Paragraph.DurationTotalMilliseconds > 8_000)
+            try
             {
-                var s = new Subtitle();
-                s.Paragraphs.Add(audioClips[0].Paragraph);
-
-                using (var form = new WhisperAudioToText(audioClips[0].AudioFileName, s, 0, this, null))
+                if (!ReviewSelectedSpeechClips(audioClips, useOriginal)) return;
+                if (audioClips.Count == 1 && audioClips[0].Paragraph.DurationTotalMilliseconds > 8_000)
                 {
-                    var result = form.ShowDialog(this);
-                    if (result != DialogResult.OK)
-                    {
-                        return;
-                    }
+                    var s = new Subtitle();
+                    s.Paragraphs.Add(audioClips[0].Paragraph);
 
-                    if (form.TranscribedSubtitle.Paragraphs.Count == 0)
+                    using (var form = new WhisperAudioToText(audioClips[0].AudioFileName, s, 0, this, null))
                     {
-                        MessageBox.Show(LanguageSettings.Current.AudioToText.NoTextFound);
-                        return;
-                    }
-
-                    if (useOriginal)
-                    {
-                        var p2 = _subtitle.GetParagraphOrDefaultById(audioClips[0].Paragraph.Id);
-                        if (p2 != null)
+                        form.SkipPersistentPeakCache = true;
+                        var result = form.ShowDialog(this);
+                        if (result != DialogResult.OK)
                         {
-                            var original = Utilities.GetOriginalParagraph(_subtitle.Paragraphs.IndexOf(p2), p2, _subtitleOriginal.Paragraphs);
-                            if (original != null)
-                            {
-                                _subtitleOriginal.Paragraphs.Remove(original);
-                            }
+                            return;
                         }
-                    }
 
-                    _subtitle.Paragraphs.RemoveAll(p => p.Id == audioClips[0].Paragraph.Id);
+                        if (form.TranscribedSubtitle.Paragraphs.Count == 0)
+                        {
+                            MessageBox.Show(LanguageSettings.Current.AudioToText.NoTextFound);
+                            return;
+                        }
 
-                    foreach (var p in form.TranscribedSubtitle.Paragraphs)
-                    {
-                        p.Adjust(1, audioClips[0].Paragraph.StartTime.TotalSeconds);
                         if (useOriginal)
                         {
-                            _subtitleOriginal.InsertParagraphInCorrectTimeOrder(p);
-                            if (_subtitle.Paragraphs.Any(x =>
-                                    (p.StartTime.TotalMilliseconds > x.StartTime.TotalMilliseconds && p.StartTime.TotalMilliseconds < x.EndTime.TotalMilliseconds) ||
-                                    (p.EndTime.TotalMilliseconds > x.EndTime.TotalMilliseconds && p.EndTime.TotalMilliseconds < x.EndTime.TotalMilliseconds)))
+                            var p2 = _subtitle.GetParagraphOrDefaultById(audioClips[0].Paragraph.Id);
+                            if (p2 != null)
                             {
-                                // overlap
+                                var original = ClassicOriginalForCurrent(_subtitle.Paragraphs.IndexOf(p2), p2);
+                                if (original != null)
+                                {
+                                    _subtitleOriginal.Paragraphs.Remove(original);
+                                }
+                            }
+                        }
+
+                        _subtitle.Paragraphs.RemoveAll(p => p.Id == audioClips[0].Paragraph.Id);
+
+                        foreach (var p in form.TranscribedSubtitle.Paragraphs)
+                        {
+                            p.Adjust(Configuration.Settings.General.CurrentVideoIsSmpte ? 1.0 / 1.001 : 1.0, audioClips[0].SourceStartSeconds);
+                            if (useOriginal)
+                            {
+                                _subtitleOriginal.InsertParagraphInCorrectTimeOrder(p);
+                                if (_subtitle.Paragraphs.Any(x =>
+                                        (p.StartTime.TotalMilliseconds > x.StartTime.TotalMilliseconds && p.StartTime.TotalMilliseconds < x.EndTime.TotalMilliseconds) ||
+                                        (p.EndTime.TotalMilliseconds > x.EndTime.TotalMilliseconds && p.EndTime.TotalMilliseconds < x.EndTime.TotalMilliseconds)))
+                                {
+                                    // overlap
+                                }
+                                else
+                                {
+                                    var p2 = new Paragraph(p);
+                                    p2.Text = string.Empty;
+                                    _subtitle.InsertParagraphInCorrectTimeOrder(p2);
+                                }
                             }
                             else
                             {
-                                var p2 = new Paragraph(p);
-                                p2.Text = string.Empty;
-                                _subtitle.InsertParagraphInCorrectTimeOrder(p2);
+                                _subtitle.InsertParagraphInCorrectTimeOrder(p);
                             }
                         }
-                        else
-                        {
-                            _subtitle.InsertParagraphInCorrectTimeOrder(p);
-                        }
+
+                        _subtitle.Renumber();
+                        _subtitleOriginal.Renumber();
+                        SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
+                        RestoreSubtitleListviewIndices();
+                        RefreshSelectedParagraph();
                     }
 
-                    _subtitle.Renumber();
-                    _subtitleOriginal.Renumber();
-                    SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
-                    RestoreSubtitleListviewIndices();
-                    RefreshSelectedParagraph();
+                    return;
                 }
 
-                return;
             }
-
+            finally
+            {
+                foreach (var clip in audioClips) File.Delete(clip.AudioFileName);
+                var folder = Path.GetDirectoryName(audioClips[0].AudioFileName);
+                if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
+            }
         }
 
         private bool ReviewSelectedSpeechClips(List<AudioClipsGet.AudioClip> audioClips, bool useOriginal)
@@ -9976,7 +10128,7 @@ namespace Nikse.SubtitleEdit.Forms
                         {
                             if (useOriginal)
                             {
-                                var original = Utilities.GetOriginalParagraph(_subtitle.Paragraphs.IndexOf(p), p, _subtitleOriginal.Paragraphs);
+                                var original = ClassicOriginalForCurrent(_subtitle.Paragraphs.IndexOf(p), p);
                                 if (original != null)
                                 {
                                     original.Text = ac.Paragraph.Text;
@@ -10344,7 +10496,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                         if (IsOriginalEditable)
                         {
-                            var original = Utilities.GetOriginalParagraph(i, p, _subtitleOriginal.Paragraphs);
+                            var original = ClassicOriginalForCurrent(i, p);
                             if (original != null)
                             {
                                 if (toggleOn)
@@ -10484,7 +10636,7 @@ namespace Nikse.SubtitleEdit.Forms
                 textBoxListViewTextOriginal.BackColor = SystemColors.WindowFrame;
 
                 textBoxListViewText.Enabled = true;
-                textBoxListViewTextOriginal.Enabled = Configuration.Settings.General.AllowEditOfOriginalSubtitle;
+                textBoxListViewTextOriginal.Enabled = CanClassicEditOriginal;
                 timeUpDownStartTime.Enabled = true;
                 numericUpDownDuration.Enabled = true;
                 buttonPrevious.Enabled = true;
@@ -10517,7 +10669,7 @@ namespace Nikse.SubtitleEdit.Forms
             _subtitleListViewIndex = -1;
             textBoxListViewText.Text = string.Empty;
             textBoxListViewTextOriginal.Text = string.Empty;
-            if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+            if (CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
             {
                 var originalIndices = new List<int>();
                 foreach (ListViewItem item in SubtitleListview1.SelectedItems)
@@ -10525,7 +10677,7 @@ namespace Nikse.SubtitleEdit.Forms
                     var p = _subtitle.GetParagraphOrDefault(item.Index);
                     if (p != null)
                     {
-                        var original = Utilities.GetOriginalParagraph(item.Index, p, _subtitleOriginal.Paragraphs);
+                        var original = ClassicOriginalForCurrent(item.Index, p);
                         if (original != null)
                         {
                             originalIndices.Add(_subtitleOriginal.GetIndex(original));
@@ -10702,9 +10854,9 @@ namespace Nikse.SubtitleEdit.Forms
                 _subtitleListViewIndex = -1;
                 _subtitle.Renumber();
 
-                if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && SubtitleListview1.IsOriginalTextColumnVisible)
+                if (CanClassicEditOriginal && _subtitleOriginal != null && SubtitleListview1.IsOriginalTextColumnVisible)
                 {
-                    var currentOriginal = Utilities.GetOriginalParagraph(firstSelectedIndex, _subtitle.Paragraphs[firstSelectedIndex], _subtitleOriginal.Paragraphs);
+                    var currentOriginal = ClassicOriginalForCurrent(firstSelectedIndex, _subtitle.Paragraphs[firstSelectedIndex]);
                     if (currentOriginal != null)
                     {
                         _subtitleOriginal.Paragraphs.Insert(_subtitleOriginal.Paragraphs.IndexOf(currentOriginal), new Paragraph(newParagraph));
@@ -10820,9 +10972,9 @@ namespace Nikse.SubtitleEdit.Forms
                 newParagraph.EndTime.TotalMilliseconds = newParagraph.StartTime.TotalMilliseconds + Configuration.Settings.General.SubtitleMinimumDisplayMilliseconds;
             }
 
-            if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+            if (CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
             {
-                var currentOriginal = Utilities.GetOriginalParagraph(firstSelectedIndex - 1, _subtitle.Paragraphs[firstSelectedIndex - 1], _subtitleOriginal.Paragraphs);
+                var currentOriginal = ClassicOriginalForCurrent(firstSelectedIndex - 1, _subtitle.Paragraphs[firstSelectedIndex - 1]);
                 if (currentOriginal != null)
                 {
                     _subtitleOriginal.Paragraphs.Insert(_subtitleOriginal.Paragraphs.IndexOf(currentOriginal) + 1, new Paragraph(newParagraph));
@@ -10982,7 +11134,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     InitializeListViewEditBox(p);
                     _subtitleListViewIndex = firstSelectedIndex;
-                    _oldSelectedParagraph = new Paragraph(p);
+                    _oldSelectedParagraph = new Paragraph(p, false);
                     UpdateListViewTextInfo(labelTextLineLengths, labelSingleLine, labelSingleLinePixels, labelTextLineTotal, labelCharactersPerSecond, p, textBoxListViewText);
                     FixVerticalScrollBars(textBoxListViewText);
 
@@ -11310,6 +11462,7 @@ namespace Nikse.SubtitleEdit.Forms
                 SubtitleListview1.SetText(idx, string.Empty);
                 _listViewTextUndoIndex = idx;
                 labelStatus.Text = string.Empty;
+                UpdateClassicInlineErrorBorder();
                 StartUpdateListSyntaxColoring();
                 return;
             }
@@ -11342,6 +11495,7 @@ namespace Nikse.SubtitleEdit.Forms
 
             _listViewTextUndoIndex = _subtitleListViewIndex;
 
+            UpdateClassicInlineErrorBorder();
             StartUpdateListSyntaxColoring();
             FixVerticalScrollBars(textBoxListViewText);
             textBoxListViewText.TextChanged += TextBoxListViewTextTextChanged;
@@ -11357,7 +11511,7 @@ namespace Nikse.SubtitleEdit.Forms
                     return;
                 }
 
-                var original = Utilities.GetOriginalParagraph(_subtitleListViewIndex, p, _subtitleOriginal.Paragraphs);
+                var original = ClassicOriginalForCurrent(_subtitleListViewIndex, p);
                 if (original != null)
                 {
                     if (textBoxListViewTextOriginal.Text.Length == 0)
@@ -11428,7 +11582,26 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void TextBoxListViewTextKeyDown(object sender, KeyEventArgs e)
         {
+            if (e.KeyData == Keys.Escape && _classicInlineIndex >= 0)
+            {
+                SubtitleListview1.Focus();
+                CloseClassicInlineEditor();
+                e.SuppressKeyPress = true;
+                return;
+            }
+
             _listViewTextTicks = Stopwatch.GetTimestamp();
+            if ((e.KeyData == (Keys.Control | Keys.V) || e.KeyData == (Keys.Shift | Keys.Insert)) && PasteWrappedSubtitleText(textBoxListViewText, false))
+            {
+                e.SuppressKeyPress = true;
+                return;
+            }
+
+            if (IsBareDelete(e.KeyData))
+            {
+                _lastTextKeyDownTicks = _listViewTextTicks;
+                return;
+            }
 
             if (e.Modifiers == Keys.Shift && e.KeyCode == Keys.ShiftKey)
             {
@@ -11862,8 +12035,8 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (tb == textBoxListViewTextOriginal)
                 {
-                    p = Utilities.GetOriginalParagraph(firstIndex, p, _subtitleOriginal.Paragraphs);
-                    next = Utilities.GetOriginalParagraph(firstIndex + 1, next, _subtitleOriginal.Paragraphs);
+                    p = ClassicOriginalForCurrent(firstIndex, p);
+                    next = ClassicOriginalForCurrent(firstIndex + 1, next);
                 }
 
                 if (p != null && next != null)
@@ -11910,8 +12083,8 @@ namespace Nikse.SubtitleEdit.Forms
 
             if (tb == textBoxListViewTextOriginal)
             {
-                prev = Utilities.GetOriginalParagraph(firstIndex - 1, prev, _subtitleOriginal.Paragraphs);
-                current = Utilities.GetOriginalParagraph(firstIndex, current, _subtitleOriginal.Paragraphs);
+                prev = ClassicOriginalForCurrent(firstIndex - 1, prev);
+                current = ClassicOriginalForCurrent(firstIndex, current);
             }
 
             if (prev != null && current != null)
@@ -11954,8 +12127,8 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (tb == textBoxListViewTextOriginal)
                 {
-                    p = Utilities.GetOriginalParagraph(firstIndex, p, _subtitleOriginal.Paragraphs);
-                    next = Utilities.GetOriginalParagraph(firstIndex + 1, next, _subtitleOriginal.Paragraphs);
+                    p = ClassicOriginalForCurrent(firstIndex, p);
+                    next = ClassicOriginalForCurrent(firstIndex + 1, next);
                 }
 
                 if (p != null && next != null)
@@ -12097,6 +12270,11 @@ namespace Nikse.SubtitleEdit.Forms
                     var ix = Math.Min(oldText.Length, textIndex.Value);
                     string a = oldText.Substring(0, ix).Trim();
                     string b = oldText.Substring(ix).Trim();
+                    var separatorStart = oldText.Substring(0, ix).TrimEnd().Length;
+                    var separatorEnd = oldText.Length - oldText.Substring(ix).TrimStart().Length;
+                    var separatesSpeakers = separatorEnd > separatorStart &&
+                        oldText.Substring(separatorStart, separatorEnd - separatorStart).Count(c => c == '\n') > 1 &&
+                        dialogHelper.IsDialog(new List<string> { a, b });
 
                     if (oldText.TrimStart().StartsWith("<i>", StringComparison.Ordinal) && oldText.TrimEnd().EndsWith("</i>", StringComparison.Ordinal) &&
                         Utilities.CountTagInText(oldText, "<i>") == 1 && Utilities.CountTagInText(oldText, "</i>") == 1)
@@ -12112,7 +12290,7 @@ namespace Nikse.SubtitleEdit.Forms
                     }
 
                     string aTrimmed = HtmlUtil.RemoveHtmlTags(a).TrimEnd('"').TrimEnd().TrimEnd('\'').TrimEnd();
-                    if (Configuration.Settings.General.SplitRemovesDashes && (aTrimmed.EndsWith('.') || aTrimmed.EndsWith('!') || aTrimmed.EndsWith('?') || aTrimmed.EndsWith('…') || aTrimmed.EndsWith('؟')))
+                    if (Configuration.Settings.General.SplitRemovesDashes && (separatesSpeakers || aTrimmed.EndsWith('.') || aTrimmed.EndsWith('!') || aTrimmed.EndsWith('?') || aTrimmed.EndsWith('…') || aTrimmed.EndsWith('؟')))
                     {
                         if (!dialogHelper.IsDialog(a.SplitToLines()))
                         {
@@ -12121,8 +12299,16 @@ namespace Nikse.SubtitleEdit.Forms
                         }
                     }
 
-                    currentParagraph.Text = a.SplitToLines().Any(line => line.Length > maxSingleLineLength) ? Utilities.AutoBreakLine(a, language) : a;
-                    newParagraph.Text = b.SplitToLines().Any(line => line.Length > maxSingleLineLength) ? Utilities.AutoBreakLine(b, language) : b;
+                    var reflow = lines.Count == 2 && !dialogHelper.IsDialog(lines);
+                    string WrapAfterSplit(string text)
+                    {
+                        var visible = HtmlUtil.RemoveHtmlTags(text, true).SplitToLines();
+                        return (reflow && visible.Count == 2) || visible.Any(line => line.Length > maxSingleLineLength)
+                            ? Utilities.AutoBreakLine(text, language) : text;
+                    }
+
+                    currentParagraph.Text = WrapAfterSplit(a);
+                    newParagraph.Text = WrapAfterSplit(b);
                 }
                 else
                 {
@@ -12309,9 +12495,12 @@ namespace Nikse.SubtitleEdit.Forms
                     newParagraph.Text = Utilities.AutoBreakLine(newParagraph.Text);
                 }
 
-                if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+                if (!keepTextAtEnd && oldText.Contains(@"{\") && currentParagraph.Text.Length > 0 && newParagraph.Text.Length > 0)
+                    (currentParagraph.Text, newParagraph.Text) = Logic.AssistedEditing.ClassicAssistedSplitManager.PreserveAssaPlacement(currentParagraph.Text, newParagraph.Text);
+
+                if (CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
                 {
-                    var originalCurrent = Utilities.GetOriginalParagraph(firstSelectedIndex, currentParagraph, _subtitleOriginal.Paragraphs);
+                    var originalCurrent = ClassicOriginalForCurrent(firstSelectedIndex, currentParagraph);
                     if (originalCurrent != null)
                     {
                         string languageOriginal = LanguageAutoDetect.AutoDetectGoogleLanguage(_subtitleOriginal);
@@ -12704,9 +12893,16 @@ namespace Nikse.SubtitleEdit.Forms
             }
             else
             {
-                if (splitSeconds.HasValue && splitSeconds.Value > (currentParagraph.StartTime.TotalSeconds + 0.2) && splitSeconds.Value < (currentParagraph.EndTime.TotalSeconds - 0.2))
+                if (splitSeconds.HasValue && splitSeconds.Value > currentParagraph.StartTime.TotalSeconds &&
+                    splitSeconds.Value < currentParagraph.EndTime.TotalSeconds)
                 {
-                    middle = splitSeconds.Value * TimeCode.BaseUnit;
+                    var (firstEnd, secondStart) = Logic.AssistedEditing.ClassicAssistedSplitManager.GetVideoSplitBounds(
+                        currentParagraph.StartTime.TotalMilliseconds, currentParagraph.EndTime.TotalMilliseconds,
+                        splitSeconds.Value * TimeCode.BaseUnit);
+                    newParagraph.EndTime.TotalMilliseconds = currentParagraph.EndTime.TotalMilliseconds;
+                    currentParagraph.EndTime.TotalMilliseconds = firstEnd;
+                    newParagraph.StartTime.TotalMilliseconds = secondStart;
+                    return;
                 }
 
                 newParagraph.EndTime.TotalMilliseconds = currentParagraph.EndTime.TotalMilliseconds;
@@ -12714,17 +12910,8 @@ namespace Nikse.SubtitleEdit.Forms
                 newParagraph.StartTime.TotalMilliseconds = currentParagraph.EndTime.TotalMilliseconds + 1;
                 if (MinGapBetweenLines > 0)
                 {
-                    if (splitSeconds == null || Configuration.Settings.General.SplitBehavior == 1)
-                    {
-                        // SE decides split point (not user), so split gap time evenly
-                        var halfGap = (int)Math.Round(MinGapBetweenLines / 2.0);
-                        currentParagraph.EndTime.TotalMilliseconds = currentParagraph.EndTime.TotalMilliseconds - halfGap;
-                    }
-                    else if (Configuration.Settings.General.SplitBehavior == 0)
-                    {
-                        currentParagraph.EndTime.TotalMilliseconds = currentParagraph.EndTime.TotalMilliseconds - MinGapBetweenLines;
-                    }
-
+                    var halfGap = (int)Math.Round(MinGapBetweenLines / 2.0);
+                    currentParagraph.EndTime.TotalMilliseconds -= halfGap;
                     newParagraph.StartTime.TotalMilliseconds = currentParagraph.EndTime.TotalMilliseconds + MinGapBetweenLines;
                 }
             }
@@ -12992,6 +13179,10 @@ namespace Nikse.SubtitleEdit.Forms
                     .Replace(" " + Environment.NewLine, string.Empty)
                     .Replace(Environment.NewLine, string.Empty);
             }
+            else if (breakMode == BreakMode.KeepBreaks)
+            {
+                text = LimitMergedLineCount(text, _subtitle);
+            }
             else
             {
                 text = Utilities.AutoBreakLine(text, LanguageAutoDetect.AutoDetectGoogleLanguage(_subtitle));
@@ -13011,19 +13202,20 @@ namespace Nikse.SubtitleEdit.Forms
             // original subtitle
             if (IsOriginalEditable)
             {
-                var original = Utilities.GetOriginalParagraph(firstIndex, currentParagraph, _subtitleOriginal.Paragraphs);
+                var original = ClassicOriginalForCurrent(firstIndex, currentParagraph);
                 if (original != null)
                 {
                     var originalTexts = new StringBuilder();
                     originalTexts.Append(original.Text.TrimEnd());
+                    var separator = breakMode == BreakMode.KeepBreaks ? Environment.NewLine : " ";
                     if (breakMode != BreakMode.UnbreakNoSpace)
                     {
-                        originalTexts.Append(" ");
+                        originalTexts.Append(separator);
                     }
 
                     for (int i = 0; i < deleteIndices.Count; i++)
                     {
-                        var originalNext = Utilities.GetOriginalParagraph(deleteIndices[i], _subtitle.Paragraphs[deleteIndices[i]], _subtitleOriginal.Paragraphs);
+                        var originalNext = ClassicOriginalForCurrent(deleteIndices[i], _subtitle.Paragraphs[deleteIndices[i]]);
                         if (originalNext != null)
                         {
                             if (breakMode == BreakMode.UnbreakNoSpace)
@@ -13032,7 +13224,7 @@ namespace Nikse.SubtitleEdit.Forms
                             }
                             else
                             {
-                                originalTexts.Append(originalNext.Text).Append(' ');
+                                originalTexts.Append(originalNext.Text).Append(separator);
                             }
                         }
 
@@ -13040,14 +13232,16 @@ namespace Nikse.SubtitleEdit.Forms
 
                     for (int i = deleteIndices.Count - 1; i >= 0; i--)
                     {
-                        var originalNext = Utilities.GetOriginalParagraph(deleteIndices[i], _subtitle.Paragraphs[deleteIndices[i]], _subtitleOriginal.Paragraphs);
+                        var originalNext = ClassicOriginalForCurrent(deleteIndices[i], _subtitle.Paragraphs[deleteIndices[i]]);
                         if (originalNext != null)
                         {
                             _subtitleOriginal.Paragraphs.Remove(originalNext);
                         }
                     }
 
-                    original.Text = originalTexts.ToString().Replace("  ", " ");
+                    original.Text = breakMode == BreakMode.KeepBreaks
+                        ? originalTexts.ToString().TrimEnd()
+                        : originalTexts.ToString().Replace("  ", " ");
                     original.Text = ChangeAllLinesTagsToSingleTag(original.Text, "i");
                     original.Text = ChangeAllLinesTagsToSingleTag(original.Text, "b");
                     original.Text = ChangeAllLinesTagsToSingleTag(original.Text, "u");
@@ -13062,6 +13256,10 @@ namespace Nikse.SubtitleEdit.Forms
                             .Replace(Environment.NewLine + " ", string.Empty)
                             .Replace(" " + Environment.NewLine, string.Empty)
                             .Replace(Environment.NewLine, string.Empty);
+                    }
+                    else if (breakMode == BreakMode.KeepBreaks)
+                    {
+                        original.Text = LimitMergedLineCount(original.Text, _subtitleOriginal);
                     }
                     else
                     {
@@ -13158,7 +13356,21 @@ namespace Nikse.SubtitleEdit.Forms
             AutoBreak,
             Normal,
             Unbreak,
-            UnbreakNoSpace
+            UnbreakNoSpace,
+            KeepBreaks
+        }
+
+        private static string LimitMergedLineCount(string text, Subtitle subtitle)
+        {
+            var maximum = Math.Max(1, Configuration.Settings.General.MaxNumberOfLines);
+            if (Utilities.GetNumberOfLines(text) <= maximum)
+            {
+                return text;
+            }
+
+            var language = LanguageAutoDetect.AutoDetectGoogleLanguage(subtitle);
+            var reflowed = Utilities.AutoBreakLine(text, language);
+            return Utilities.GetNumberOfLines(reflowed) <= maximum ? reflowed : Utilities.UnbreakLine(reflowed);
         }
 
         private void MergeWithLineAfter(bool insertDash, BreakMode breakMode = BreakMode.Normal)
@@ -13185,8 +13397,8 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (IsOriginalEditable)
                 {
-                    var original = Utilities.GetOriginalParagraph(firstSelectedIndex, currentParagraph, _subtitleOriginal.Paragraphs);
-                    var originalNext = Utilities.GetOriginalParagraph(firstSelectedIndex + 1, nextParagraph, _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(firstSelectedIndex, currentParagraph);
+                    var originalNext = ClassicOriginalForCurrent(firstSelectedIndex + 1, nextParagraph);
 
                     if (original != null && originalNext != null)
                     {
@@ -13262,7 +13474,7 @@ namespace Nikse.SubtitleEdit.Forms
                                 }
                             }
 
-                            original.EndTime = originalNext.EndTime;
+                            original.EndTime.TotalMilliseconds = Math.Max(original.EndTime.TotalMilliseconds, originalNext.EndTime.TotalMilliseconds);
                             _subtitleOriginal.Paragraphs.Remove(originalNext);
                         }
 
@@ -13330,7 +13542,7 @@ namespace Nikse.SubtitleEdit.Forms
                     }
                 }
 
-                currentParagraph.EndTime.TotalMilliseconds = nextParagraph.EndTime.TotalMilliseconds;
+                currentParagraph.EndTime.TotalMilliseconds = Math.Max(currentParagraph.EndTime.TotalMilliseconds, nextParagraph.EndTime.TotalMilliseconds);
 
                 if (_networkSession != null)
                 {
@@ -13495,7 +13707,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private bool _skipDurationChangedEvent = false;
 
-        private void SetDurationInSeconds(double seconds)
+        private void SetDurationInSeconds(double seconds, bool updateOriginalTiming = true)
         {
             _durationIsDirty = false;
             _durationMsInitialValue = seconds * 1000.0;
@@ -13519,12 +13731,15 @@ namespace Nikse.SubtitleEdit.Forms
                         UpdateOverlapErrors(timeUpDownStartTime.TimeCode, firstSelectedIndex);
                         UpdateListViewTextCharactersPerSeconds(labelCharactersPerSecond, currentParagraph);
 
-                        if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+                        if (CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
                         {
-                            var original = Utilities.GetOriginalParagraph(firstSelectedIndex, currentParagraph, _subtitleOriginal.Paragraphs);
+                            var original = ClassicOriginalForCurrent(firstSelectedIndex, currentParagraph);
                             if (original != null)
                             {
-                                original.EndTime.TotalMilliseconds = currentParagraph.EndTime.TotalMilliseconds;
+                                if (updateOriginalTiming)
+                                {
+                                    original.EndTime.TotalMilliseconds = currentParagraph.EndTime.TotalMilliseconds;
+                                }
                                 UpdateListViewTextCharactersPerSeconds(labelOriginalCharactersPerSecond, original);
                             }
                         }
@@ -13559,6 +13774,7 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
+            if (EditClassicOriginalFromFields(false)) return;
             _durationIsDirty = true;
             if (_subtitle.Paragraphs.Count > 0 && _subtitleListViewIndex >= 0)
             {
@@ -13601,9 +13817,9 @@ namespace Nikse.SubtitleEdit.Forms
                     UpdateOverlapErrors(timeUpDownStartTime.TimeCode, firstSelectedIndex);
                     UpdateListViewTextCharactersPerSeconds(labelCharactersPerSecond, currentParagraph);
 
-                    if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+                    if (CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
                     {
-                        var original = Utilities.GetOriginalParagraph(firstSelectedIndex, currentParagraph, _subtitleOriginal.Paragraphs);
+                        var original = ClassicOriginalForCurrent(firstSelectedIndex, currentParagraph);
                         if (original != null)
                         {
                             original.EndTime.TotalMilliseconds = currentParagraph.EndTime.TotalMilliseconds;
@@ -13622,7 +13838,7 @@ namespace Nikse.SubtitleEdit.Forms
         {
             if (_subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
             {
-                var original = Utilities.GetOriginalParagraph(firstSelectedIndex, p, _subtitleOriginal.Paragraphs);
+                var original = ClassicOriginalForCurrent(firstSelectedIndex, p);
                 if (original == null)
                 {
                     textBoxListViewTextOriginal.Enabled = false;
@@ -13631,10 +13847,15 @@ namespace Nikse.SubtitleEdit.Forms
                 }
                 else
                 {
-                    textBoxListViewTextOriginal.Enabled = Configuration.Settings.General.AllowEditOfOriginalSubtitle;
+                    textBoxListViewTextOriginal.Enabled = CanClassicEditOriginal;
                     textBoxListViewTextOriginal.BackColor = textBoxListViewTextOriginal.Focused ? SystemColors.Highlight : SystemColors.WindowFrame;
                     textBoxListViewTextOriginal.TextChanged -= TextBoxListViewTextOriginalTextChanged;
-                    textBoxListViewTextOriginal.Text = original.Text;
+                    if (_oldSelectedParagraph?.Id != p.Id || textBoxListViewTextOriginal.Text != original.Text)
+                    {
+                        textBoxListViewTextOriginal.Text = original.Text;
+                        textBoxListViewTextOriginal.Select(0, 0);
+                        textBoxListViewTextOriginal.ScrollToCaret();
+                    }
                     textBoxListViewTextOriginal.TextChanged += TextBoxListViewTextOriginalTextChanged;
                     UpdateListViewTextCharactersPerSeconds(labelOriginalCharactersPerSecond, original);
                     _listViewOriginalTextUndoLast = original.Text;
@@ -13645,7 +13866,13 @@ namespace Nikse.SubtitleEdit.Forms
         private void InitializeListViewEditBox(Paragraph p)
         {
             textBoxListViewText.TextChanged -= TextBoxListViewTextTextChanged;
+            var cueChanged = _oldSelectedParagraph?.Id != p.Id || textBoxListViewText.Text != p.Text;
             textBoxListViewText.Text = p.Text;
+            if (cueChanged)
+            {
+                textBoxListViewText.Select(0, 0);
+                textBoxListViewText.ScrollToCaret();
+            }
             textBoxListViewText.TextChanged += TextBoxListViewTextTextChanged;
             _listViewTextUndoLast = p.Text;
 
@@ -13669,11 +13896,11 @@ namespace Nikse.SubtitleEdit.Forms
             numericUpDownDuration.ValueChanged -= NumericUpDownDurationValueChanged;
             if (p.DurationTotalSeconds > (double)numericUpDownDuration.Maximum)
             {
-                SetDurationInSeconds((double)numericUpDownDuration.Maximum);
+                SetDurationInSeconds((double)numericUpDownDuration.Maximum, updateOriginalTiming: false);
             }
             else
             {
-                SetDurationInSeconds(p.DurationTotalSeconds);
+                SetDurationInSeconds(p.DurationTotalSeconds, updateOriginalTiming: false);
             }
 
             numericUpDownDuration.ValueChanged += NumericUpDownDurationValueChanged;
@@ -13689,6 +13916,7 @@ namespace Nikse.SubtitleEdit.Forms
 
             StartUpdateListSyntaxColoring();
             ShowHideBookmark(p);
+            UpdateClassicOriginalTimingFields();
         }
 
         private void InitializeListViewEditBoxTimeOnly(Paragraph p)
@@ -13700,11 +13928,11 @@ namespace Nikse.SubtitleEdit.Forms
             numericUpDownDuration.ValueChanged -= NumericUpDownDurationValueChanged;
             if (p.DurationTotalSeconds > (double)numericUpDownDuration.Maximum)
             {
-                SetDurationInSeconds((double)numericUpDownDuration.Maximum);
+                SetDurationInSeconds((double)numericUpDownDuration.Maximum, updateOriginalTiming: false);
             }
             else
             {
-                SetDurationInSeconds(p.DurationTotalSeconds);
+                SetDurationInSeconds(p.DurationTotalSeconds, updateOriginalTiming: false);
             }
 
             numericUpDownDuration.ValueChanged += NumericUpDownDurationValueChanged;
@@ -13715,6 +13943,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void MaskedTextBoxTextChanged(object sender, EventArgs e)
         {
+            if (EditClassicOriginalFromFields(true)) return;
             if (_subtitleListViewIndex >= 0 && SubtitleListview1.Items.Count > 0)
             {
                 MakeHistoryForUndoOnlyIfNotRecent(string.Format(_language.StartTimeAdjustedX, "#" + (_subtitleListViewIndex + 1) + ": " + timeUpDownStartTime.TimeCode));
@@ -13733,7 +13962,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void UpdateOriginalTimeCodes(Paragraph currentPargraphBeforeChange, Paragraph p2Before = null)
         {
-            if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+            if (CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
             {
                 Paragraph p1 = null;
                 Paragraph o1 = null;
@@ -13742,7 +13971,7 @@ namespace Nikse.SubtitleEdit.Forms
                     p1 = _subtitle.GetParagraphOrDefaultById(currentPargraphBeforeChange.Id);
                     if (p1 != null)
                     {
-                        o1 = Utilities.GetOriginalParagraph(_subtitle.Paragraphs.IndexOf(p1), currentPargraphBeforeChange, _subtitleOriginal.Paragraphs);
+                        o1 = ClassicOriginalForCurrent(_subtitle.Paragraphs.IndexOf(p1), currentPargraphBeforeChange);
                     }
                 }
 
@@ -13753,7 +13982,7 @@ namespace Nikse.SubtitleEdit.Forms
                     p2 = _subtitle.GetParagraphOrDefaultById(p2Before.Id);
                     if (p2 != null)
                     {
-                        o2 = Utilities.GetOriginalParagraph(_subtitle.Paragraphs.IndexOf(p2), p2Before, _subtitleOriginal.Paragraphs);
+                        o2 = ClassicOriginalForCurrent(_subtitle.Paragraphs.IndexOf(p2), p2Before);
                     }
                 }
 
@@ -13838,7 +14067,7 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 if (!string.IsNullOrEmpty(_fileName))
                 {
-                    Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte);
+                    Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte, preserveMedia: !IsVideoVisible);
                 }
                 else if (Configuration.Settings.RecentFiles.Files.Count > 0)
                 {
@@ -14012,9 +14241,9 @@ namespace Nikse.SubtitleEdit.Forms
                         SubtitleListview1.SyntaxColorLine(_subtitle.Paragraphs, index, p);
                     }
 
-                    if (_subtitleOriginal != null && SubtitleListview1.IsOriginalTextColumnVisible && Configuration.Settings.General.AllowEditOfOriginalSubtitle)
+                    if (_subtitleOriginal != null && SubtitleListview1.IsOriginalTextColumnVisible && CanClassicEditOriginal)
                     {
-                        var original = Utilities.GetOriginalParagraph(index, p, _subtitleOriginal.Paragraphs);
+                        var original = ClassicOriginalForCurrent(index, p);
                         if (original != null)
                         {
                             oldText = original.Text;
@@ -14118,9 +14347,9 @@ namespace Nikse.SubtitleEdit.Forms
                             SubtitleListview1.SetText(index, p.Text);
                         }
 
-                        if (_subtitleOriginal != null && SubtitleListview1.IsOriginalTextColumnVisible && Configuration.Settings.General.AllowEditOfOriginalSubtitle)
+                        if (_subtitleOriginal != null && SubtitleListview1.IsOriginalTextColumnVisible && CanClassicEditOriginal)
                         {
-                            var original = Utilities.GetOriginalParagraph(index, p, _subtitleOriginal.Paragraphs);
+                            var original = ClassicOriginalForCurrent(index, p);
                             if (original != null)
                             {
                                 oldText = original.Text;
@@ -14609,7 +14838,7 @@ namespace Nikse.SubtitleEdit.Forms
                         var p = _subtitle.GetParagraphOrDefault(item.Index);
                         if (p != null)
                         {
-                            var original = Utilities.GetOriginalParagraph(item.Index, p, _subtitleOriginal.Paragraphs);
+                            var original = ClassicOriginalForCurrent(item.Index, p);
                             if (original != null)
                             {
                                 var s = Utilities.RemoveSsaTags(original.Text);
@@ -14652,7 +14881,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                         if (IsOriginalEditable && SubtitleListview1.IsOriginalTextColumnVisible)
                         {
-                            var original = Utilities.GetOriginalParagraph(item.Index, p, _subtitleOriginal.Paragraphs);
+                            var original = ClassicOriginalForCurrent(item.Index, p);
                             if (original != null)
                             {
                                 if (removeOriginal)
@@ -14681,9 +14910,9 @@ namespace Nikse.SubtitleEdit.Forms
             }
         }
 
-        private void SetSelectedTextColor(string color)
+        private void SetSelectedTextColor(string color, SETextBox textBox = null)
         {
-            var tb = GetFocusedTextBox();
+            var tb = textBox ?? GetFocusedTextBox();
             bool allSelected;
             string text = tb.SelectedText;
             if (string.IsNullOrEmpty(text) && tb.Text.Length > 0)
@@ -14757,7 +14986,6 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
-            bool done = false;
             string pre = string.Empty;
             if (selectionStart == 0 && text.StartsWith("{\\", StringComparison.Ordinal) && text.IndexOf('}') >= 0)
             {
@@ -14766,53 +14994,7 @@ namespace Nikse.SubtitleEdit.Forms
                 text = text.Remove(0, endIndex);
             }
 
-            string s = text;
-            if (s.StartsWith("<font ", StringComparison.OrdinalIgnoreCase))
-            {
-                if (s.EndsWith("</font>", StringComparison.Ordinal) &&
-                    s.StartsWith($"<font color=\"{color}\">", StringComparison.Ordinal))
-                {
-                    var start = $"<font color=\"{color}\">";
-                    text = s.Substring(start.Length, s.Length - start.Length - "</font>".Length);
-                    done = true;
-                }
-                else
-                {
-                    int end = s.IndexOf('>');
-                    if (end > 0)
-                    {
-                        string f = s.Substring(0, end);
-                        if (f.Contains(" face=", StringComparison.OrdinalIgnoreCase) && !f.Contains(" color=", StringComparison.OrdinalIgnoreCase))
-                        {
-                            var start = s.IndexOf(" face=", StringComparison.OrdinalIgnoreCase);
-                            s = s.Insert(start, string.Format(" color=\"{0}\"", color));
-                            text = s;
-                            done = true;
-                        }
-                        else if (f.Contains(" color=", StringComparison.OrdinalIgnoreCase))
-                        {
-                            int colorStart = f.IndexOf(" color=", StringComparison.OrdinalIgnoreCase);
-                            if (s.IndexOf('"', colorStart + " color=".Length + 1) > 0)
-                            {
-                                end = s.IndexOf('"', colorStart + " color=".Length + 1);
-                            }
-
-                            s = s.Substring(0, colorStart) + string.Format(" color=\"{0}", color) + s.Substring(end);
-                            text = s;
-                            done = true;
-                        }
-                    }
-                }
-            }
-
-            if (!done)
-            {
-                text = $"{pre}<font color=\"{color}\">{text}</font>";
-            }
-            else
-            {
-                text = pre + text;
-            }
+            text = pre + ClassicEditorText55.SetFontColor(text, color);
 
             tb.SelectedText = text;
             tb.SelectionStart = selectionStart;
@@ -14931,7 +15113,7 @@ namespace Nikse.SubtitleEdit.Forms
                                 SubtitleListview1.SetText(item.Index, p.Text);
                                 if (IsOriginalEditable && SubtitleListview1.IsOriginalTextColumnVisible)
                                 {
-                                    var original = Utilities.GetOriginalParagraph(item.Index, p, _subtitleOriginal.Paragraphs);
+                                    var original = ClassicOriginalForCurrent(item.Index, p);
                                     if (original != null)
                                     {
                                         SetFontName(original, form.FontName);
@@ -15325,6 +15507,8 @@ namespace Nikse.SubtitleEdit.Forms
             SetCurrentFormat(format);
             comboBoxSubtitleFormats.SelectedIndexChanged += ComboBoxSubtitleFormatsSelectedIndexChanged;
             _oldSubtitleFormat = format;
+            _subtitle.OriginalFormat = format;
+            _preserveCurrentSaveFormat = true;
             SetEncoding(Configuration.Settings.General.DefaultEncoding);
             ShowStatus(_language.SubtitleImportedFromMatroskaFile);
             _subtitle.Renumber();
@@ -15511,10 +15695,7 @@ namespace Nikse.SubtitleEdit.Forms
                 {
                     ResetSubtitle();
                     _subtitle.Paragraphs.Clear();
-                    foreach (var p in formSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(formSubOcr);
 
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -15608,10 +15789,7 @@ namespace Nikse.SubtitleEdit.Forms
                 {
                     ResetSubtitle();
                     _subtitle.Paragraphs.Clear();
-                    foreach (var p in formSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(formSubOcr);
 
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -15721,10 +15899,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     _subtitle.Paragraphs.Clear();
                     SetCurrentFormat(Configuration.Settings.General.DefaultSubtitleFormat);
-                    foreach (var p in formSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(formSubOcr);
 
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -15789,10 +15964,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     _subtitle.Paragraphs.Clear();
                     SetCurrentFormat(Configuration.Settings.General.DefaultSubtitleFormat);
-                    foreach (var p in formSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(formSubOcr);
 
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -15908,10 +16080,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     _subtitle.Paragraphs.Clear();
                     SetCurrentFormat(Configuration.Settings.General.DefaultSubtitleFormat);
-                    foreach (var p in formSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(formSubOcr);
 
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -15957,10 +16126,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     _subtitle.Paragraphs.Clear();
                     SetCurrentFormat(Configuration.Settings.General.DefaultSubtitleFormat);
-                    foreach (var p in formSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(formSubOcr);
 
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -16138,10 +16304,7 @@ namespace Nikse.SubtitleEdit.Forms
                     MakeHistoryForUndo(_language.BeforeImportFromMatroskaFile);
                     _subtitleListViewIndex = -1;
                     FileNew();
-                    foreach (var p in formSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(formSubOcr);
 
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -16183,17 +16346,7 @@ namespace Nikse.SubtitleEdit.Forms
         {
             if (mp4SubtitleTrack.Mdia.IsVobSubSubtitle)
             {
-                var subPicturesWithTimeCodes = new List<VobSubOcr.SubPicturesWithSeparateTimeCodes>();
-                var paragraphs = mp4SubtitleTrack.Mdia.Minf.Stbl.GetParagraphs();
-                for (int i = 0; i < paragraphs.Count; i++)
-                {
-                    if (mp4SubtitleTrack.Mdia.Minf.Stbl.SubPictures.Count > i)
-                    {
-                        var start = paragraphs[i].StartTime.TimeSpan;
-                        var end = paragraphs[i].EndTime.TimeSpan;
-                        subPicturesWithTimeCodes.Add(new VobSubOcr.SubPicturesWithSeparateTimeCodes(mp4SubtitleTrack.Mdia.Minf.Stbl.SubPictures[i], start, end));
-                    }
-                }
+                var subPicturesWithTimeCodes = VobSubOcr.ReadMp4ImageCues(mp4SubtitleTrack);
 
                 using (var formSubOcr = new VobSubOcr { PreviewVideoFileName = _videoFileName, PreviewAudioTrackNumber = _videoAudioTrackNumber })
                 {
@@ -16203,10 +16356,7 @@ namespace Nikse.SubtitleEdit.Forms
                         MakeHistoryForUndo(_language.BeforeImportFromMatroskaFile);
                         _subtitleListViewIndex = -1;
                         FileNew();
-                        foreach (var p in formSubOcr.SubtitleFromOcr.Paragraphs)
-                        {
-                            _subtitle.Paragraphs.Add(p);
-                        }
+                        AppendClassicOcrResult(formSubOcr);
 
                         UpdateSourceView();
                         SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -16500,6 +16650,10 @@ namespace Nikse.SubtitleEdit.Forms
 
                         Interlocked.Increment(ref _openSaveCounter);
                         OpenSubtitle(openFileDialog1.FileName, encoding);
+                        if (encoding is UTF8Encoding && _fileName == openFileDialog1.FileName)
+                        {
+                            SetEncoding(encoding.GetPreamble().Length == 0 ? TextEncoding.Utf8WithoutBom : TextEncoding.Utf8WithBom);
+                        }
                         Interlocked.Decrement(ref _openSaveCounter);
                     }
                 }
@@ -16530,48 +16684,23 @@ namespace Nikse.SubtitleEdit.Forms
                 ReloadFromSourceView();
                 if (changeCasing.ShowDialog(this) == DialogResult.OK)
                 {
-                    MakeHistoryForUndo(_language.BeforeChangeCasing);
-
                     Cursor.Current = Cursors.WaitCursor;
-                    var selectedLines = new Subtitle();
-                    var selectedIndices = new List<int>(SubtitleListview1.GetSelectedIndices());
-                    if (onlySelectedLines)
+                    var selectedLines = new Subtitle { OriginalFormat = _subtitle.OriginalFormat, Header = _subtitle.Header };
+                    var selectedIndices = onlySelectedLines
+                        ? new List<int>(SubtitleListview1.GetSelectedIndices())
+                        : Enumerable.Range(0, _subtitle.Paragraphs.Count).ToList();
+                    if (changeCasing.ChangeNamesToo && changeCasing.OnlyAllUpper)
                     {
-                        foreach (int index in selectedIndices)
+                        selectedIndices.RemoveAll(index =>
                         {
-                            selectedLines.Paragraphs.Add(new Paragraph(_subtitle.Paragraphs[index]));
-                        }
+                            var text = HtmlUtil.RemoveHtmlTags(_subtitle.Paragraphs[index].Text, true);
+                            return text != text.ToUpperInvariant();
+                        });
                     }
-                    else
-                    {
-                        foreach (var p in _subtitle.Paragraphs)
-                        {
-                            selectedLines.Paragraphs.Add(new Paragraph(p));
-                        }
-                    }
+                    selectedLines.Paragraphs.AddRange(selectedIndices.Select(index => new Paragraph(_subtitle.Paragraphs[index])));
 
                     bool saveChangeCaseChanges = true;
                     var casingNamesLinesChanged = 0;
-
-                    if (changeCasing.ChangeNamesToo && changeCasing.OnlyAllUpper)
-                    {
-                        selectedIndices = new List<int>();
-                        var allUpperSubtitle = new Subtitle();
-                        var sub = onlySelectedLines ? selectedLines : _subtitle;
-                        for (var index = 0; index < sub.Paragraphs.Count; index++)
-                        {
-                            var p = sub.Paragraphs[index];
-                            var noTags = HtmlUtil.RemoveHtmlTags(p.Text, true);
-                            if (noTags == noTags.ToUpperInvariant())
-                            {
-                                allUpperSubtitle.Paragraphs.Add(p);
-                                selectedIndices.Add(index);
-                            }
-                        }
-
-                        selectedLines = allUpperSubtitle;
-                        onlySelectedLines = true;
-                    }
 
                     changeCasing.FixCasing(selectedLines, LanguageAutoDetect.AutoDetectGoogleLanguage(_subtitle));
                     if (changeCasing.ChangeNamesToo)
@@ -16604,33 +16733,18 @@ namespace Nikse.SubtitleEdit.Forms
                         ShowStatus(string.Format(_language.CasingCompleteMessageNoNames, changeCasing.LinesChanged, _subtitle.Paragraphs.Count));
                     }
 
-                    if (saveChangeCaseChanges)
+                    if (saveChangeCaseChanges && (changeCasing.LinesChanged > 0 || casingNamesLinesChanged > 0))
                     {
-                        if (onlySelectedLines)
+                        MakeHistoryForUndo(_language.BeforeChangeCasing);
+                        for (var index = 0; index < selectedIndices.Count; index++)
                         {
-                            int i = 0;
-                            foreach (int index in selectedIndices)
-                            {
-                                _subtitle.Paragraphs[index].Text = selectedLines.Paragraphs[i].Text;
-                                i++;
-                            }
-                        }
-                        else
-                        {
-                            for (int i = 0; i < _subtitle.Paragraphs.Count; i++)
-                            {
-                                _subtitle.Paragraphs[i].Text = selectedLines.Paragraphs[i].Text;
-                            }
+                            _subtitle.Paragraphs[selectedIndices[index]].Text = selectedLines.Paragraphs[index].Text;
                         }
 
                         UpdateSourceView();
                         SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
-                        if (changeCasing.LinesChanged > 0 || casingNamesLinesChanged > 0)
-                        {
-                            _subtitleListViewIndex = -1;
-                            RestoreSubtitleListviewIndices();
-                            UpdateSourceView();
-                        }
+                        _subtitleListViewIndex = -1;
+                        RestoreSubtitleListviewIndices();
                     }
 
                     Cursor.Current = Cursors.Default;
@@ -16655,7 +16769,7 @@ namespace Nikse.SubtitleEdit.Forms
             ReloadFromSourceView();
             using (var changeFrameRate = new ChangeFrameRate())
             {
-                changeFrameRate.Initialize(CurrentFrameRate.ToString());
+                changeFrameRate.Initialize(CurrentFrameRate.ToString(), _videoFileName, _videoInfo?.FramesPerSecond ?? 0);
                 if (changeFrameRate.ShowDialog(this) == DialogResult.OK)
                 {
                     double oldFrameRate = changeFrameRate.OldFrameRate;
@@ -16663,7 +16777,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     MakeHistoryForUndo(_language.BeforeChangeFrameRate + $" ({oldFrameRate} -> {newFrameRate})");
 
-                    _subtitle.ChangeFrameRate(oldFrameRate, newFrameRate);
+                    _subtitle.ChangeFrameRateWholeMilliseconds(oldFrameRate, newFrameRate);
 
                     ShowStatus(string.Format(_language.FrameRateChangedFromXToY, oldFrameRate, newFrameRate));
                     toolStripComboBoxFrameRate.Text = newFrameRate.ToString();
@@ -16715,35 +16829,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ImportAndOcrSpDvdSup(string fileName, bool showInTaskbar)
         {
-            var spList = new List<SpHeader>();
-
-            using (var fs = new FileStream(fileName, FileMode.Open, FileAccess.Read, FileShare.Read))
-            {
-                var buffer = new byte[SpHeader.SpHeaderLength];
-                int bytesRead = fs.Read(buffer, 0, buffer.Length);
-                var header = new SpHeader(buffer);
-
-                while (header.Identifier == "SP" && bytesRead > 0 && header.NextBlockPosition > 4)
-                {
-                    buffer = new byte[header.NextBlockPosition];
-                    bytesRead = fs.Read(buffer, 0, buffer.Length);
-                    if (bytesRead == buffer.Length)
-                    {
-                        header.AddPicture(buffer);
-                        spList.Add(header);
-                    }
-
-                    buffer = new byte[SpHeader.SpHeaderLength];
-                    bytesRead = fs.Read(buffer, 0, buffer.Length);
-                    while (bytesRead == buffer.Length && Encoding.ASCII.GetString(buffer, 0, 2) != "SP")
-                    {
-                        fs.Seek(fs.Position - buffer.Length + 1, SeekOrigin.Begin);
-                        bytesRead = fs.Read(buffer, 0, buffer.Length);
-                    }
-
-                    header = new SpHeader(buffer);
-                }
-            }
+            var spList = SpHeader.ReadFile(fileName);
 
             using (var vobSubOcr = new VobSubOcr { PreviewVideoFileName = _videoFileName, PreviewAudioTrackNumber = _videoAudioTrackNumber })
             {
@@ -16761,10 +16847,7 @@ namespace Nikse.SubtitleEdit.Forms
                     FileNew();
                     _subtitle.Paragraphs.Clear();
                     SetCurrentFormat(Configuration.Settings.General.DefaultSubtitleFormat);
-                    foreach (var p in vobSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(vobSubOcr);
 
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -16807,10 +16890,7 @@ namespace Nikse.SubtitleEdit.Forms
                     FileNew();
                     _subtitle.Paragraphs.Clear();
                     SetCurrentFormat(Configuration.Settings.General.DefaultSubtitleFormat);
-                    foreach (var p in vobSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(vobSubOcr);
 
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -16936,9 +17016,47 @@ namespace Nikse.SubtitleEdit.Forms
             viewStatus.AllowSelection = InListView;
         }
 
+        private SETextBox _directionTarget;
+        private bool _directionChord;
+        private readonly Dictionary<SETextBox, RightToLeft> _editorDirections = new Dictionary<SETextBox, RightToLeft>();
+
+        private void RefreshEditorDirection(SETextBox editor)
+        {
+            if (!_editorDirections.TryGetValue(editor, out var direction))
+            {
+                var rtl = string.IsNullOrWhiteSpace(editor.Text)
+                    ? Configuration.Settings.General.RightToLeftMode
+                    : LanguageAutoDetect.ContainsRightToLeftLetter(editor.Text);
+                direction = rtl ? RightToLeft.Yes : RightToLeft.No;
+            }
+            if (editor.RightToLeft == direction) return;
+            int start = editor.SelectionStart, length = editor.SelectionLength;
+            editor.RightToLeft = direction;
+            editor.Select(start, length);
+        }
+        private RightToLeft _pendingDirection;
+
         internal void MainKeyDown(object sender, KeyEventArgs e)
         {
+            if (e.KeyCode == Keys.ShiftKey && !e.Alt)
+            {
+                _directionChord = e.Control;
+                _directionTarget = textBoxListViewText.ContainsFocus ? textBoxListViewText :
+                    textBoxListViewTextOriginal.ContainsFocus ? textBoxListViewTextOriginal : null;
+                _pendingDirection = (GetAsyncKeyState(0xA1) & 0x8000) != 0 ? RightToLeft.Yes : RightToLeft.No;
+            }
+            else if (e.KeyCode == Keys.ControlKey && e.Shift && !e.Alt) _directionChord = true;
+            else _directionTarget = null;
+
+            if (_paletteAction == null && IsBareTextDelete(e.KeyData)) return;
             if (HandleClassicCustomShortcut(e)) return;
+            if (_classicTracks?.Focused == true && _classicTracks.SelectedOriginalCue != null &&
+                ClassicShortcutMatches(e.KeyData, _shortcuts.MainListViewCopyTextFromOriginalToCurrent, nameof(MainShortcuts.MainListViewCopyTextFromOriginalToCurrent)))
+            {
+                CopyOriginalTextToCurrentToolStripMenuItemClick(sender, e);
+                e.SuppressKeyPress = true;
+                return;
+            }
             if (_paletteAction == null && ClassicRightAlt) return;
             if (_paletteAction == null)
             {
@@ -17398,7 +17516,7 @@ namespace Nikse.SubtitleEdit.Forms
                     var p = _subtitle.GetParagraphOrDefault(newIndex);
                     if (p != null)
                     {
-                        mediaPlayer.CurrentPosition = p.StartTime.TotalSeconds;
+                        mediaPlayer.SeekToSubtitleStart(p.StartTime.TotalSeconds);
                         ShowSubtitle();
                         mediaPlayer.Play();
                         ResetPlaySelection();
@@ -17422,7 +17540,7 @@ namespace Nikse.SubtitleEdit.Forms
                     var p = _subtitle.GetParagraphOrDefault(newIndex);
                     if (p != null)
                     {
-                        mediaPlayer.CurrentPosition = p.StartTime.TotalSeconds;
+                        mediaPlayer.SeekToSubtitleStart(p.StartTime.TotalSeconds);
                         ShowSubtitle();
                         mediaPlayer.Play();
                         ResetPlaySelection();
@@ -17668,17 +17786,20 @@ namespace Nikse.SubtitleEdit.Forms
                     saveFormat = new SubRip();
                 }
 
+                var now = DateTime.Now;
                 if (_subtitle != null)
                 {
-                    if (RestoreAutoBackup.SaveAutoBackup(_subtitle, saveFormat, _subtitle.ToText(saveFormat)))
+                    if (RestoreAutoBackup.SaveAutoBackup(_subtitle, saveFormat, _subtitle.ToText(saveFormat), now))
                     {
                         ShowStatus(_language.AutoBackupSaved);
                     }
                 }
 
-                if (_subtitleOriginalFileName != null && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+                if (_subtitleOriginal?.Paragraphs.Count > 0)
                 {
-                    RestoreAutoBackup.SaveAutoBackup(_subtitleOriginal, saveFormat, _subtitleOriginal.ToText(saveFormat));
+                    var originalFormat = _subtitleOriginal.OriginalFormat ?? saveFormat;
+                    if (!originalFormat.IsTextBased) originalFormat = new SubRip();
+                    RestoreAutoBackup.SaveAutoBackup(_subtitleOriginal, originalFormat, _subtitleOriginal.ToText(originalFormat), now, original: true);
                 }
 
                 e.SuppressKeyPress = true;
@@ -18050,7 +18171,7 @@ namespace Nikse.SubtitleEdit.Forms
                     var p = _subtitle.GetParagraphOrDefault(SubtitleListview1.SelectedItems[0].Index);
                     if (p != null)
                     {
-                        mediaPlayer.CurrentPosition = p.StartTime.TotalSeconds;
+                        mediaPlayer.SeekToSubtitleStart(p.StartTime.TotalSeconds);
                     }
                 }
 
@@ -18078,7 +18199,7 @@ namespace Nikse.SubtitleEdit.Forms
                     if (p != null)
                     {
                         SelectListViewIndexAndEnsureVisible(index);
-                        mediaPlayer.CurrentPosition = p.StartTime.TotalSeconds;
+                        mediaPlayer.SeekToSubtitleStart(p.StartTime.TotalSeconds);
                     }
                 }
 
@@ -18093,7 +18214,7 @@ namespace Nikse.SubtitleEdit.Forms
                     if (p != null)
                     {
                         SelectListViewIndexAndEnsureVisible(index);
-                        mediaPlayer.CurrentPosition = p.StartTime.TotalSeconds;
+                        mediaPlayer.SeekToSubtitleStart(p.StartTime.TotalSeconds);
                     }
                 }
 
@@ -18113,7 +18234,7 @@ namespace Nikse.SubtitleEdit.Forms
                         }
                         else
                         {
-                            mediaPlayer.CurrentPosition = p.StartTime.TotalSeconds;
+                            mediaPlayer.SeekToSubtitleStart(p.StartTime.TotalSeconds);
                         }
                     }
                 }
@@ -18187,8 +18308,7 @@ namespace Nikse.SubtitleEdit.Forms
             else if (e.Modifiers == (Keys.Control | Keys.Alt | Keys.Shift) && e.KeyCode == Keys.F) // Toggle HHMMSSFF / HHMMSSMMM
             {
                 var mode = Configuration.Settings.General.UseAbsoluteFrameNumbers ? 0 : Configuration.Settings.General.UseTimeFormatHHMMSSFF ? 2 : 1;
-                Configuration.Settings.General.UseTimeFormatHHMMSSFF = mode == 1;
-                Configuration.Settings.General.UseAbsoluteFrameNumbers = mode == 2;
+                Configuration.Settings.General.SetTimeCodeDisplayMode(mode);
                 RefreshTimeCodeMode();
                 e.SuppressKeyPress = true;
             }
@@ -18311,7 +18431,7 @@ namespace Nikse.SubtitleEdit.Forms
                         foreach (var p in _subtitle.Paragraphs)
                         {
                             var newP = new Paragraph(p);
-                            var original = Utilities.GetOriginalParagraph(_subtitle.GetIndex(p), p, _subtitleOriginal.Paragraphs);
+                            var original = ClassicOriginalForCurrent(_subtitle.GetIndex(p), p);
                             if (original != null)
                             {
                                 newP.Text = (newP.Text.TrimEnd() + Environment.NewLine + original.Text.TrimStart()).Trim();
@@ -18682,7 +18802,7 @@ namespace Nikse.SubtitleEdit.Forms
                     list.Add(cp);
                     list.Sort();
                     audioVisualizer.ShotChanges = list;
-                    ShotChangeHelper.SaveShotChanges(_videoFileName, list);
+                    ShotChangeHelper.SaveShotChanges(_videoFileName, list, _videoAudioTrackNumber);
                 }
 
                 e.SuppressKeyPress = true;
@@ -18695,7 +18815,7 @@ namespace Nikse.SubtitleEdit.Forms
                     audioVisualizer.ShotChanges[i] += (frameMs / 1000.0);
                 }
 
-                ShotChangeHelper.SaveShotChanges(_videoFileName, audioVisualizer.ShotChanges);
+                ShotChangeHelper.SaveShotChanges(_videoFileName, audioVisualizer.ShotChanges, _videoAudioTrackNumber);
                 e.SuppressKeyPress = true;
             }
             else if (audioVisualizer.ShotChanges != null && audioVisualizer.ShotChanges.Count > 0 && mediaPlayer.IsPaused && ClassicShortcutMatches(e.KeyData, _shortcuts.WaveformAllShotChangesOneFrameBack, nameof(MainShortcuts.WaveformAllShotChangesOneFrameBack)))
@@ -18706,7 +18826,7 @@ namespace Nikse.SubtitleEdit.Forms
                     audioVisualizer.ShotChanges[i] -= (frameMs / 1000.0);
                 }
 
-                ShotChangeHelper.SaveShotChanges(_videoFileName, audioVisualizer.ShotChanges);
+                ShotChangeHelper.SaveShotChanges(_videoFileName, audioVisualizer.ShotChanges, _videoAudioTrackNumber);
                 e.SuppressKeyPress = true;
             }
             else if (audioVisualizer.ShotChanges != null && mediaPlayer.IsPaused && ClassicShortcutMatches(e.KeyData, _shortcuts.WaveformGuessStart, nameof(MainShortcuts.WaveformGuessStart)))
@@ -19297,7 +19417,7 @@ namespace Nikse.SubtitleEdit.Forms
                 SubtitleListview1.SelectIndexAndEnsureVisible(index + 1, true);
                 if (mediaPlayer.IsPaused && index + 1 < _subtitle.Paragraphs.Count)
                 {
-                    mediaPlayer.CurrentPosition = _subtitle.Paragraphs[index + 1].StartTime.TotalSeconds;
+                    mediaPlayer.SeekToSubtitleStart(_subtitle.Paragraphs[index + 1].StartTime.TotalSeconds);
                 }
                 e.SuppressKeyPress = true;
             }
@@ -19451,7 +19571,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     if (IsOriginalEditable)
                     {
-                        var original = Utilities.GetOriginalParagraph(i, _subtitle.Paragraphs[i], _subtitleOriginal.Paragraphs);
+                        var original = ClassicOriginalForCurrent(i, _subtitle.Paragraphs[i]);
                         if (original != null)
                         {
                             original.Text = original.Text.ToggleCasing(format, first);
@@ -19491,8 +19611,10 @@ namespace Nikse.SubtitleEdit.Forms
                         idx = 0;
                     }
                     var audioTrack = audioTracks[idx];
+                    _classicPendingAudioIndex = null;
                     libMpv.AudioTrackNumber = audioTrack.Index;
                     VideoAudioTrackNumber = audioTrack.Index;
+                    UpdateClassicFrontCenterAudio(libMpv, audioTrack.Index);
                     ShowStatus(audioTrack.ToString());
                 }
                 catch
@@ -19574,12 +19696,15 @@ namespace Nikse.SubtitleEdit.Forms
                 panelVideoPlayer.Width = groupBoxVideo.Width - (panelVideoPlayer.Left + 10);
             }
 
-            audioVisualizer.Left = left;
-            audioVisualizer.Width = groupBoxVideo.Width - (audioVisualizer.Left + 10);
             checkBoxSyncListViewWithVideoWhilePlaying.Left = left;
-            panelWaveformControls.Left = left;
-            trackBarWaveformPosition.Left = left + panelWaveformControls.Width;
-            trackBarWaveformPosition.Width = audioVisualizer.Left + audioVisualizer.Width - trackBarWaveformPosition.Left + 5;
+            if (!IsClassicWaveformUndocked)
+            {
+                audioVisualizer.Left = left;
+                audioVisualizer.Width = groupBoxVideo.Width - (audioVisualizer.Left + 10);
+                panelWaveformControls.Left = left;
+                trackBarWaveformPosition.Left = left + panelWaveformControls.Width;
+                trackBarWaveformPosition.Width = audioVisualizer.Left + audioVisualizer.Width - trackBarWaveformPosition.Left + 5;
+            }
             groupBoxVideo.ResumeLayout();
             audioVisualizer.Invalidate();
         }
@@ -19665,7 +19790,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (IsOriginalEditable)
                 {
-                    var original = Utilities.GetOriginalParagraph(idx, p, _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(idx, p);
                     if (original != null)
                     {
                         var originalNext = _subtitleOriginal.GetParagraphOrDefault(_subtitleOriginal.GetIndex(original) + 1);
@@ -19743,7 +19868,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (IsOriginalEditable)
                 {
-                    var original = Utilities.GetOriginalParagraph(idx, p, _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(idx, p);
                     if (original != null)
                     {
                         var originalNext = _subtitleOriginal.GetParagraphOrDefault(_subtitleOriginal.GetIndex(original) + 1);
@@ -19814,7 +19939,7 @@ namespace Nikse.SubtitleEdit.Forms
                 {
                     if (IsOriginalEditable)
                     {
-                        var original = Utilities.GetOriginalParagraph(idx, p, _subtitleOriginal.Paragraphs);
+                        var original = ClassicOriginalForCurrent(idx, p);
                         if (original != null)
                         {
                             var originalPrevious = _subtitleOriginal.GetParagraphOrDefault(_subtitleOriginal.GetIndex(original) - 1);
@@ -19885,7 +20010,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (IsOriginalEditable)
                 {
-                    var original = Utilities.GetOriginalParagraph(idx, p, _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(idx, p);
                     if (original != null)
                     {
                         var originalPrevious = _subtitleOriginal.GetParagraphOrDefault(_subtitleOriginal.GetIndex(original) - 1);
@@ -19918,7 +20043,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (IsOriginalEditable)
                 {
-                    var original = Utilities.GetOriginalParagraph(idx, p, _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(idx, p);
                     if (original != null)
                     {
                         var originalNext = _subtitleOriginal.GetParagraphOrDefault(_subtitleOriginal.GetIndex(original) + 1);
@@ -19948,7 +20073,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     if (IsOriginalEditable)
                     {
-                        var original = Utilities.GetOriginalParagraph(idx, p, _subtitleOriginal.Paragraphs);
+                        var original = ClassicOriginalForCurrent(idx, p);
                         if (original != null)
                         {
                             if (!historyAdded)
@@ -20005,7 +20130,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     if (IsOriginalEditable)
                     {
-                        var original = Utilities.GetOriginalParagraph(idx, p, _subtitleOriginal.Paragraphs);
+                        var original = ClassicOriginalForCurrent(idx, p);
                         if (original != null)
                         {
                             if (!historyAdded)
@@ -20053,7 +20178,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     if (IsOriginalEditable)
                     {
-                        var original = Utilities.GetOriginalParagraph(idx, p, _subtitleOriginal.Paragraphs);
+                        var original = ClassicOriginalForCurrent(idx, p);
                         if (original != null)
                         {
                             var originalNext = _subtitleOriginal.GetParagraphOrDefault(_subtitleOriginal.GetIndex(original) + 1);
@@ -20093,7 +20218,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     if (IsOriginalEditable)
                     {
-                        var original = Utilities.GetOriginalParagraph(idx, p, _subtitleOriginal.Paragraphs);
+                        var original = ClassicOriginalForCurrent(idx, p);
                         if (original != null)
                         {
                             var originalPrevious = _subtitleOriginal.GetParagraphOrDefault(_subtitleOriginal.GetIndex(original) - 1);
@@ -20260,7 +20385,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (IsOriginalEditable)
                 {
-                    var original = Utilities.GetOriginalParagraph(idx, p, _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(idx, p);
                     if (original != null)
                     {
                         if (!historyAdded)
@@ -20285,41 +20410,33 @@ namespace Nikse.SubtitleEdit.Forms
             }
         }
 
+        private static int PreviousByTime(IReadOnlyList<Paragraph> rows, double positionMs)
+        {
+            if (double.IsNaN(positionMs) || double.IsInfinity(positionMs)) return -1;
+            int current = -1, previous = -1;
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var start = rows[i].StartTime.TotalMilliseconds;
+                if (start > positionMs + 10) continue;
+                if (current < 0 || start >= rows[current].StartTime.TotalMilliseconds)
+                {
+                    previous = current;
+                    current = i;
+                }
+                else if (previous < 0 || start >= rows[previous].StartTime.TotalMilliseconds) previous = i;
+            }
+            return previous < 0 || positionMs - rows[current].StartTime.TotalMilliseconds > 1000 ? current : previous;
+        }
+
         private void GoToPreviousSubtitle(double currentPosition)
         {
-            var found = false;
-            foreach (var p in _subtitle.Paragraphs)
-            {
-                if (p.StartTime.TotalMilliseconds > currentPosition - 1)
-                {
-                    var prev = _subtitle.GetParagraphOrDefault(_subtitle.Paragraphs.IndexOf(p) - 1);
-                    if (prev == null)
-                    {
-                        break;
-                    }
-
-                    mediaPlayer.CurrentPosition = prev.StartTime.TotalSeconds;
-                    SelectListViewIndexAndEnsureVisible(_subtitle.Paragraphs.IndexOf(prev));
-                    if (audioVisualizer.WavePeaks != null && p.StartTime.TotalSeconds > audioVisualizer.EndPositionSeconds + 0.2)
-                    {
-                        audioVisualizer.StartPositionSeconds = mediaPlayer.CurrentPosition - 0.2;
-                    }
-
-                    found = true;
-                    break;
-                }
-            }
-
-            if (!found && _subtitle.Paragraphs.Count > 0 && _subtitle.Paragraphs[_subtitle.Paragraphs.Count - 1].StartTime.TotalMilliseconds < currentPosition)
-            {
-                var p = _subtitle.Paragraphs[_subtitle.Paragraphs.Count - 1];
-                mediaPlayer.CurrentPosition = p.StartTime.TotalSeconds;
-                SelectListViewIndexAndEnsureVisible(_subtitle.Paragraphs.Count - 1);
-                if (audioVisualizer.WavePeaks != null && p.StartTime.TotalSeconds > audioVisualizer.EndPositionSeconds + 0.2)
-                {
-                    audioVisualizer.StartPositionSeconds = mediaPlayer.CurrentPosition - 0.2;
-                }
-            }
+            var index = PreviousByTime(_subtitle.Paragraphs, currentPosition);
+            if (index < 0) return;
+            var seconds = _subtitle.Paragraphs[index].StartTime.TotalSeconds;
+            mediaPlayer.SeekToSubtitleStart(seconds);
+            SelectListViewIndexAndEnsureVisible(index);
+            if (audioVisualizer.WavePeaks != null && seconds > audioVisualizer.EndPositionSeconds + 0.2)
+                audioVisualizer.StartPositionSeconds = Math.Max(0, seconds - 0.2);
         }
 
         private void GoToNextSubtitle(double currentPosition)
@@ -20328,7 +20445,7 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 if (p.StartTime.TotalMilliseconds > currentPosition + 0.01)
                 {
-                    mediaPlayer.CurrentPosition = p.StartTime.TotalSeconds;
+                    mediaPlayer.SeekToSubtitleStart(p.StartTime.TotalSeconds);
                     SelectListViewIndexAndEnsureVisible(_subtitle.Paragraphs.IndexOf(p));
                     if (audioVisualizer.WavePeaks != null && p.StartTime.TotalSeconds > audioVisualizer.EndPositionSeconds + 0.2)
                     {
@@ -20482,7 +20599,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     if (IsOriginalEditable)
                     {
-                        var original = Utilities.GetOriginalParagraph(index, p, _subtitleOriginal.Paragraphs);
+                        var original = ClassicOriginalForCurrent(index, p);
                         if (original != null)
                         {
                             original.StartTime.TotalMilliseconds = newStartTimeMs;
@@ -20508,7 +20625,7 @@ namespace Nikse.SubtitleEdit.Forms
                     SelectListViewIndexAndEnsureVisible(form.BookmarkIndex);
                     if (mediaPlayer.VideoPlayer != null)
                     {
-                        mediaPlayer.CurrentPosition = _subtitle.Paragraphs[form.BookmarkIndex].StartTime.TotalSeconds;
+                        mediaPlayer.SeekToSubtitleStart(_subtitle.Paragraphs[form.BookmarkIndex].StartTime.TotalSeconds);
                     }
                 }
                 SubtitleListview1.SyntaxColorAllLines(_subtitle); audioVisualizer.Invalidate();
@@ -20528,7 +20645,7 @@ namespace Nikse.SubtitleEdit.Forms
                         SelectListViewIndexAndEnsureVisible(i);
                         if (mediaPlayer.VideoPlayer != null)
                         {
-                            mediaPlayer.CurrentPosition = _subtitle.Paragraphs[i].StartTime.TotalSeconds;
+                            mediaPlayer.SeekToSubtitleStart(_subtitle.Paragraphs[i].StartTime.TotalSeconds);
                         }
 
                         return;
@@ -20553,7 +20670,7 @@ namespace Nikse.SubtitleEdit.Forms
                         SelectListViewIndexAndEnsureVisible(i);
                         if (mediaPlayer.VideoPlayer != null)
                         {
-                            mediaPlayer.CurrentPosition = _subtitle.Paragraphs[i].StartTime.TotalSeconds;
+                            mediaPlayer.SeekToSubtitleStart(_subtitle.Paragraphs[i].StartTime.TotalSeconds);
                         }
 
                         return;
@@ -20569,6 +20686,7 @@ namespace Nikse.SubtitleEdit.Forms
         {
             bool first = true;
             string newValue = null;
+            int newColor = 0;
             if (setText)
             {
                 MakeHistoryForUndo(string.Format(_language.BeforeX, LanguageSettings.Current.Settings.ToggleBookmarksWithComment));
@@ -20596,6 +20714,7 @@ namespace Nikse.SubtitleEdit.Forms
                                 }
 
                                 newValue = form.Comment;
+                                newColor = form.BookmarkColor;
                             }
                         }
                         else
@@ -20612,6 +20731,7 @@ namespace Nikse.SubtitleEdit.Forms
                 }
 
                 p.Bookmark = newValue;
+                p.BookmarkColor = newColor;
                 SubtitleListview1.ShowState(index, p);
                 ShowHideBookmark(p);
             }
@@ -20688,8 +20808,8 @@ namespace Nikse.SubtitleEdit.Forms
             var next = _subtitle.GetParagraphOrDefault(firstIndex + 1);
             if (tb == textBoxListViewTextOriginal)
             {
-                p = Utilities.GetOriginalParagraph(firstIndex, p, _subtitleOriginal.Paragraphs);
-                next = Utilities.GetOriginalParagraph(firstIndex + 1, next, _subtitleOriginal.Paragraphs);
+                p = ClassicOriginalForCurrent(firstIndex, p);
+                next = ClassicOriginalForCurrent(firstIndex + 1, next);
             }
 
             if (p == null)
@@ -20707,7 +20827,7 @@ namespace Nikse.SubtitleEdit.Forms
                 next = _subtitle.GetParagraphOrDefault(firstIndex + 1);
                 if (tb == textBoxListViewTextOriginal)
                 {
-                    next = Utilities.GetOriginalParagraph(firstIndex + 1, next, _subtitleOriginal.Paragraphs);
+                    next = ClassicOriginalForCurrent(firstIndex + 1, next);
                 }
             }
 
@@ -20741,7 +20861,7 @@ namespace Nikse.SubtitleEdit.Forms
                 SelectListViewIndexAndEnsureVisible(index);
                 if (mediaPlayer.IsPaused && index < _subtitle.Paragraphs.Count)
                 {
-                    mediaPlayer.CurrentPosition = _subtitle.Paragraphs[index].StartTime.TotalSeconds;
+                    mediaPlayer.SeekToSubtitleStart(_subtitle.Paragraphs[index].StartTime.TotalSeconds);
                 }
             }
         }
@@ -20757,7 +20877,7 @@ namespace Nikse.SubtitleEdit.Forms
             var p = _subtitle.GetParagraphOrDefault(firstIndex);
             if (tb == textBoxListViewTextOriginal)
             {
-                p = Utilities.GetOriginalParagraph(firstIndex, p, _subtitleOriginal.Paragraphs);
+                p = ClassicOriginalForCurrent(firstIndex, p);
             }
 
             if (p == null)
@@ -20893,7 +21013,7 @@ namespace Nikse.SubtitleEdit.Forms
             if (Configuration.Settings.VideoControls.WaveformSnapToShotChanges && audioVisualizer?.ShotChanges?.Count > 0)
             {
                 var seconds = (p.StartTime.TotalMilliseconds + ms) / 1000.0;
-                var closest = audioVisualizer.ShotChanges.OrderBy(sc => Math.Abs(seconds - sc)).First() * 1000.0;
+                var closest = audioVisualizer.ShotChanges.ClosestTo(seconds) * 1000.0;
                 if (Math.Abs(p.StartTime.TotalMilliseconds + ms - closest) < CurrentFrameRate * 0.9)
                 {
                     ms = (int)Math.Round(closest - p.StartTime.TotalMilliseconds);
@@ -20962,7 +21082,7 @@ namespace Nikse.SubtitleEdit.Forms
                 prev.EndTime.TotalMilliseconds = p.StartTime.TotalMilliseconds - prevGap;
                 if (IsOriginalEditable)
                 {
-                    var original = Utilities.GetOriginalParagraph(_subtitle.GetIndex(prev), prev, _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(_subtitle.GetIndex(prev), prev);
                     if (original != null)
                     {
                         original.EndTime.TotalMilliseconds = prev.EndTime.TotalMilliseconds;
@@ -20974,7 +21094,7 @@ namespace Nikse.SubtitleEdit.Forms
 
             if (IsOriginalEditable)
             {
-                var original = Utilities.GetOriginalParagraph(_subtitle.GetIndex(p), p, _subtitleOriginal.Paragraphs);
+                var original = ClassicOriginalForCurrent(_subtitle.GetIndex(p), p);
                 if (original != null)
                 {
                     original.StartTime.TotalMilliseconds = p.StartTime.TotalMilliseconds;
@@ -21006,7 +21126,7 @@ namespace Nikse.SubtitleEdit.Forms
             if (Configuration.Settings.VideoControls.WaveformSnapToShotChanges && audioVisualizer?.ShotChanges?.Count > 0)
             {
                 var seconds = (p.EndTime.TotalMilliseconds + ms) / 1000.0;
-                var closest = audioVisualizer.ShotChanges.OrderBy(sc => Math.Abs(seconds - sc)).First() * 1000.0;
+                var closest = audioVisualizer.ShotChanges.ClosestTo(seconds) * 1000.0;
                 if (Math.Abs(p.EndTime.TotalMilliseconds + ms - closest) < CurrentFrameRate * 0.9)
                 {
                     ms = (int)Math.Round(closest - p.EndTime.TotalMilliseconds);
@@ -21070,7 +21190,7 @@ namespace Nikse.SubtitleEdit.Forms
                 next.StartTime.TotalMilliseconds = p.EndTime.TotalMilliseconds + nextGap;
                 if (IsOriginalEditable)
                 {
-                    var original = Utilities.GetOriginalParagraph(_subtitle.GetIndex(next), next, _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(_subtitle.GetIndex(next), next);
                     if (original != null)
                     {
                         original.StartTime.TotalMilliseconds = next.StartTime.TotalMilliseconds;
@@ -21082,7 +21202,7 @@ namespace Nikse.SubtitleEdit.Forms
 
             if (IsOriginalEditable)
             {
-                var original = Utilities.GetOriginalParagraph(_subtitle.GetIndex(p), p, _subtitleOriginal.Paragraphs);
+                var original = ClassicOriginalForCurrent(_subtitle.GetIndex(p), p);
                 if (original != null)
                 {
                     original.StartTime.TotalMilliseconds = p.StartTime.TotalMilliseconds;
@@ -21172,13 +21292,13 @@ namespace Nikse.SubtitleEdit.Forms
                 // original subtitle
                 if (IsOriginalEditable)
                 {
-                    var original = Utilities.GetOriginalParagraph(firstIndex, currentParagraph, _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(firstIndex, currentParagraph);
                     if (original != null)
                     {
                         string originalText = string.Empty;
                         for (int i = 0; i < deleteIndices.Count; i++)
                         {
-                            var originalNext = Utilities.GetOriginalParagraph(deleteIndices[i], _subtitle.Paragraphs[deleteIndices[i]], _subtitleOriginal.Paragraphs);
+                            var originalNext = ClassicOriginalForCurrent(deleteIndices[i], _subtitle.Paragraphs[deleteIndices[i]]);
                             if (originalNext != null && string.IsNullOrEmpty(originalText))
                             {
                                 originalText = originalNext.Text;
@@ -21187,7 +21307,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                         for (int i = deleteIndices.Count - 1; i >= 0; i--)
                         {
-                            var originalNext = Utilities.GetOriginalParagraph(deleteIndices[i], _subtitle.Paragraphs[deleteIndices[i]], _subtitleOriginal.Paragraphs);
+                            var originalNext = ClassicOriginalForCurrent(deleteIndices[i], _subtitle.Paragraphs[deleteIndices[i]]);
                             if (originalNext != null)
                             {
                                 _subtitleOriginal.Paragraphs.Remove(originalNext);
@@ -21235,7 +21355,7 @@ namespace Nikse.SubtitleEdit.Forms
                     SelectListViewIndexAndEnsureVisible(index);
                     if (mediaPlayer.VideoPlayer != null)
                     {
-                        mediaPlayer.CurrentPosition = _subtitle.Paragraphs[index].StartTime.TotalSeconds;
+                        mediaPlayer.SeekToSubtitleStart(_subtitle.Paragraphs[index].StartTime.TotalSeconds);
                     }
 
                     return;
@@ -21358,6 +21478,7 @@ namespace Nikse.SubtitleEdit.Forms
                 toolStripComboBoxFrameRate.Visible = Configuration.Settings.General.ShowFrameRate;
                 toolStripButtonGetFrameRate.Visible = Configuration.Settings.General.ShowFrameRate;
             }
+            UpdateClassicToolbarVisibility();
 
             if (!timeUpDownVideoPosition.MaskedTextBox.Focused && !timeUpDownVideoPositionAdjust.MaskedTextBox.Focused)
             {
@@ -21415,7 +21536,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (!hasStartDash && _subtitleOriginal != null && textBoxListViewTextOriginal.Visible)
                 {
-                    var original = Utilities.GetOriginalParagraph(index, p, _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(index, p);
                     if (original != null)
                     {
                         lines = original.Text.SplitToLines();
@@ -21445,8 +21566,11 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ToggleDashesTextBox(SETextBox tb)
         {
+            var oldText = tb.Text;
+            var selectionStart = tb.SelectionStart;
+            var selectionEnd = selectionStart + tb.SelectionLength;
             var hasStartDash = false;
-            var lines = tb.Text.TrimEnd().SplitToLines();
+            var lines = oldText.TrimEnd().SplitToLines();
             foreach (var line in lines)
             {
                 var trimmed = HtmlUtil.RemoveHtmlTags(line, true).TrimStart();
@@ -21493,6 +21617,11 @@ namespace Nikse.SubtitleEdit.Forms
                 text = dialogHelper.FixDashesAndSpaces(text);
                 tb.Text = text;
             }
+
+            var newText = tb.Text;
+            var newStart = MoveClassicDialogDashCaret(oldText, newText, selectionStart);
+            tb.SelectionStart = newStart;
+            tb.SelectionLength = Math.Max(0, MoveClassicDialogDashCaret(oldText, newText, selectionEnd) - newStart);
         }
 
         private void AddDashes()
@@ -21528,7 +21657,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (_subtitleOriginal != null && textBoxListViewTextOriginal.Visible)
                 {
-                    var original = Utilities.GetOriginalParagraph(index, p, _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(index, p);
                     if (original != null)
                     {
                         lines = original.Text.SplitToLines();
@@ -21596,7 +21725,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (_subtitleOriginal != null && textBoxListViewTextOriginal.Visible)
                 {
-                    var original = Utilities.GetOriginalParagraph(index, p, _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(index, p);
                     if (original != null)
                     {
                         lines = original.Text.SplitToLines();
@@ -21622,6 +21751,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void SetTitle()
         {
+            RefreshClassicOcrImageColumn();
             RefreshClassicQuickToolbarState();
             var text = "Untitled";
             string separator = " + ";
@@ -21630,7 +21760,7 @@ namespace Nikse.SubtitleEdit.Forms
                 text = Configuration.Settings.General.TitleBarFullFileName ? _fileName : Path.GetFileName(_fileName);
             }
 
-            if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+            if (CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
             {
                 text += separator;
 
@@ -21691,7 +21821,7 @@ namespace Nikse.SubtitleEdit.Forms
                     var p = _subtitle.GetParagraphOrDefault(i);
                     if (p != null)
                     {
-                        sb.Append(p.Text).AppendLine(Environment.NewLine);
+                        sb.Append(p.Text).AppendLine(_classicEditor55.CopyTextBlankLine ? Environment.NewLine : string.Empty);
                     }
                 }
             }
@@ -21704,10 +21834,10 @@ namespace Nikse.SubtitleEdit.Forms
                         var p = _subtitle.GetParagraphOrDefault(i);
                         if (p != null)
                         {
-                            var original = Utilities.GetOriginalParagraph(i, p, _subtitleOriginal.Paragraphs);
+                            var original = ClassicOriginalForCurrent(i, p);
                             if (original != null)
                             {
-                                sb.Append(original.Text).AppendLine(Environment.NewLine);
+                                sb.Append(original.Text).AppendLine(_classicEditor55.CopyTextBlankLine ? Environment.NewLine : string.Empty);
                             }
                         }
                     }
@@ -21950,7 +22080,7 @@ namespace Nikse.SubtitleEdit.Forms
                             selectIndices.Insert(0, firstIndex + i + 1);
                             if (IsOriginalEditable && SubtitleListview1.IsOriginalTextColumnVisible)
                             {
-                                var original = Utilities.GetOriginalParagraph(firstIndex + i + 1, p, _subtitleOriginal.Paragraphs);
+                                var original = ClassicOriginalForCurrent(firstIndex + i + 1, p);
                                 if (original == null)
                                 {
                                     _subtitleOriginal.InsertParagraphInCorrectTimeOrder(new Paragraph(string.Empty, p.StartTime.TotalMilliseconds, p.EndTime.TotalMilliseconds));
@@ -21977,7 +22107,7 @@ namespace Nikse.SubtitleEdit.Forms
                             _subtitle.Paragraphs.Add(p);
                             if (IsOriginalEditable && SubtitleListview1.IsOriginalTextColumnVisible)
                             {
-                                var original = Utilities.GetOriginalParagraph(_subtitle.Paragraphs.Count - 1, p, _subtitleOriginal.Paragraphs);
+                                var original = ClassicOriginalForCurrent(_subtitle.Paragraphs.Count - 1, p);
                                 if (original == null)
                                 {
                                     _subtitleOriginal.InsertParagraphInCorrectTimeOrder(new Paragraph(string.Empty, p.StartTime.TotalMilliseconds, p.EndTime.TotalMilliseconds));
@@ -22008,7 +22138,7 @@ namespace Nikse.SubtitleEdit.Forms
                                 selectedIndices.Add(idx);
                                 if (IsOriginalEditable && SubtitleListview1.IsOriginalTextColumnVisible)
                                 {
-                                    var original = Utilities.GetOriginalParagraph(idx, p, _subtitleOriginal.Paragraphs);
+                                    var original = ClassicOriginalForCurrent(idx, p);
                                     if (original == null)
                                     {
                                         _subtitleOriginal.InsertParagraphInCorrectTimeOrder(new Paragraph(string.Empty, p.StartTime.TotalMilliseconds, p.EndTime.TotalMilliseconds));
@@ -22077,7 +22207,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                                 if (IsOriginalEditable && SubtitleListview1.IsOriginalTextColumnVisible)
                                 {
-                                    var original = Utilities.GetOriginalParagraph(_subtitle.Paragraphs.Count - 1, newParagraph, _subtitleOriginal.Paragraphs);
+                                    var original = ClassicOriginalForCurrent(_subtitle.Paragraphs.Count - 1, newParagraph);
                                     if (original == null)
                                     {
                                         _subtitleOriginal.InsertParagraphInCorrectTimeOrder(new Paragraph(string.Empty, newParagraph.StartTime.TotalMilliseconds, newParagraph.EndTime.TotalMilliseconds));
@@ -22203,7 +22333,7 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 if (IsOriginalEditable && SubtitleListview1.IsOriginalTextColumnVisible)
                 {
-                    var original = Utilities.GetOriginalParagraph(i, _subtitle.Paragraphs[i], _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(i, _subtitle.Paragraphs[i]);
                     if (original != null)
                     {
                         original.StartTime.TotalMilliseconds = TimeCode.MaxTimeTotalMilliseconds;
@@ -22256,7 +22386,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     if (IsOriginalEditable && SubtitleListview1.IsOriginalTextColumnVisible)
                     {
-                        var original = Utilities.GetOriginalParagraph(i, _subtitle.Paragraphs[i], _subtitleOriginal.Paragraphs);
+                        var original = ClassicOriginalForCurrent(i, _subtitle.Paragraphs[i]);
                         if (original != null)
                         {
                             original.Text = SetAlignTag(original.Text, tag);
@@ -22319,7 +22449,7 @@ namespace Nikse.SubtitleEdit.Forms
                         SelectListViewIndexAndEnsureVisible(i);
                         if (mediaPlayer.VideoPlayer != null)
                         {
-                            mediaPlayer.CurrentPosition = _subtitle.Paragraphs[i].StartTime.TotalSeconds;
+                            mediaPlayer.SeekToSubtitleStart(_subtitle.Paragraphs[i].StartTime.TotalSeconds);
                         }
 
                         return;
@@ -22479,7 +22609,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void SetLanguage(string cultureName)
         {
-            if (string.IsNullOrEmpty(cultureName))
+            if (string.IsNullOrEmpty(cultureName) || string.Equals(cultureName, "en", StringComparison.OrdinalIgnoreCase))
             {
                 cultureName = "en-US";
             }
@@ -22629,13 +22759,9 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 _subtitleOriginal.InsertParagraphInCorrectTimeOrder(paragraph);
                 _subtitleOriginal.Renumber();
+            }
 
-                SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
-            }
-            else
-            {
-                SubtitleListview1.Fill(_subtitle);
-            }
+            SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
 
             // Select it if needed
             if (selectInsertedParagraph)
@@ -22846,10 +22972,7 @@ namespace Nikse.SubtitleEdit.Forms
                                     CheckSecondSubtitleReset();
                                     _subtitle.Paragraphs.Clear();
                                     SetCurrentFormat(Configuration.Settings.General.DefaultSubtitleFormat);
-                                    foreach (var p in formSubOcr.SubtitleFromOcr.Paragraphs)
-                                    {
-                                        _subtitle.Paragraphs.Add(p);
-                                    }
+                                    AppendClassicOcrResult(formSubOcr);
 
                                     UpdateSourceView();
                                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -22886,6 +23009,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void SubtitleListview1_MouseDoubleClick(object sender, MouseEventArgs e)
         {
+            _classicGridFocusTimer.Stop();
             if (Configuration.Settings.General.ListViewDoubleClickAction == 1)
             {
                 GotoSubPositionAndPause();
@@ -22924,7 +23048,7 @@ namespace Nikse.SubtitleEdit.Forms
                     var p = _subtitle.GetParagraphOrDefault(SubtitleListview1.SelectedItems[0].Index);
                     if (p != null)
                     {
-                        mediaPlayer.CurrentPosition = p.StartTime.TotalSeconds;
+                        mediaPlayer.SeekToSubtitleStart(p.StartTime.TotalSeconds);
                         ShowSubtitle();
                         mediaPlayer.Play();
                         _endSeconds = p.EndTime.TotalSeconds;
@@ -23117,10 +23241,26 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ImportPlainText(string fileName)
         {
+            ReloadFromSourceView();
             using (var importText = new ImportText(fileName, _subtitle, this))
             {
                 if (importText.ShowDialog(this) == DialogResult.OK)
                 {
+                    if (importText.AppendToCurrentSubtitle)
+                    {
+                        MakeHistoryForUndo(_language.BeforeImportText);
+                        var firstImportedIndex = _subtitle.Paragraphs.Count;
+                        _subtitle.Paragraphs.AddRange(importText.FixedSubtitle.Paragraphs);
+                        _subtitle.Renumber();
+                        ShowStatus(_language.TextImported);
+                        SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
+                        SubtitleListview1.SelectIndexAndEnsureVisible(firstImportedIndex, true);
+                        UpdateSourceView();
+                        RefreshSelectedParagraph();
+                        SetTitle();
+                        return;
+                    }
+
                     if (ContinueNewOrExit())
                     {
                         MakeHistoryForUndo(_language.BeforeImportText);
@@ -23161,7 +23301,9 @@ namespace Nikse.SubtitleEdit.Forms
 
             using (var pointSync = new SyncPointsSync() { SharedWavePeaks = audioVisualizer.WavePeaks, SharedWaveVideo = _videoFileName })
             {
+                var workingIndex = GetClassicPointSyncWorkingIndex();
                 pointSync.Initialize(_subtitle, _fileName, _videoFileName, VideoAudioTrackNumber);
+                pointSync.SelectWorkingRow(workingIndex);
                 mediaPlayer.Pause();
                 if (pointSync.ShowDialog(this) == DialogResult.OK)
                 {
@@ -23176,7 +23318,7 @@ namespace Nikse.SubtitleEdit.Forms
                         if (IsOriginalEditable && SubtitleListview1.IsOriginalTextColumnVisible)
                         {
                             var oldP = oldParagraphs[index];
-                            var original = Utilities.GetOriginalParagraph(index, oldP, _subtitleOriginal.Paragraphs);
+                            var original = ClassicOriginalForCurrent(index, oldP);
                             if (original != null)
                             {
                                 original.StartTime.TotalMilliseconds = p.StartTime.TotalMilliseconds;
@@ -23206,8 +23348,10 @@ namespace Nikse.SubtitleEdit.Forms
             using (var pointSync = new SyncPointsSync() { SharedWavePeaks = audioVisualizer.WavePeaks, SharedWaveVideo = _videoFileName })
             {
                 {
+                    var workingIndex = GetClassicPointSyncWorkingIndex();
                     pointSync.Initialize(_subtitle, _fileName, _videoFileName, VideoAudioTrackNumber, string.Empty, new Subtitle());
                     pointSync.SetClassicReference(new ClassicSyncReference(), string.Empty);
+                    pointSync.SelectWorkingRow(workingIndex);
                     mediaPlayer.Pause();
                     if (pointSync.ShowDialog(this) == DialogResult.OK)
                     {
@@ -23222,7 +23366,7 @@ namespace Nikse.SubtitleEdit.Forms
                             if (IsOriginalEditable && SubtitleListview1.IsOriginalTextColumnVisible)
                             {
                                 var oldP = oldParagraphs[index];
-                                var original = Utilities.GetOriginalParagraph(index, oldP, _subtitleOriginal.Paragraphs);
+                                var original = ClassicOriginalForCurrent(index, oldP);
                                 if (original != null)
                                 {
                                     original.StartTime.TotalMilliseconds = p.StartTime.TotalMilliseconds;
@@ -23241,36 +23385,50 @@ namespace Nikse.SubtitleEdit.Forms
             }
         }
 
-        private void ToolStripMenuItemImportTimeCodesClick(object sender, EventArgs e)
+        private int GetClassicPointSyncWorkingIndex()
+        {
+            // The Tracks panel contains reference-only rows. The dialog works with
+            // the real subtitle list and starts on the previous working cue.
+            var referenceOnly = GetClassicReferenceOnlyTrackCue();
+            return referenceOnly == null
+                ? FirstSelectedIndex
+                : ClassicPointSync.FindPrecedingWorkingCue(_subtitle, referenceOnly.StartTime.TotalMilliseconds);
+        }
+
+        private async void ToolStripMenuItemImportTimeCodesClick(object sender, EventArgs e)
         {
             openFileDialog1.Title = _languageGeneral.OpenSubtitle;
             openFileDialog1.FileName = string.Empty;
-            openFileDialog1.Filter = UiUtil.SubtitleExtensionFilter.Value;
+            openFileDialog1.Filter = ClassicSyncReference.Filter;
             if (openFileDialog1.ShowDialog(this) == DialogResult.OK)
             {
+                var fileName = openFileDialog1.FileName;
+                var target = _subtitle;
                 var timeCodeSubtitle = new Subtitle();
                 SubtitleFormat format = null;
-
-                if (format == null &&
-                    openFileDialog1.FileName.EndsWith(".sup", StringComparison.OrdinalIgnoreCase) &&
-                    FileUtil.IsBluRaySup(openFileDialog1.FileName))
+                try
                 {
-                    var log = new StringBuilder();
-                    var subtitles = BluRaySupParser.ParseBluRaySup(openFileDialog1.FileName, log);
-                    if (subtitles.Count > 0)
+                    var container = await ClassicSyncReference.TryLoadContainerAsync(this, fileName, CancellationToken.None);
+                    if (container.Handled)
                     {
-                        foreach (var sup in subtitles)
+                        using (var reference = container.Reference)
                         {
-                            timeCodeSubtitle.Paragraphs.Add(new Paragraph(sup.StartTimeCode, sup.EndTimeCode, string.Empty));
+                            if (reference == null || !ReferenceEquals(target, _subtitle) || IsDisposed) return;
+                            timeCodeSubtitle = reference.Subtitle;
+                            if (timeCodeSubtitle.Paragraphs.Count > 0) format = new SubRip();
                         }
-
-                        format = new SubRip(); // just to set format to something
                     }
                 }
+                catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
+                {
+                    if (!IsDisposed) MessageBox.Show(this, ex.Message, _title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+                if (!ReferenceEquals(target, _subtitle) || IsDisposed) return;
 
                 if (format == null)
                 {
-                    format = timeCodeSubtitle.LoadSubtitle(openFileDialog1.FileName, out var _, null);
+                    format = timeCodeSubtitle.LoadSubtitle(fileName, out _, null);
                 }
 
                 if (format == null)
@@ -23281,15 +23439,16 @@ namespace Nikse.SubtitleEdit.Forms
                         new TimeCodesOnly2(),
                         new TimeCodesOnly3(),
                     }).ToArray();
-                    format = SubtitleFormat.LoadSubtitleFromFile(formats, openFileDialog1.FileName, timeCodeSubtitle);
+                    format = SubtitleFormat.LoadSubtitleFromFile(formats, fileName, timeCodeSubtitle);
                 }
 
                 if (format == null)
                 {
-                    ShowUnknownSubtitle(openFileDialog1.FileName);
+                    ShowUnknownSubtitle(fileName);
                     return;
                 }
 
+                MakeHistoryForUndo(_language.BeforeTimeCodeImport);
                 if (_subtitle.Paragraphs.Count < 1)
                 {
                     foreach (var p in timeCodeSubtitle.Paragraphs)
@@ -23301,7 +23460,7 @@ namespace Nikse.SubtitleEdit.Forms
                     _converted = true;
                     _fileName = string.Empty;
                     _subtitleListViewIndex = -1;
-                    ShowStatus(string.Format(_language.LoadedSubtitleX, openFileDialog1.FileName));
+                    ShowStatus(string.Format(_language.LoadedSubtitleX, fileName));
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
                     RestoreSubtitleListviewIndices();
                 }
@@ -23315,8 +23474,6 @@ namespace Nikse.SubtitleEdit.Forms
                     }
                 }
 
-                MakeHistoryForUndo(_language.BeforeTimeCodeImport);
-
                 int count = 0;
                 for (int i = 0; i < timeCodeSubtitle.Paragraphs.Count; i++)
                 {
@@ -23329,10 +23486,10 @@ namespace Nikse.SubtitleEdit.Forms
                     }
 
                     Paragraph original = null;
-                    if (existing != null && Configuration.Settings.General.AllowEditOfOriginalSubtitle &&
+                    if (existing != null && CanClassicEditOriginal &&
                         _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0 && SubtitleListview1.IsOriginalTextColumnVisible)
                     {
-                        original = Utilities.GetOriginalParagraph(i, existing, _subtitleOriginal.Paragraphs);
+                        original = ClassicOriginalForCurrent(i, existing);
                     }
 
                     existing.StartTime.TotalMilliseconds = newTimeCode.StartTime.TotalMilliseconds;
@@ -23347,7 +23504,7 @@ namespace Nikse.SubtitleEdit.Forms
                     count++;
                 }
 
-                ShowStatus(string.Format(_language.TimeCodeImportedFromXY, Path.GetFileName(openFileDialog1.FileName), count));
+                ShowStatus(string.Format(_language.TimeCodeImportedFromXY, Path.GetFileName(fileName), count));
                 SaveSubtitleListviewIndices();
                 UpdateSourceView();
                 SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
@@ -23399,7 +23556,7 @@ namespace Nikse.SubtitleEdit.Forms
                 removeOriginalToolStripMenuItem.Enabled = true;
                 removeTranslationToolStripMenuItem.Enabled = true;
 
-                Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte);
+                Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte, preserveMedia: !IsVideoVisible);
                 Configuration.Settings.Save();
                 UpdateRecentFilesUI();
                 MainResize();
@@ -23432,10 +23589,8 @@ namespace Nikse.SubtitleEdit.Forms
                 }
             }
 
-            _subtitleOriginal = new Subtitle();
-            _subtitleOriginalFileName = fileName;
-            _changeOriginalSubtitleHash = GetFastSubtitleOriginalHash();
-            SubtitleFormat format = _subtitleOriginal.LoadSubtitle(fileName, out _, null);
+            var loadedOriginal = new Subtitle();
+            SubtitleFormat format = loadedOriginal.LoadSubtitle(fileName, out _, null);
 
             if (format == null)
             {
@@ -23443,7 +23598,7 @@ namespace Nikse.SubtitleEdit.Forms
                 {
                     if (binaryFormat.IsMine(null, fileName))
                     {
-                        binaryFormat.LoadSubtitle(_subtitleOriginal, null, fileName);
+                        binaryFormat.LoadSubtitle(loadedOriginal, null, fileName);
                         format = binaryFormat;
                         break;
                     }
@@ -23457,7 +23612,7 @@ namespace Nikse.SubtitleEdit.Forms
                 {
                     if (f.IsMine(lines, fileName))
                     {
-                        f.LoadSubtitle(_subtitleOriginal, lines, fileName);
+                        f.LoadSubtitle(loadedOriginal, lines, fileName);
                         format = f;
                         break;
                     }
@@ -23469,6 +23624,26 @@ namespace Nikse.SubtitleEdit.Forms
                 return false;
             }
 
+            var choice = _classicTimelineOptions.ForProject(_fileName, fileName);
+            if (loadedOriginal.Paragraphs.Count != _subtitle.Paragraphs.Count)
+            {
+                if (!choice.AllowOriginalEdit.HasValue)
+                {
+                    using (var prompt = new ClassicOriginalMismatchForm(_subtitle.Paragraphs.Count, loadedOriginal.Paragraphs.Count, Configuration.Settings.General.AllowEditOfOriginalSubtitle))
+                    {
+                        if (prompt.ShowDialog(this) != DialogResult.OK) return false;
+                        choice.AllowOriginalEdit = prompt.AllowEdit; choice.ShowAllOriginal = prompt.ShowAll;
+                    }
+                }
+                Configuration.Settings.General.AllowEditOfOriginalSubtitle = choice.AllowOriginalEdit.Value;
+                _classicOriginalReadOnly = !choice.AllowOriginalEdit.Value;
+                _classicOriginalShowAll = choice.ShowAllOriginal;
+                if (_classicOriginalShowAll) _classicTracksMenu.Checked = true;
+            }
+            else { _classicOriginalReadOnly = false; _classicOriginalShowAll = true; }
+            _subtitleOriginal = loadedOriginal;
+            _subtitleOriginalFileName = fileName;
+            _changeOriginalSubtitleHash = GetFastSubtitleOriginalHash();
             saveOriginalToolStripMenuItem.Enabled = true;
             saveOriginalAstoolStripMenuItem.Enabled = true;
             removeOriginalToolStripMenuItem.Enabled = true;
@@ -23484,12 +23659,6 @@ namespace Nikse.SubtitleEdit.Forms
         {
             _isOriginalActive = true;
 
-            if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal.Paragraphs.Count > 0)
-            {
-                InsertMissingParagraphs(_subtitle, _subtitleOriginal);
-                InsertMissingParagraphs(_subtitleOriginal, _subtitle);
-            }
-
             buttonUnBreak.Visible = false;
             buttonAutoBreak.Visible = false;
             buttonSplitLine.Visible = false;
@@ -23500,7 +23669,7 @@ namespace Nikse.SubtitleEdit.Forms
             textBoxListViewTextOriginal.Left = textBoxListViewText.Left + textBoxListViewText.Width + 3;
             textBoxListViewTextOriginal.Width = textBoxListViewText.Width;
             textBoxListViewTextOriginal.Visible = true;
-            textBoxListViewTextOriginal.Enabled = Configuration.Settings.General.AllowEditOfOriginalSubtitle;
+            textBoxListViewTextOriginal.Enabled = CanClassicEditOriginal;
             labelOriginalText.Text = _languageGeneral.OriginalText;
             labelOriginalText.Visible = true;
             labelOriginalCharactersPerSecond.Visible = true;
@@ -23581,7 +23750,9 @@ namespace Nikse.SubtitleEdit.Forms
             OpenVideo(fileName, string.Equals(fileName,_videoFileName,StringComparison.OrdinalIgnoreCase) ? VideoAudioTrackNumber : -1);
         }
 
-        private void OpenVideo(string fileName, int audioTrack)
+        private void OpenVideo(string fileName, int audioTrack) => OpenVideoCore(fileName, audioTrack, false);
+
+        private void OpenVideoCore(string fileName, int audioTrack, bool forceWaveform)
         {
             if (Configuration.Settings.InitialLoad && LibMpvDynamic.IsInstalled)
             {
@@ -23606,6 +23777,9 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
+            var startSeconds = string.Equals(fileName, _restoredVideo.Path, StringComparison.OrdinalIgnoreCase) ? _restoredVideo.Seconds : 0;
+            _restoredVideo = default;
+            if (!IsVideoVisible && Visible && !EnsureSelectedVideoLayout()) return;
             var fi = new FileInfo(fileName);
             if (fi.Length < 1000)
             {
@@ -23615,6 +23789,7 @@ namespace Nikse.SubtitleEdit.Forms
             if (audioTrack < 0 && !ChooseClassicOpeningAudio(fileName,ref audioTrack)) return;
             audioTrack=Math.Max(0,audioTrack);
             _classicWaveformCancellation?.Cancel();
+            _speechWaveJob?.Cancel();
             _videoAudioTrackNumber=audioTrack;
             _classicPendingAudioIndex=audioTrack;
             CheckSecondSubtitleReset();
@@ -23636,13 +23811,14 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             string oldVideoPlayer = Configuration.Settings.General.VideoPlayer;
-            var ok = UiUtil.InitializeVideoPlayerAndContainer(fileName, _videoInfo, mediaPlayer, VideoLoaded, VideoEnded);
+            var ok = UiUtil.InitializeVideoPlayerAndContainer(fileName, _videoInfo, mediaPlayer, VideoLoaded, VideoEnded, startSeconds);
             if (!ok && oldVideoPlayer != Configuration.Settings.General.VideoPlayer)
             {
                 CloseVideoToolStripMenuItemClick(null, null);
                 _videoFileName = fileName;
+                _classicPendingAudioIndex = audioTrack;
                 _videoInfo = UiUtil.GetVideoInfo(fileName);
-                UiUtil.InitializeVideoPlayerAndContainer(fileName, _videoInfo, mediaPlayer, VideoLoaded, VideoEnded);
+                ok = UiUtil.InitializeVideoPlayerAndContainer(fileName, _videoInfo, mediaPlayer, VideoLoaded, VideoEnded, startSeconds);
             }
 
             if (!(mediaPlayer.VideoPlayer is LibMpvDynamic))
@@ -23660,6 +23836,10 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
+            if (ok && Configuration.Settings.General.ShowRecentFiles)
+            {
+                Configuration.Settings.RecentFiles.RememberVideo(fileName);
+            }
             labelVideoInfo.Text = Path.GetFileName(fileName) + " ";
             if (_videoInfo.Width > 0 && _videoInfo.Height > 0)
             {
@@ -23674,34 +23854,7 @@ namespace Nikse.SubtitleEdit.Forms
                 labelVideoInfo.Text += string.Format("{0:0.0##}", _videoInfo.FramesPerSecond);
             }
 
-            var peakWaveFileName = WavePeakGenerator.GetPeakWaveFileName(fileName, audioTrack);
-            var spectrogramFolder = WavePeakGenerator.SpectrogramDrawer.GetSpectrogramFolder(fileName, audioTrack);
-            if (File.Exists(peakWaveFileName))
-            {
-                audioVisualizer.ZoomFactor = 1.0;
-                audioVisualizer.VerticalZoomFactor = 1.0;
-                SelectZoomTextInComboBox();
-                audioVisualizer.WavePeaks = WavePeakData.FromDisk(peakWaveFileName);
-                audioVisualizer.SetSpectrogram(SpectrogramData.FromDisk(spectrogramFolder));
-                audioVisualizer.ShotChanges = ShotChangeHelper.FromDisk(_videoFileName);
-                SetWaveformPosition(0, 0, 0);
-                timerWaveform.Start();
-
-                if (smpteTimeModedropFrameToolStripMenuItem.Checked)
-                {
-                    audioVisualizer.UseSmpteDropFrameTime();
-                }
-            }
-            else
-            {
-                audioVisualizer.WavePeaks = null;
-                audioVisualizer.SetSpectrogram(null);
-                audioVisualizer.ShotChanges = new List<double>();
-                audioVisualizer.Chapters = Array.Empty<MatroskaChapter>();
-
-                if (Configuration.Settings.General.WaveformAutoGenWhenOpeningVideo) BeginClassicWaveform(fileName,audioTrack);
-            }
-
+            RequestCachedWaveform(fileName, audioTrack, forceWaveform);
             Cursor = Cursors.Default;
             SetUndockedWindowsTitle();
             ShowSubtitleTimer.Start();
@@ -23806,23 +23959,18 @@ namespace Nikse.SubtitleEdit.Forms
             }
         }
 
-        private void SetWaveformPosition(double startPositionSeconds, double currentVideoPositionSeconds, int subtitleIndex)
+        private void SetWaveformPosition(double startPositionSeconds, double currentVideoPositionSeconds, int subtitleIndex, bool playbackOnly = false, double playbackRate = 0)
         {
-            if (_subtitleOriginal != null && SubtitleListview1.IsOriginalTextColumnVisible && Configuration.Settings.General.ShowOriginalAsPreviewIfAvailable)
+            var showOriginal = IsClassicOriginalTiming || (_subtitleOriginal != null && SubtitleListview1.IsOriginalTextColumnVisible && Configuration.Settings.General.ShowOriginalAsPreviewIfAvailable);
+            audioVisualizer.ShowingOriginalText = showOriginal;
+            if (showOriginal)
             {
-                int index = -1;
-                if (SubtitleListview1.SelectedIndices.Count > 0 && _subtitle.Paragraphs.Count > 0)
-                {
-                    int i = SubtitleListview1.SelectedIndices[0];
-                    var p = Utilities.GetOriginalParagraph(i, _subtitle.Paragraphs[i], _subtitleOriginal.Paragraphs);
-                    index = _subtitleOriginal.GetIndex(p);
-                }
-
-                audioVisualizer.SetPosition(startPositionSeconds, _subtitleOriginal, currentVideoPositionSeconds, index, SubtitleListview1.SelectedIndices);
+                var indices = SubtitleListview1.SelectedIndices.Cast<int>().Select(ClassicOriginalIndexForCurrent).Where(i => i >= 0).ToArray();
+                audioVisualizer.SetPosition(startPositionSeconds, _subtitleOriginal, currentVideoPositionSeconds, indices.DefaultIfEmpty(-1).First(), indices, playbackOnly && !IsClassicOriginalTiming, playbackRate);
             }
             else
             {
-                audioVisualizer.SetPosition(startPositionSeconds, _subtitle, currentVideoPositionSeconds, subtitleIndex, SubtitleListview1.SelectedIndices);
+                audioVisualizer.SetPosition(startPositionSeconds, _subtitle, currentVideoPositionSeconds, subtitleIndex, SubtitleListview1.SelectedIndices, playbackOnly, playbackRate);
             }
         }
 
@@ -23837,13 +23985,14 @@ namespace Nikse.SubtitleEdit.Forms
 
             trackBarWaveformPosition.Maximum = (int)mediaPlayer.Duration;
 
-            if (_videoLoadedGoToSubPosAndPause)
+            if (_videoLoadedGoToSubPosAndPause && !(mediaPlayer.VideoPlayer is LibMpvDynamic { InitialPositionSeconds: > 0 }))
             {
                 Application.DoEvents();
                 _videoLoadedGoToSubPosAndPause = false;
                 GotoSubPositionAndPause();
             }
 
+            _videoLoadedGoToSubPosAndPause = false;
             mediaPlayer.Pause();
             mediaPlayer.UpdatePlayerName();
 
@@ -23873,9 +24022,7 @@ namespace Nikse.SubtitleEdit.Forms
             if (!_loading &&
                 Configuration.Settings.General.AutoSetVideoSmpteForTtml &&
                 !Configuration.Settings.General.CurrentVideoIsSmpte &&
-                _subtitle.Header != null &&
-                _subtitle.Header.Contains("frameRateMultiplier=\"1000 1001\"", StringComparison.OrdinalIgnoreCase) &&
-                _subtitle.Header.Contains("timeBase=\"smpte\"", StringComparison.OrdinalIgnoreCase) &&
+                SmpteTimingDetector.IsSmpteTimedText(_subtitle.Header) &&
                 _videoInfo != null &&
                 !double.IsNaN(_videoInfo.FramesPerSecond) &&
                  ((decimal)_videoInfo.FramesPerSecond) % 1 != 0m &&
@@ -23912,7 +24059,7 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             ApplyClassicOpeningAudio();
-            if (VideoAudioTrackNumber >= 0)
+            if (!_classicPendingAudioIndex.HasValue && VideoAudioTrackNumber >= 0)
             {
                 if (mediaPlayer.VideoPlayer is LibVlcDynamic libVlc)
                 {
@@ -23920,19 +24067,14 @@ namespace Nikse.SubtitleEdit.Forms
                 }
                 else if (mediaPlayer.VideoPlayer is LibMpvDynamic libMpv2)
                 {
-                    libMpv2.AudioTrackNumber = VideoAudioTrackNumber;
+                    if (libMpv2.AudioTrackNumber != VideoAudioTrackNumber)
+                    {
+                        libMpv2.AudioTrackNumber = VideoAudioTrackNumber;
+                        UpdateClassicFrontCenterAudio(libMpv2, VideoAudioTrackNumber);
+                    }
                 }
             }
 
-            if (!VideoFileNameIsUrl &&
-                Configuration.Settings.General.FFmpegUseCenterChannelOnly &&
-                Configuration.Settings.General.MpvHandlesPreviewText &&
-                mediaPlayer.VideoPlayer is LibMpvDynamic libMpv2a &&
-                FfmpegMediaInfo.Parse(_videoFileName).HasFrontCenterAudio(VideoAudioTrackNumber))
-            {
-                libMpv2a.SetAudioChannelFrontCenter(); // front center
-                mediaPlayer.UsingFrontCenterAudioChannelOnly = true;
-            }
         }
 
         private void LoadVideoInfoAfterVideoFromUrlLoad()
@@ -24091,7 +24233,21 @@ namespace Nikse.SubtitleEdit.Forms
                     timeUpDownVideoPosition.Enabled = false;
                     timeUpDownVideoPositionAdjust.Enabled = false;
                     var autoOn = AutoRepeatContinueOn || AutoRepeatOn;
-                    if (_endSeconds >= 0 && currentPosition >= _endSeconds && (!autoOn || _playSelectionIndex >= 0))
+                    if (_classicSubtitleEndPreview)
+                    {
+                        if (currentPosition < _endSeconds)
+                        {
+                            _classicSubtitleEndSeekTicks = 0;
+                        }
+                        else if (_classicSubtitleEndSeekTicks == 0 ||
+                                 Stopwatch.GetTimestamp() - _classicSubtitleEndSeekTicks >= Stopwatch.Frequency / 4)
+                        {
+                            mediaPlayer.Pause();
+                            mediaPlayer.CurrentPosition = _endSeconds;
+                            ResetPlaySelection();
+                        }
+                    }
+                    else if (_endSeconds >= 0 && currentPosition >= _endSeconds && (!autoOn || _playSelectionIndex >= 0))
                     {
                         mediaPlayer.Pause();
                         if (_playSelectionIndex < 0)
@@ -24115,7 +24271,7 @@ namespace Nikse.SubtitleEdit.Forms
                             if (p != null && _playSelectionIndex < nextIndex && SubtitleListview1.Items[nextIndex].Selected)
                             {
                                 _endSeconds = p.EndTime.TotalSeconds;
-                                mediaPlayer.CurrentPosition = p.StartTime.TotalSeconds;
+                                mediaPlayer.SeekToSubtitleStart(p.StartTime.TotalSeconds);
                                 TaskDelayHelper.RunDelayed(TimeSpan.FromMilliseconds(15), () =>
                                 {
                                     UiUtil.ShowSubtitle(_subtitle, mediaPlayer, GetCurrentSubtitleFormat());
@@ -24129,7 +24285,7 @@ namespace Nikse.SubtitleEdit.Forms
                                 if (first != null)
                                 {
                                     _endSeconds = first.EndTime.TotalSeconds;
-                                    mediaPlayer.CurrentPosition = first.StartTime.TotalSeconds;
+                                    mediaPlayer.SeekToSubtitleStart(first.StartTime.TotalSeconds);
                                     TaskDelayHelper.RunDelayed(TimeSpan.FromMilliseconds(151), () =>
                                     {
                                         UiUtil.ShowSubtitle(_subtitle, mediaPlayer, GetCurrentSubtitleFormat());
@@ -24150,7 +24306,7 @@ namespace Nikse.SubtitleEdit.Forms
                         }
                     }
 
-                    if ((AutoRepeatContinueOn || AutoRepeatOn) && _playSelectionIndex < 0)
+                    if (!_classicSubtitleEndPreview && (AutoRepeatContinueOn || AutoRepeatOn) && _playSelectionIndex < 0)
                     {
                         if (_endSeconds >= 0 && currentPosition >= _endSeconds && checkBoxAutoRepeatOn.Checked)
                         {
@@ -24244,7 +24400,7 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             var currentChanged = _changeSubtitleHash != GetFastSubtitleHash();
-            var originalActive = Configuration.Settings.General.AllowEditOfOriginalSubtitle &&
+            var originalActive = CanClassicEditOriginal &&
                                  _subtitleOriginal != null &&
                                  _subtitleOriginal.Paragraphs.Count > 0;
             var originalChanged = originalActive && _changeOriginalSubtitleHash != GetFastSubtitleOriginalHash();
@@ -24321,25 +24477,29 @@ namespace Nikse.SubtitleEdit.Forms
                 splitContainerMain.Panel2Collapsed = false;
                 if (IsVideoVisible)
                 {
-                    if (audioVisualizer.Visible)
+                    if (!IsClassicWaveformUndocked && audioVisualizer.Visible)
                     {
                         audioVisualizer.Left = left;
                     }
-                    else
+                    else if (panelVideoPlayer.Parent == groupBoxVideo)
                     {
                         panelVideoPlayer.Left = left;
                     }
                 }
-                else if (audioVisualizer.Visible)
+                else if (!IsClassicWaveformUndocked && audioVisualizer.Visible)
                 {
                     audioVisualizer.Left = left;
                 }
 
                 checkBoxSyncListViewWithVideoWhilePlaying.Left = left;
-                audioVisualizer.Width = groupBoxVideo.Width - (audioVisualizer.Left + 10);
-                panelWaveformControls.Left = audioVisualizer.Left;
-                trackBarWaveformPosition.Left = panelWaveformControls.Left + panelWaveformControls.Width + 5;
-                trackBarWaveformPosition.Width = audioVisualizer.Left + audioVisualizer.Width - trackBarWaveformPosition.Left + 5;
+                if (!IsClassicWaveformUndocked)
+                {
+                    audioVisualizer.Width = groupBoxVideo.Width - (audioVisualizer.Left + 10);
+                    panelWaveformControls.Left = audioVisualizer.Left;
+                    trackBarWaveformPosition.Left = panelWaveformControls.Left + panelWaveformControls.Width + 5;
+                    trackBarWaveformPosition.Width = audioVisualizer.Left + audioVisualizer.Width - trackBarWaveformPosition.Left + 5;
+                }
+                if (_classicUndockedPanel != ClassicUndockedPanel.None) ShowClassicSinglePanel();
             }
 
             if (mediaPlayer.VideoPlayer == null && !string.IsNullOrEmpty(_fileName) && string.IsNullOrEmpty(_videoFileName) && !Configuration.Settings.General.DisableVideoAutoLoading)
@@ -24598,6 +24758,7 @@ namespace Nikse.SubtitleEdit.Forms
             try
             {
                 MainResizeCore();
+                LayoutClassicWorkspace55();
             }
             finally
             {
@@ -24607,8 +24768,10 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void MainResizeCore()
         {
-            var tbText = textBoxListViewText;
-            var tbOriginal = textBoxListViewTextOriginal;
+            var primaryEditor = _classicInlineEditor == textBoxListViewText ? (Control)_classicInlinePlaceholder : textBoxListViewText;
+            var originalEditor = _classicInlineEditor == textBoxListViewTextOriginal ? (Control)_classicInlinePlaceholder : textBoxListViewTextOriginal;
+            var tbText = primaryEditor;
+            var tbOriginal = originalEditor;
             int firstLeft = numericUpDownDuration.Right + 9;
 
             var lbText = labelText;
@@ -24649,10 +24812,21 @@ namespace Nikse.SubtitleEdit.Forms
                 }
             }
 
+            if (SubtitleListview1.IsOriginalTextColumnVisible)
+            {
+                var columns = SubtitleListview1.Columns;
+                switchTextBoxes = columns[SubtitleListview1.ColumnIndexTextOriginal].DisplayIndex <
+                                  columns[SubtitleListview1.ColumnIndexText].DisplayIndex;
+                if (SubtitleListview1.RightToLeftLayout)
+                {
+                    switchTextBoxes = !switchTextBoxes;
+                }
+            }
+
             if (switchTextBoxes)
             {
-                tbText = textBoxListViewTextOriginal;
-                tbOriginal = textBoxListViewText;
+                tbText = originalEditor;
+                tbOriginal = primaryEditor;
 
                 lbText = labelOriginalText;
                 lbTextOriginal = labelText;
@@ -24689,7 +24863,7 @@ namespace Nikse.SubtitleEdit.Forms
                 labelOriginalSingleLine.Left = labelTextOriginalLineLengths.Left + labelTextOriginalLineLengths.Width;
                 labelOriginalSingleLinePixels.Left = labelOriginalSingleLine.Left + labelOriginalSingleLine.Width + 10;
                 lbTotalOriginal.Left = tbOriginal.Left + (tbOriginal.Width - lbTotalOriginal.Width);
-                if (textBoxListViewText.Width / 2.1 < labelTextLineLengths.Width)
+                if (primaryEditor.Width / 2.1 < labelTextLineLengths.Width)
                 {
                     lbTotalOriginal.Visible = false;
                 }
@@ -24698,7 +24872,7 @@ namespace Nikse.SubtitleEdit.Forms
                     lbTotalOriginal.Visible = true;
                 }
 
-                if (textBoxListViewText.Width / 3 < labelTextLineLengths.Width)
+                if (primaryEditor.Width / 3 < labelTextLineLengths.Width)
                 {
                     labelOriginalSingleLinePixels.Visible = false;
                 }
@@ -24720,7 +24894,7 @@ namespace Nikse.SubtitleEdit.Forms
                 SubtitleListview1.AutoSizeAllColumns(this);
             }
 
-            if (textBoxListViewText.Width / 2.1 < labelTextLineLengths.Width)
+            if (primaryEditor.Width / 2.1 < labelTextLineLengths.Width)
             {
                 lbTotal.Visible = false;
             }
@@ -24729,7 +24903,7 @@ namespace Nikse.SubtitleEdit.Forms
                 lbTotal.Visible = true;
             }
 
-            if (textBoxListViewText.Width / 3 < labelTextLineLengths.Width)
+            if (primaryEditor.Width / 3 < labelTextLineLengths.Width)
             {
                 labelSingleLinePixels.Visible = false;
             }
@@ -24763,6 +24937,8 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 RefreshTextBoxes();
             }
+
+            UpdateClassicInlineEditor();
         }
 
         private void RefreshTextBoxes()
@@ -24782,7 +24958,7 @@ namespace Nikse.SubtitleEdit.Forms
         {
             if (Configuration.Settings.General.RightToLeftMode)
             {
-                if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+                if (CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
                 {
                     if (LanguageAutoDetect.CouldBeRightToLeftLanguage(_subtitleOriginal))
                     {
@@ -24811,7 +24987,7 @@ namespace Nikse.SubtitleEdit.Forms
                 textBoxListViewText.RightToLeft = RightToLeft.No;
                 textBoxSource.RightToLeft = RightToLeft.No;
 
-                if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+                if (CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
                 {
                     textBoxListViewTextOriginal.RightToLeft = RightToLeft.No;
                 }
@@ -24851,11 +25027,7 @@ namespace Nikse.SubtitleEdit.Forms
             int newIndex = _subtitleListViewIndex + 1;
             if (newIndex < _subtitle.Paragraphs.Count)
             {
-                foreach (ListViewItem item in SubtitleListview1.SelectedItems)
-                {
-                    item.Selected = false;
-                }
-
+                SubtitleListview1.SelectedIndices.Clear();
                 SubtitleListview1.Items[newIndex].Selected = true;
                 SubtitleListview1.Items[newIndex].EnsureVisible();
                 SubtitleListview1.Items[newIndex].Focused = true;
@@ -24870,14 +25042,11 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void PlayPrevious()
         {
-            if (_subtitleListViewIndex > 0)
+            var newIndex = mediaPlayer.VideoPlayer == null ? _subtitleListViewIndex - 1 :
+                PreviousByTime(_subtitle.Paragraphs, mediaPlayer.CurrentPosition * 1000);
+            if (newIndex >= 0 && newIndex < SubtitleListview1.Items.Count)
             {
-                int newIndex = _subtitleListViewIndex - 1;
-                foreach (ListViewItem item in SubtitleListview1.SelectedItems)
-                {
-                    item.Selected = false;
-                }
-
+                SubtitleListview1.SelectedIndices.Clear();
                 SubtitleListview1.Items[newIndex].Selected = true;
                 SubtitleListview1.Items[newIndex].EnsureVisible();
                 SubtitleListview1.Items[newIndex].Focused = true;
@@ -24894,7 +25063,7 @@ namespace Nikse.SubtitleEdit.Forms
         {
             if (mediaPlayer.VideoPlayer != null && mediaPlayer.Duration > 0)
             {
-                mediaPlayer.CurrentPosition = _subtitle.Paragraphs[index].StartTime.TotalSeconds;
+                mediaPlayer.SeekToSubtitleStart(_subtitle.Paragraphs[index].StartTime.TotalSeconds);
             }
         }
 
@@ -24926,7 +25095,7 @@ namespace Nikse.SubtitleEdit.Forms
             var p = _subtitle.GetParagraphOrDefault(SubtitleListview1.SelectedItems[0].Index);
             if (p != null)
             {
-                mediaPlayer.CurrentPosition = p.StartTime.TotalSeconds;
+                mediaPlayer.SeekToSubtitleStart(p.StartTime.TotalSeconds);
                 ShowSubtitle();
                 mediaPlayer.Play();
                 _endSeconds = p.EndTime.TotalSeconds;
@@ -25154,7 +25323,7 @@ namespace Nikse.SubtitleEdit.Forms
                 _subtitle.Paragraphs.Insert(index, newParagraph);
 
                 // check if original is available - and insert new paragraph in the original too
-                if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+                if (CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
                 {
                     _subtitleOriginal.InsertParagraphInCorrectTimeOrder(new Paragraph(newParagraph));
                     _subtitleOriginal.Renumber();
@@ -25224,7 +25393,7 @@ namespace Nikse.SubtitleEdit.Forms
                 }
                 else
                 {
-                    mediaPlayer.CurrentPosition = _subtitle.Paragraphs[index].StartTime.TotalSeconds;
+                    mediaPlayer.SeekToSubtitleStart(_subtitle.Paragraphs[index].StartTime.TotalSeconds);
                 }
 
                 mediaPlayer.Play();
@@ -25264,7 +25433,14 @@ namespace Nikse.SubtitleEdit.Forms
                     newPos = 0;
                 }
 
-                mediaPlayer.CurrentPosition = newPos;
+                if (adjustSeconds == 0)
+                {
+                    mediaPlayer.SeekToSubtitleStart(newPos);
+                }
+                else
+                {
+                    mediaPlayer.CurrentPosition = newPos;
+                }
                 ShowSubtitle();
 
                 double startPos = mediaPlayer.CurrentPosition - 1;
@@ -25287,6 +25463,18 @@ namespace Nikse.SubtitleEdit.Forms
             OpenVideoDialog();
         }
 
+        private bool _choosingVideoLayout;
+        private bool EnsureSelectedVideoLayout()
+        {
+            if (IsVideoVisible) return true;
+            if (MessageBox.Show(this, ClassicLocalization.Text("В текущем макете нет плеера. Выбрать макет с видео?", "A video file has been opened. Do you want to change the layout to show the video panel?"),
+                _languageGeneral.OpenVideoFileTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return false;
+            _choosingVideoLayout = true;
+            try { ToolStripButtonLayoutChooseClick(this, EventArgs.Empty); }
+            finally { _choosingVideoLayout = false; }
+            return IsVideoVisible;
+        }
+
         private bool OpenVideoDialog()
         {
             if (string.IsNullOrEmpty(openFileDialog1.InitialDirectory) && !string.IsNullOrEmpty(_fileName))
@@ -25307,12 +25495,7 @@ namespace Nikse.SubtitleEdit.Forms
                 }
 
                 openFileDialog1.InitialDirectory = Path.GetDirectoryName(openFileDialog1.FileName);
-                if (!IsVideoVisible)
-                {
-                    _layout = 0;
-                    SetLayout(_layout, false);
-                }
-
+                if (!EnsureSelectedVideoLayout()) return false;
                 OpenVideo(openFileDialog1.FileName);
                 return true;
             }
@@ -25331,13 +25514,20 @@ namespace Nikse.SubtitleEdit.Forms
 
                 _layout = form.GetLayout();
                 SetLayout(_layout, false);
-
-                RefreshSelectedParagraph();
                 if (Configuration.Settings.General.ShowVideoControls != form.ShowVideoControls)
                 {
                     Configuration.Settings.General.ShowVideoControls = form.ShowVideoControls;
                     ToggleVideoControlsOnOff(form.ShowVideoControls);
                 }
+
+                var importedSizes = form.GetImportedSizes();
+                if (!string.IsNullOrEmpty(importedSizes))
+                {
+                    LayoutManager.RestoreLayout(importedSizes);
+                    MainResize();
+                }
+
+                RefreshSelectedParagraph();
             }
         }
 
@@ -25355,7 +25545,16 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             var oldLayout = LayoutManager.LastLayout;
+            if (_classicWaveformOffset > 0)
+            {
+                audioVisualizer.Top -= _classicWaveformOffset;
+                audioVisualizer.Height += _classicWaveformOffset;
+                _classicWaveformOffset = 0;
+            }
+            CloseClassicInlineEditor();
+            RestoreClassicBelowEditBox();
             LayoutManager.SetLayout(layout, this, panelVideoPlayer, SubtitleListview1, groupBoxVideo, groupBoxEdit, SplitContainerListViewAndTextSplitterMoved);
+            ApplyClassicTextEditorPlacement();
 
             if (isLarge)
             {
@@ -25363,8 +25562,9 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             MainResize();
+            if (_classicUndockedPanel != ClassicUndockedPanel.None) ShowClassicSinglePanel();
 
-            if (!string.IsNullOrEmpty(_fileName) &&
+            if (!_choosingVideoLayout && !string.IsNullOrEmpty(_fileName) &&
                 string.IsNullOrEmpty(_videoFileName) &&
                 !Configuration.Settings.General.DisableVideoAutoLoading &&
                 mediaPlayer.Visible)
@@ -25514,7 +25714,7 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 if (_subtitleOriginal != null)
                 {
-                    var original = Utilities.GetOriginalParagraph(i, p, _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(i, p);
                     if (original != null)
                     {
                         original.StartTime.TotalMilliseconds += adjustMilliseconds;
@@ -25733,7 +25933,7 @@ namespace Nikse.SubtitleEdit.Forms
             toolStripMenuItemStatistics.Enabled = subtitleLoaded;
             toolStripMenuItemExport.Enabled = subtitleLoaded;
             toolStripMenuItemOpenKeepVideo.Enabled = _videoFileName != null;
-            if (subtitleLoaded && Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+            if (subtitleLoaded && CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
             {
                 saveOriginalToolStripMenuItem.Enabled = true;
                 saveOriginalAstoolStripMenuItem.Enabled = true;
@@ -25793,7 +25993,7 @@ namespace Nikse.SubtitleEdit.Forms
                 toolStripMenuItemFileFormatProperties.Visible = true;
             }
 
-            if (ft == typeof(DvdStudioPro) || ft == typeof(DvdStudioProSpace) || ft == typeof(DvdStudioProSpaceOne) || ft == typeof(DvdStudioProSpaceOneSemicolon))
+            if (DvdStudioPro.SupportsHeader(format) || ClassicFormatProperties.Supports(format))
             {
                 toolStripMenuItemFileFormatProperties.Text = string.Format(_language.Menu.File.FormatXProperties, format.Name);
                 toolStripMenuItemFileFormatProperties.Visible = true;
@@ -25876,7 +26076,7 @@ namespace Nikse.SubtitleEdit.Forms
 
             if (!_isVideoControlsUndocked)
             {
-                if (IsVideoVisible)
+                if (!IsClassicWaveformUndocked && IsVideoVisible)
                 {
                     audioVisualizer.Left = tabControlModes.Left + tabControlModes.Width + 5;
                 }
@@ -25887,10 +26087,13 @@ namespace Nikse.SubtitleEdit.Forms
                     panelVideoPlayer.Width = groupBoxVideo.Width - (panelVideoPlayer.Left + 10);
                 }
 
-                audioVisualizer.Width = groupBoxVideo.Width - (audioVisualizer.Left + 10);
-                panelWaveformControls.Left = audioVisualizer.Left;
-                trackBarWaveformPosition.Left = panelWaveformControls.Left + panelWaveformControls.Width + 5;
-                trackBarWaveformPosition.Width = groupBoxVideo.Width - (trackBarWaveformPosition.Left + 10);
+                if (!IsClassicWaveformUndocked)
+                {
+                    audioVisualizer.Width = groupBoxVideo.Width - (audioVisualizer.Left + 10);
+                    panelWaveformControls.Left = audioVisualizer.Left;
+                    trackBarWaveformPosition.Left = panelWaveformControls.Left + panelWaveformControls.Width + 5;
+                    trackBarWaveformPosition.Width = groupBoxVideo.Width - (trackBarWaveformPosition.Left + 10);
+                }
                 checkBoxSyncListViewWithVideoWhilePlaying.Left = tabControlModes.Left + tabControlModes.Width + 5;
 
                 if (!_loading)
@@ -25922,6 +26125,16 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void SetStartAndOffsetTheRest(double videoPosition)
         {
+            if (IsClassicOriginalTiming)
+            {
+                var original = ClassicOriginalForCurrent(FirstSelectedIndex, _subtitle.GetParagraphOrDefault(FirstSelectedIndex));
+                if (original != null)
+                {
+                    if (!mediaPlayer.IsPaused) videoPosition -= Configuration.Settings.General.SetStartEndHumanDelay / TimeCode.BaseUnit;
+                    OffsetClassicOriginal(_subtitleOriginal.Paragraphs.IndexOf(original), videoPosition, false);
+                }
+                return;
+            }
             if (SubtitleListview1.SelectedItems.Count > 0)
             {
                 bool oldSync = checkBoxSyncListViewWithVideoWhilePlaying.Checked;
@@ -25930,7 +26143,7 @@ namespace Nikse.SubtitleEdit.Forms
                 timeUpDownStartTime.MaskedTextBox.TextChanged -= MaskedTextBoxTextChanged;
                 int index = SubtitleListview1.SelectedItems[0].Index;
                 int lastLineNumber = SubtitleListview1.SelectedItems.Count == 1 ? SubtitleListview1.Items.Count : index + SubtitleListview1.SelectedItems.Count;
-                var oldP = new Paragraph(_subtitle.Paragraphs[index]);
+                var oldP = new Paragraph(_subtitle.Paragraphs[index], false);
                 if (!mediaPlayer.IsPaused)
                 {
                     videoPosition -= Configuration.Settings.General.SetStartEndHumanDelay / TimeCode.BaseUnit;
@@ -25974,9 +26187,9 @@ namespace Nikse.SubtitleEdit.Forms
                 SubtitleListview1.EndUpdate();
                 UpdateSourceView();
 
-                if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+                if (CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
                 {
-                    var original = Utilities.GetOriginalParagraph(index, oldP, _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(index, oldP);
                     if (original != null)
                     {
                         index = _subtitleOriginal.GetIndex(original);
@@ -25999,6 +26212,17 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void SetStartAndOffsetTheWholeSubtitle()
         {
+            if (IsClassicOriginalTiming)
+            {
+                var original = ClassicOriginalForCurrent(FirstSelectedIndex, _subtitle.GetParagraphOrDefault(FirstSelectedIndex));
+                if (original != null)
+                {
+                    var position = mediaPlayer.CurrentPosition;
+                    if (!mediaPlayer.IsPaused) position -= Configuration.Settings.General.SetStartEndHumanDelay / TimeCode.BaseUnit;
+                    OffsetClassicOriginal(_subtitleOriginal.Paragraphs.IndexOf(original), position, true);
+                }
+                return;
+            }
             if (SubtitleListview1.SelectedItems.Count == 1)
             {
                 var idx = SubtitleListview1.SelectedItems[0].Index;
@@ -26064,9 +26288,9 @@ namespace Nikse.SubtitleEdit.Forms
                 }
                 SubtitleListview1.EndUpdate();
 
-                if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+                if (CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
                 {
-                    var original = Utilities.GetOriginalParagraph(index, _subtitle.Paragraphs[index], _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(index, _subtitle.Paragraphs[index]);
                     if (original != null)
                     {
                         index = _subtitleOriginal.GetIndex(original);
@@ -26089,7 +26313,7 @@ namespace Nikse.SubtitleEdit.Forms
                     SubtitleListview1.SelectIndexAndEnsureVisible(index + 1, true);
                     if (mediaPlayer.IsPaused && index + 1 < _subtitle.Paragraphs.Count)
                     {
-                        mediaPlayer.CurrentPosition = _subtitle.Paragraphs[index + 1].StartTime.TotalSeconds;
+                        mediaPlayer.SeekToSubtitleStart(_subtitle.Paragraphs[index + 1].StartTime.TotalSeconds);
                     }
                 }
             }
@@ -26227,6 +26451,8 @@ namespace Nikse.SubtitleEdit.Forms
                 LayoutManager.RestoreLayout(Configuration.Settings.General.LayoutSizes);
             }
 
+            ApplyClassicTextEditorPlacement();
+
             if (!Configuration.Settings.General.ShowVideoControls)
             {
                 ToggleVideoControlsOnOff(Configuration.Settings.General.ShowVideoControls);
@@ -26235,6 +26461,12 @@ namespace Nikse.SubtitleEdit.Forms
             menuStrip1.Refresh();
             toolStrip1.Refresh();
 
+            if (Configuration.Settings.General.StartRememberPositionAndSize &&
+                Enum.TryParse(Configuration.Settings.General.UndockedSinglePanel, out ClassicUndockedPanel singlePanel) &&
+                singlePanel is ClassicUndockedPanel.Video or ClassicUndockedPanel.Waveform or ClassicUndockedPanel.Both)
+            {
+                UndockClassicSinglePanel(singlePanel);
+            }
             OpenVideo(_videoFileName, VideoAudioTrackNumber);
             ShowSubtitleTimer.Stop();
             lock (_syncUndo)
@@ -27007,6 +27239,7 @@ namespace Nikse.SubtitleEdit.Forms
         private void LoadPlugins()
         {
             ClearPluginToolbar();
+            RefreshClassicExternalPluginMenu();
             var path = Configuration.PluginsDirectory.TrimEnd(Path.DirectorySeparatorChar);
             if (!Directory.Exists(path))
             {
@@ -27333,7 +27566,7 @@ namespace Nikse.SubtitleEdit.Forms
                     var p = _subtitle.Paragraphs[index];
                     if (_subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
                     {
-                        var original = Utilities.GetOriginalParagraph(index, p, _subtitleOriginal.Paragraphs);
+                        var original = ClassicOriginalForCurrent(index, p);
                         if (original != null)
                         {
                             p = original;
@@ -27523,6 +27756,7 @@ namespace Nikse.SubtitleEdit.Forms
         }
 
         private string _lastWrittenAutoBackup = string.Empty;
+        private string _lastWrittenOriginalAutoBackup = string.Empty;
         private void TimerAutoBackupTick(object sender, EventArgs e)
         {
             if (_openSaveCounter > 0)
@@ -27530,64 +27764,51 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
-            string currentText = string.Empty;
-            if (_subtitle != null && _subtitle.Paragraphs.Count > 0)
+            var format = GetCurrentSubtitleFormat();
+            if (!format.IsTextBased)
             {
-                var saveFormat = GetCurrentSubtitleFormat();
-                if (!saveFormat.IsTextBased)
-                {
-                    saveFormat = new SubRip();
-                }
-
-                currentText = _subtitle.ToText(saveFormat);
-                if (_textAutoBackup == null)
-                {
-                    _textAutoBackup = currentText;
-                }
-
-                if ((Configuration.Settings.General.AutoSave ||
-                     !string.IsNullOrEmpty(_textAutoBackup) && currentText.Trim() != _textAutoBackup.Trim() && !string.IsNullOrWhiteSpace(currentText)) &&
-                    _lastWrittenAutoBackup != currentText)
-                {
-                    RestoreAutoBackup.SaveAutoBackup(_subtitle, saveFormat, currentText);
-                    _lastWrittenAutoBackup = currentText;
-
-                    if (!_cleanupHasRun)
-                    {
-                        // let the cleanup process be handled by worker thread
-                        Task.Factory.StartNew(() => { RestoreAutoBackup.CleanAutoBackupFolder(Configuration.AutoBackupDirectory, Configuration.Settings.General.AutoBackupDeleteAfterMonths); });
-                        _cleanupHasRun = true;
-                    }
-                }
+                format = new SubRip();
             }
 
-            _textAutoBackup = currentText;
-
-            if (_subtitleOriginalFileName != null && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+            var originalFormat = _subtitleOriginal?.OriginalFormat ?? format;
+            if (!originalFormat.IsTextBased)
             {
-                var saveFormat = GetCurrentSubtitleFormat();
-                if (!saveFormat.IsTextBased)
-                {
-                    saveFormat = new SubRip();
-                }
-
-                string currentTextOriginal = _subtitleOriginal.ToText(saveFormat);
-                if (_subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
-                {
-                    if (_textAutoBackupOriginal == null)
-                    {
-                        _textAutoBackupOriginal = currentTextOriginal;
-                    }
-
-                    if (Configuration.Settings.General.AutoSave ||
-                        !string.IsNullOrEmpty(_textAutoBackupOriginal) && currentTextOriginal.Trim() != _textAutoBackupOriginal.Trim() && !string.IsNullOrWhiteSpace(currentTextOriginal))
-                    {
-                        RestoreAutoBackup.SaveAutoBackup(_subtitleOriginal, saveFormat, currentTextOriginal);
-                    }
-                }
-
-                _textAutoBackupOriginal = currentTextOriginal;
+                originalFormat = new SubRip();
             }
+
+            var current = _subtitle?.Paragraphs.Count > 0 ? _subtitle.ToText(format) : string.Empty;
+            var original = _subtitleOriginal?.Paragraphs.Count > 0 ? _subtitleOriginal.ToText(originalFormat) : string.Empty;
+            var autoSave = Configuration.Settings.General.AutoSave;
+            var currentChanged = NeedsBackup(current, _textAutoBackup, _lastWrittenAutoBackup);
+            var originalChanged = NeedsBackup(original, _textAutoBackupOriginal, _lastWrittenOriginalAutoBackup);
+            if (!currentChanged && !originalChanged)
+            {
+                _textAutoBackup = current;
+                _textAutoBackupOriginal = original;
+                return;
+            }
+
+            var now = DateTime.Now;
+            var savedCurrent = current.Length == 0 || RestoreAutoBackup.SaveAutoBackup(_subtitle, format, current, now);
+            var savedOriginal = original.Length == 0 || RestoreAutoBackup.SaveAutoBackup(_subtitleOriginal, originalFormat, original, now, original: true);
+            if (savedCurrent)
+            {
+                _lastWrittenAutoBackup = _textAutoBackup = current;
+            }
+
+            if (savedOriginal)
+            {
+                _lastWrittenOriginalAutoBackup = _textAutoBackupOriginal = original;
+            }
+
+            if (!_cleanupHasRun && (savedCurrent || savedOriginal))
+            {
+                Task.Run(() => RestoreAutoBackup.CleanAutoBackupFolder(Configuration.AutoBackupDirectory, Configuration.Settings.General.AutoBackupDeleteAfterMonths));
+                _cleanupHasRun = true;
+            }
+
+            bool NeedsBackup(string text, string lastSeen, string lastSaved) =>
+                !string.IsNullOrWhiteSpace(text) && text != lastSaved && (autoSave || lastSeen != null && text.Trim() != lastSeen.Trim());
         }
 
         private void DropVideoTick(object sender, EventArgs e)
@@ -27812,10 +28033,11 @@ namespace Nikse.SubtitleEdit.Forms
         {
             var hadWaveform=audioVisualizer.WavePeaks!=null;
             _classicWaveformCancellation?.Cancel();
-            if (audioVisualizer.WavePeaks != null)
+            _speechWaveJob?.Cancel();
+            audioVisualizer.SetSpectrogram(null);
+            if (hadWaveform)
             {
                 audioVisualizer.WavePeaks = null;
-                audioVisualizer.SetSpectrogram(null);
                 audioVisualizer.ShotChanges = new List<double>();
                 audioVisualizer.Chapters = Array.Empty<MatroskaChapter>();
             }
@@ -27851,32 +28073,21 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
-            var peakWaveFileName = WavePeakGenerator.GetPeakWaveFileName(fileName, audioTrackNumber);
-            var spectrogramFolder = WavePeakGenerator.SpectrogramDrawer.GetSpectrogramFolder(_videoFileName, audioTrackNumber);
-
-            if (File.Exists(peakWaveFileName))
-            {
-                audioVisualizer.ZoomFactor = 1.0;
-                audioVisualizer.VerticalZoomFactor = 1.0;
-                SelectZoomTextInComboBox();
-                audioVisualizer.WavePeaks = WavePeakData.FromDisk(peakWaveFileName);
-                audioVisualizer.SetSpectrogram(SpectrogramData.FromDisk(spectrogramFolder));
-                audioVisualizer.ShotChanges = ShotChangeHelper.FromDisk(_videoFileName);
-                SetWaveformPosition(0, 0, 0);
-                timerWaveform.Start();
-            }
-
-            if (!File.Exists(peakWaveFileName) && (hadWaveform || Configuration.Settings.General.WaveformAutoGenWhenOpeningVideo)) BeginClassicWaveform(fileName,audioTrackNumber);
-            if (smpteTimeModedropFrameToolStripMenuItem.Checked)
-            {
-                audioVisualizer.UseSmpteDropFrameTime();
-            }
+            RequestCachedWaveform(fileName, audioTrackNumber, hadWaveform);
         }
 
         private void TimerWaveformTick(object sender, EventArgs e)
         {
             if (audioVisualizer.Visible && mediaPlayer.VideoPlayer != null && audioVisualizer.WavePeaks != null)
             {
+                var position = mediaPlayer.CurrentPosition;
+                var paused = mediaPlayer.IsPaused;
+                var playbackRate = paused ? 0 : mediaPlayer.VideoPlayer.PlayRate;
+                var configuredInterval = Configuration.Settings.General.WaveformUpdateIntervalMs;
+                var normalInterval = configuredInterval > 0 && configuredInterval < 200 ? configuredInterval : 100;
+                var interval = !paused && Configuration.Settings.VideoControls.UseSkiaWaveformRenderer
+                    ? Math.Min(normalInterval, 16) : normalInterval;
+                if (timerWaveform.Interval != interval) timerWaveform.Interval = interval;
                 int index = -1;
                 if (SubtitleListview1.SelectedIndices.Count > 0)
                 {
@@ -27885,31 +28096,30 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (audioVisualizer.Locked)
                 {
-                    double startPos = mediaPlayer.CurrentPosition - ((audioVisualizer.EndPositionSeconds - audioVisualizer.StartPositionSeconds) / 2.0);
+                    double startPos = position - ((audioVisualizer.EndPositionSeconds - audioVisualizer.StartPositionSeconds) / 2.0);
                     if (startPos < 0)
                     {
                         startPos = 0;
                     }
 
-                    SetWaveformPosition(startPos, mediaPlayer.CurrentPosition, index);
+                    SetWaveformPosition(startPos, position, index, playbackOnly: true, playbackRate: playbackRate);
                 }
-                else if (mediaPlayer.CurrentPosition > audioVisualizer.EndPositionSeconds || mediaPlayer.CurrentPosition < audioVisualizer.StartPositionSeconds)
+                else if (position > audioVisualizer.EndPositionSeconds || position < audioVisualizer.StartPositionSeconds)
                 {
-                    double startPos = mediaPlayer.CurrentPosition - 0.01;
+                    double startPos = position - 0.01;
                     if (startPos < 0)
                     {
                         startPos = 0;
                     }
 
                     audioVisualizer.ClearSelection();
-                    SetWaveformPosition(startPos, mediaPlayer.CurrentPosition, index);
+                    SetWaveformPosition(startPos, position, index, playbackOnly: true, playbackRate: playbackRate);
                 }
                 else
                 {
-                    SetWaveformPosition(audioVisualizer.StartPositionSeconds, mediaPlayer.CurrentPosition, index);
+                    SetWaveformPosition(audioVisualizer.StartPositionSeconds, position, index, playbackOnly: true, playbackRate: playbackRate);
                 }
 
-                bool paused = mediaPlayer.IsPaused;
                 toolStripButtonWaveformPause.Visible = !paused;
                 toolStripButtonWaveformPlay.Visible = paused;
             }
@@ -27966,7 +28176,7 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 _subtitle.Paragraphs.Insert(index, newParagraph);
 
-                if (_subtitleOriginal != null && SubtitleListview1.IsOriginalTextColumnVisible && Configuration.Settings.General.AllowEditOfOriginalSubtitle)
+                if (_subtitleOriginal != null && SubtitleListview1.IsOriginalTextColumnVisible && CanClassicEditOriginal)
                 {
                     _subtitleOriginal.InsertParagraphInCorrectTimeOrder(new Paragraph(newParagraph));
                     _subtitleOriginal.Renumber();
@@ -28263,9 +28473,7 @@ namespace Nikse.SubtitleEdit.Forms
                 {
                     var audioTrack=-1;
                     if(!ChooseClassicOpeningAudio(fileName,ref audioTrack))return;
-                    OpenVideo(fileName,audioTrack);
-                    if(string.Equals(_videoFileName,fileName,StringComparison.OrdinalIgnoreCase) && audioVisualizer.WavePeaks==null && _classicWaveformCancellation==null)
-                        BeginClassicWaveform(fileName,Math.Max(0,audioTrack));
+                    OpenVideoCore(fileName, audioTrack, true);
                     return;
                 }
 
@@ -28369,10 +28577,7 @@ namespace Nikse.SubtitleEdit.Forms
                     FileNew();
                     _subtitle.Paragraphs.Clear();
                     SetCurrentFormat(Configuration.Settings.General.DefaultSubtitleFormat);
-                    foreach (var p in vobSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(vobSubOcr);
 
                     UpdateSourceView();
                     _subtitleListViewIndex = -1;
@@ -28432,10 +28637,7 @@ namespace Nikse.SubtitleEdit.Forms
                     FileNew();
                     _subtitle.Paragraphs.Clear();
                     SetCurrentFormat(Configuration.Settings.General.DefaultSubtitleFormat);
-                    foreach (var p in vobSubOcr.SubtitleFromOcr.Paragraphs)
-                    {
-                        _subtitle.Paragraphs.Add(p);
-                    }
+                    AppendClassicOcrResult(vobSubOcr);
 
                     UpdateSourceView();
                     _subtitleListViewIndex = -1;
@@ -28523,7 +28725,7 @@ namespace Nikse.SubtitleEdit.Forms
             else
             {
                 var tb = GetFocusedTextBox();
-                if (tb.Enabled)
+                if (tb.Enabled && !PasteWrappedSubtitleText(tb, false))
                 {
                     tb.Paste();
                 }
@@ -28703,6 +28905,14 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ColorToolStripMenuItem1Click(object sender, EventArgs e)
         {
+            var textBox = GetFocusedTextBox();
+            PickClassicTextColor(textBox);
+        }
+
+        private void PickClassicTextColor(SETextBox textBox)
+        {
+            var selectionStart = textBox.SelectionStart;
+            var selectionLength = textBox.SelectionLength;
             string color;
             var formatType = GetCurrentSubtitleFormat().GetType();
             if (formatType == typeof(AdvancedSubStationAlpha) || formatType == typeof(WebVTT) || formatType == typeof(WebVTTFileWithLineNumber))
@@ -28756,7 +28966,10 @@ namespace Nikse.SubtitleEdit.Forms
                 }
             }
 
-            SetSelectedTextColor(color);
+            textBox.SelectionStart = selectionStart;
+            textBox.SelectionLength = selectionLength;
+            SetSelectedTextColor(color, textBox);
+            textBox.Focus();
         }
 
         private void FontNameToolStripMenuItemClick(object sender, EventArgs e)
@@ -28916,7 +29129,7 @@ namespace Nikse.SubtitleEdit.Forms
                     _subtitleListViewIndex = -1;
                     _oldSelectedParagraph = null;
 
-                    if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+                    if (CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
                     {
                         buttonUnBreak.Visible = false;
                         buttonAutoBreak.Visible = false;
@@ -29526,6 +29739,7 @@ namespace Nikse.SubtitleEdit.Forms
         private void UnDockWaveform()
         {
             _waveformUndocked = new WaveformUndocked(this);
+            _classicWaveformOffset = 0;
 
             var control = audioVisualizer;
             _waveformUndockParent = control.Parent;
@@ -29604,6 +29818,10 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
+            if (_classicUndockedPanel != ClassicUndockedPanel.None)
+            {
+                RedockVideoControlsToolStripMenuItemClick(null, null);
+            }
             Configuration.Settings.General.Undocked = true;
             var top = Math.Max(Top, 0);
             var left = Math.Max(Left, 0);
@@ -29669,7 +29887,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         public void RedockVideoControlsToolStripMenuItemClick(object sender, EventArgs e)
         {
-            if (!Configuration.Settings.General.Undocked)
+            if (!Configuration.Settings.General.Undocked && _classicUndockedPanel == ClassicUndockedPanel.None)
             {
                 return;
             }
@@ -29680,6 +29898,8 @@ namespace Nikse.SubtitleEdit.Forms
             SaveUndockedPositions();
 
             Configuration.Settings.General.Undocked = false;
+            Configuration.Settings.General.UndockedSinglePanel = string.Empty;
+            _classicUndockedPanel = ClassicUndockedPanel.None;
 
             if (_videoControlsUndocked != null && !_videoControlsUndocked.IsDisposed)
             {
@@ -29692,30 +29912,7 @@ namespace Nikse.SubtitleEdit.Forms
                 _videoControlsUndocked = null;
             }
 
-            if (_waveformUndocked != null && !_waveformUndocked.IsDisposed)
-            {
-                var controlWaveform = _waveformUndocked.PanelContainer.Controls[0];
-                var controlButtons = _waveformUndocked.PanelContainer.Controls[1];
-                var controlTrackBar = _waveformUndocked.PanelContainer.Controls[2];
-                _waveformUndocked.PanelContainer.Controls.Clear();
-                ReDockWaveform(controlWaveform, controlButtons, controlTrackBar);
-                _waveformUndocked.Close();
-                _waveformUndocked = null;
-            }
-
-            if (_videoPlayerUndocked != null && !_videoPlayerUndocked.IsDisposed)
-            {
-                var control = mediaPlayer;
-                if (mediaPlayer.Parent != null)
-                {
-                    mediaPlayer.Parent.Controls.Remove(control);
-                }
-
-                ReDockVideoPlayer(control);
-                _videoPlayerUndocked.Close();
-                _videoPlayerUndocked = null;
-                mediaPlayer.ShowFullscreenButton = Configuration.Settings.General.VideoPlayerShowFullscreenButton;
-            }
+            DockClassicPanelWindows(ClassicUndockedPanel.Both);
 
             _isVideoControlsUndocked = false;
             _videoPlayerUndocked = null;
@@ -29732,6 +29929,37 @@ namespace Nikse.SubtitleEdit.Forms
 
             _textHeightResizeIgnoreUpdate = 0;
             Main_ResizeEnd(null, null);
+        }
+
+        private void DockClassicPanelWindows(ClassicUndockedPanel panel)
+        {
+            if ((panel & ClassicUndockedPanel.Waveform) != 0 && _waveformUndocked != null && !_waveformUndocked.IsDisposed)
+            {
+                var controlWaveform = _waveformUndocked.PanelContainer.Controls[0];
+                var controlButtons = _waveformUndocked.PanelContainer.Controls[1];
+                var controlTrackBar = _waveformUndocked.PanelContainer.Controls[2];
+                _waveformUndocked.PanelContainer.Controls.Clear();
+                ReDockWaveform(controlWaveform, controlButtons, controlTrackBar);
+                _waveformUndocked.Close();
+                _waveformUndocked = null;
+            }
+
+            if ((panel & ClassicUndockedPanel.Video) != 0 && _videoPlayerUndocked != null && !_videoPlayerUndocked.IsDisposed)
+            {
+                _videoPlayerUndocked.RedockOnFullscreenEnd = false;
+                if (_videoPlayerUndocked.IsFullscreen) _videoPlayerUndocked.NoFullscreen();
+                var control = mediaPlayer;
+                if (mediaPlayer.Parent != null)
+                {
+                    mediaPlayer.Parent.Controls.Remove(control);
+                }
+
+                ReDockVideoPlayer(control);
+                _videoPlayerUndocked.Close();
+                _videoPlayerUndocked = null;
+                mediaPlayer.ShowFullscreenButton = Configuration.Settings.General.VideoPlayerShowFullscreenButton;
+            }
+
         }
 
         private void ToolStripMenuItemInsertSubtitleClick(object sender, EventArgs e)
@@ -29789,7 +30017,7 @@ namespace Nikse.SubtitleEdit.Forms
                         index++;
                     }
 
-                    if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+                    if (CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
                     {
                         index = FirstSelectedIndex;
                         if (index < 0)
@@ -29800,7 +30028,7 @@ namespace Nikse.SubtitleEdit.Forms
                         var current = _subtitle.GetParagraphOrDefault(index);
                         if (current != null)
                         {
-                            var original = Utilities.GetOriginalParagraph(index, current, _subtitleOriginal.Paragraphs);
+                            var original = ClassicOriginalForCurrent(index, current);
                             if (original != null)
                             {
                                 index = _subtitleOriginal.GetIndex(original);
@@ -29843,7 +30071,9 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void CloseVideoToolStripMenuItemClick(object sender, EventArgs e)
         {
+            _classicPendingAudioIndex = null;
             _classicWaveformCancellation?.Cancel();
+            _speechWaveJob?.Cancel();
             if (mediaPlayer.VideoPlayer != null)
             {
                 mediaPlayer.PauseAndDisposePlayer();
@@ -29858,6 +30088,8 @@ namespace Nikse.SubtitleEdit.Forms
             VideoAudioTrackNumber = -1;
             labelVideoInfo.Text = _languageGeneral.NoVideoLoaded;
             audioVisualizer.WavePeaks = null;
+            SetWaveFormNotLoadedText(LanguageSettings.Current.Waveform);
+            LayoutClassicWorkspace55();
             audioVisualizer.SetSpectrogram(null);
             audioVisualizer.ShotChanges = new List<double>();
             audioVisualizer.Chapters = Array.Empty<MatroskaChapter>();
@@ -29991,6 +30223,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ChooseAudioTrack(object sender, EventArgs e)
         {
+            _classicPendingAudioIndex = null;
             if (mediaPlayer.VideoPlayer is LibVlcDynamic libVlc)
             {
                 var item = sender as ToolStripItem;
@@ -30002,8 +30235,10 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 var item = sender as ToolStripItem;
                 var number = int.Parse(item.Tag.ToString());
+                libMpv.SetFrontCenterOnly(false);
                 libMpv.AudioTrackNumber = number;
                 VideoAudioTrackNumber = number;
+                UpdateClassicFrontCenterAudio(libMpv, number);
             }
         }
 
@@ -30016,7 +30251,7 @@ namespace Nikse.SubtitleEdit.Forms
 
             if (_subtitleListViewIndex >= 0)
             {
-                var original = Utilities.GetOriginalParagraph(_subtitleListViewIndex, _subtitle.Paragraphs[_subtitleListViewIndex], _subtitleOriginal.Paragraphs);
+                var original = ClassicOriginalForCurrent(_subtitleListViewIndex, _subtitle.Paragraphs[_subtitleListViewIndex]);
                 if (original != null)
                 {
                     string text = textBoxListViewTextOriginal.Text.TrimEnd();
@@ -30033,6 +30268,17 @@ namespace Nikse.SubtitleEdit.Forms
         private void TextBoxListViewTextOriginalKeyDown(object sender, KeyEventArgs e)
         {
             _listViewOriginalTextTicks = Stopwatch.GetTimestamp();
+            if ((e.KeyData == (Keys.Control | Keys.V) || e.KeyData == (Keys.Shift | Keys.Insert)) && PasteWrappedSubtitleText(textBoxListViewTextOriginal, false))
+            {
+                e.SuppressKeyPress = true;
+                return;
+            }
+            if (IsBareDelete(e.KeyData))
+            {
+                _lastTextKeyDownTicks = _listViewOriginalTextTicks;
+                return;
+            }
+
             if (_subtitleOriginal == null || _subtitleOriginal.Paragraphs.Count < 1)
             {
                 return;
@@ -30121,17 +30367,17 @@ namespace Nikse.SubtitleEdit.Forms
                     e.SuppressKeyPress = true;
                 }
             }
-            else if (_shortcuts.MainTextBoxSplitAtCursor == e.KeyData && Configuration.Settings.General.AllowEditOfOriginalSubtitle)
+            else if (_shortcuts.MainTextBoxSplitAtCursor == e.KeyData && CanClassicEditOriginal)
             {
                 ToolStripMenuItemSplitTextAtCursorClick(null, null);
                 e.SuppressKeyPress = true;
             }
-            else if (_shortcuts.MainTextBoxSplitAtCursorAndVideoPos == e.KeyData && Configuration.Settings.General.AllowEditOfOriginalSubtitle)
+            else if (_shortcuts.MainTextBoxSplitAtCursorAndVideoPos == e.KeyData && CanClassicEditOriginal)
             {
                 ToolStripMenuItemSplitViaWaveformClick(null, null);
                 e.SuppressKeyPress = true;
             }
-            else if (_shortcuts.MainTextBoxSplitAtCursorAndVideoPosPlay == e.KeyData && Configuration.Settings.General.AllowEditOfOriginalSubtitle)
+            else if (_shortcuts.MainTextBoxSplitAtCursorAndVideoPosPlay == e.KeyData && CanClassicEditOriginal)
             {
                 ToolStripMenuItemSplitViaWaveformClick(null, null);
                 mediaPlayer.Play();
@@ -30246,14 +30492,16 @@ namespace Nikse.SubtitleEdit.Forms
             OpenOriginalSubtitle();
         }
 
-        private void SaveOriginalAstoolStripMenuItemClick(object sender, EventArgs e)
+        private void SaveOriginalAstoolStripMenuItemClick(object sender, EventArgs e) => FileSaveOriginalAs();
+
+        private DialogResult FileSaveOriginalAs()
         {
             if (_subtitleOriginal == null || _subtitleOriginal.Paragraphs.Count == 0)
             {
-                return;
+                return DialogResult.Cancel;
             }
 
-            SubtitleFormat currentFormat = GetCurrentSubtitleFormat() ?? new SubRip();
+            SubtitleFormat currentFormat = _subtitleOriginal.OriginalFormat ?? GetCurrentSubtitleFormat() ?? new SubRip();
 
             UiUtil.SetSaveDialogFilter(saveFileDialog1, currentFormat);
 
@@ -30282,14 +30530,22 @@ namespace Nikse.SubtitleEdit.Forms
             DialogResult result = saveFileDialog1.ShowDialog(this);
             if (result == DialogResult.OK)
             {
+                var previousFileName = _subtitleOriginalFileName;
                 _subtitleOriginalFileName = saveFileDialog1.FileName;
-                SaveOriginalSubtitle(currentFormat);
+                currentFormat = UiUtil.GetSaveDialogFormats().ElementAt(saveFileDialog1.FilterIndex - 1);
+                result = SaveOriginalSubtitle(currentFormat);
+                if (result != DialogResult.OK)
+                {
+                    _subtitleOriginalFileName = previousFileName;
+                    return result;
+                }
                 SetTitle();
                 if (_fileName != null)
                 {
-                    Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte);
+                    Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte, preserveMedia: !IsVideoVisible);
                 }
             }
+            return result;
         }
 
         private void SaveOriginalToolStripMenuItemClick(object sender, EventArgs e)
@@ -30302,7 +30558,7 @@ namespace Nikse.SubtitleEdit.Forms
 
             try
             {
-                SaveOriginalSubtitle(GetCurrentSubtitleFormat());
+                SaveOriginalSubtitle(null);
             }
             catch
             {
@@ -30330,7 +30586,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                 if (_fileName != null && updateRecentFiles)
                 {
-                    Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte);
+                    Configuration.Settings.RecentFiles.Add(_fileName, FirstVisibleIndex, FirstSelectedIndex, _videoFileName, VideoAudioTrackNumber, _subtitleOriginalFileName, Configuration.Settings.General.CurrentVideoOffsetInMs, Configuration.Settings.General.CurrentVideoIsSmpte, preserveMedia: !IsVideoVisible);
                     Configuration.Settings.Save();
                     UpdateRecentFilesUI();
                 }
@@ -30766,6 +31022,7 @@ namespace Nikse.SubtitleEdit.Forms
         private void ContextMenuStripTextBoxListViewOpening(object sender, CancelEventArgs e)
         {
             var tb = GetFocusedTextBox();
+            contextMenuStripTextBoxListView.Items["classicPasteAndAutoBreak"].Enabled = tb.Enabled && !tb.ReadOnly;
             toolStripMenuItemSplitTextAtCursor.Visible = tb.Text.Length > 1;
 
             if (IsLiveSpellCheckEnabled && InListView)
@@ -31002,7 +31259,7 @@ namespace Nikse.SubtitleEdit.Forms
                     string defaultFromLanguage = LanguageAutoDetect.AutoDetectGoogleLanguage(_subtitle);
                     if (_subtitleOriginal != null)
                     {
-                        var o = Utilities.GetOriginalParagraph(firstSelectedIndex, p, _subtitleOriginal.Paragraphs);
+                        var o = ClassicOriginalForCurrent(firstSelectedIndex, p);
                         if (o != null)
                         {
                             p = o;
@@ -31663,7 +31920,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void TimerOriginalTextUndoTick(object sender, EventArgs e)
         {
-            if (!Configuration.Settings.General.AllowEditOfOriginalSubtitle ||
+            if (!CanClassicEditOriginal ||
                 _subtitleOriginal == null ||
                 _subtitleOriginal.Paragraphs.Count <= 0 ||
                 _subtitle == null ||
@@ -31693,7 +31950,7 @@ namespace Nikse.SubtitleEdit.Forms
                         return;
                     }
 
-                    var original = Utilities.GetOriginalParagraph(index, p, _subtitleOriginal.Paragraphs);
+                    var original = ClassicOriginalForCurrent(index, p);
                     if (original != null)
                     {
                         index = _subtitleOriginal.Paragraphs.IndexOf(original);
@@ -31829,7 +32086,7 @@ namespace Nikse.SubtitleEdit.Forms
                     }
                     else if (p.DurationTotalSeconds < 10 && p.StartTime.TotalMilliseconds > ms)
                     {
-                        mediaPlayer.CurrentPosition = p.StartTime.TotalSeconds;
+                        mediaPlayer.SeekToSubtitleStart(p.StartTime.TotalSeconds);
                         SubtitleListview1.SelectIndexAndEnsureVisible(_subtitle.GetIndex(p), true);
                         return;
                     }
@@ -31852,7 +32109,7 @@ namespace Nikse.SubtitleEdit.Forms
                     }
                     else if (p.DurationTotalSeconds < 10 && p.StartTime.TotalMilliseconds < ms)
                     {
-                        mediaPlayer.CurrentPosition = p.StartTime.TotalSeconds;
+                        mediaPlayer.SeekToSubtitleStart(p.StartTime.TotalSeconds);
                         SubtitleListview1.SelectIndexAndEnsureVisible(_subtitle.GetIndex(p), true);
                         return;
                     }
@@ -31878,6 +32135,18 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void MainKeyUp(object sender, KeyEventArgs e)
         {
+            if (e.KeyCode == Keys.ShiftKey || e.KeyCode == Keys.ControlKey)
+            {
+                var target = _directionTarget;
+                _directionTarget = null;
+                if (_directionChord && target != null && target.ContainsFocus)
+                {
+                    _editorDirections[target] = _pendingDirection;
+                    RefreshEditorDirection(target);
+                }
+                _directionChord = false;
+            }
+
             if (_mainCreateStartDownEndUpParagraph != null)
             {
                 var p = _subtitle.Paragraphs[_subtitleListViewIndex];
@@ -31997,7 +32266,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                         if (IsOriginalEditable)
                         {
-                            var original = Utilities.GetOriginalParagraph(i, _subtitle.Paragraphs[i], _subtitleOriginal.Paragraphs);
+                            var original = ClassicOriginalForCurrent(i, _subtitle.Paragraphs[i]);
                             if (original != null)
                             {
                                 if (addTags)
@@ -32075,13 +32344,8 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 if (onlySelectedLines)
                 {
-                    var selectedLines = new Subtitle();
-                    foreach (int index in SubtitleListview1.SelectedIndices)
-                    {
-                        selectedLines.Paragraphs.Add(_subtitle.Paragraphs[index]);
-                    }
-
-                    applyDurationLimits.Initialize(selectedLines, audioVisualizer.ShotChanges);
+                    applyDurationLimits.SelectedRows = new HashSet<int>(SubtitleListview1.SelectedIndices.Cast<int>());
+                    applyDurationLimits.Initialize(_subtitle, audioVisualizer.ShotChanges);
                 }
                 else
                 {
@@ -32094,11 +32358,11 @@ namespace Nikse.SubtitleEdit.Forms
 
                     if (onlySelectedLines)
                     { // we only update selected lines
-                        int i = 0;
-                        foreach (int index in SubtitleListview1.SelectedIndices)
+                        foreach (int index in applyDurationLimits.SelectedRows)
                         {
-                            _subtitle.Paragraphs[index] = applyDurationLimits.FixedSubtitle.Paragraphs[i];
-                            i++;
+                            var row = _subtitle.Paragraphs[index];
+                            row.EndTime.TotalMilliseconds = applyDurationLimits.FixedSubtitle.Paragraphs[index].EndTime.TotalMilliseconds;
+                            SubtitleListview1.SetStartTimeAndDuration(index, row, _subtitle.GetParagraphOrDefault(index + 1), _subtitle.GetParagraphOrDefault(index - 1));
                         }
 
                         ShowStatus(_language.VisualSyncPerformedOnSelectedLines);
@@ -32204,6 +32468,9 @@ namespace Nikse.SubtitleEdit.Forms
                     _subtitle.Paragraphs.AddRange(joinSubtitles.JoinedSubtitle.Paragraphs);
                     _subtitle.Header = joinSubtitles.JoinedSubtitle.Header;
                     SetCurrentFormat(joinSubtitles.JoinedFormat);
+                    _subtitle.OriginalFormat = joinSubtitles.JoinedFormat;
+                    _oldSubtitleFormat = joinSubtitles.JoinedFormat;
+                    _preserveCurrentSaveFormat = true;
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
                     SubtitleListview1.SelectIndexAndEnsureVisible(0, true);
                     UpdateSourceView();
@@ -32441,14 +32708,16 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 using (var styles = new WebVttStyleManager(_subtitle, FirstSelectedIndex))
                 {
-                    if (styles.ShowDialog(this) == DialogResult.OK)
+                    styles.BeforeApply = () => MakeHistoryForUndo(styles.Text);
+                    styles.AfterApply = () =>
                     {
-                        if (_subtitle.Header != styles.Header)
-                        {
-                            MakeHistoryForUndo(styles.Text);
-                            _subtitle.Header = styles.Header;
-                        }
-                    }
+                        SaveSubtitleListviewIndices();
+                        SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
+                        RestoreSubtitleListviewIndices();
+                        mediaPlayer.LastParagraph = null;
+                        UiUtil.ShowSubtitle(_subtitle, mediaPlayer, GetCurrentSubtitleFormat());
+                    };
+                    styles.ShowDialog(this);
                 }
             }
 
@@ -32592,6 +32861,12 @@ namespace Nikse.SubtitleEdit.Forms
         {
             var formatType = GetCurrentSubtitleFormat().GetType();
 
+            if (formatType == typeof(Ebu) || formatType == typeof(DvbTeletext))
+            {
+                ShowClassicTeletextAlignmentPicker();
+                return;
+            }
+
             if (formatType == typeof(NetflixImsc11Japanese))
             {
                 using (var f = new AlignmentPickerJapanese(textBoxListViewText.Text))
@@ -32718,7 +32993,7 @@ namespace Nikse.SubtitleEdit.Forms
         private void ToolStripMenuItemRestoreAutoBackupClick(object sender, EventArgs e)
         {
             _lastDoNotPrompt = -1;
-            using (var restoreAutoBackup = new RestoreAutoBackup())
+            using (var restoreAutoBackup = new RestoreAutoBackup(IsSubtitleLoaded ? GetSaveSubtitle(_subtitle) : null))
             {
                 if (restoreAutoBackup.ShowDialog(this) == DialogResult.OK && !string.IsNullOrEmpty(restoreAutoBackup.AutoBackupFileName))
                 {
@@ -32853,7 +33128,20 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
-            if (ft == typeof(DvdStudioPro) || ft == typeof(DvdStudioProSpace) || ft == typeof(DvdStudioProSpaceOne) || ft == typeof(DvdStudioProSpaceOneSemicolon))
+            if (ClassicFormatProperties.Supports(format))
+            {
+                using var dialog = new ClassicFormatProperties(format, _subtitle.Header);
+                if (dialog.ShowDialog(this) == DialogResult.OK && dialog.Header != null && _subtitle.Header != dialog.Header)
+                {
+                    MakeHistoryForUndo(dialog.Text);
+                    _subtitle.Header = dialog.Header;
+                    _converted = true;
+                    SetTitle();
+                }
+                return;
+            }
+
+            if (DvdStudioPro.SupportsHeader(format))
             {
                 using (var form = new DvdStudioProProperties())
                 {
@@ -32941,13 +33229,12 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ToolStripMenuItemExportTextTimeCodePairClick(object sender, EventArgs e)
         {
+            saveFileDialog1.Filter = _language.TextFiles + "|*.txt";
+            saveFileDialog1.Title = _language.SaveSubtitleAs;
+            saveFileDialog1.DefaultExt = "*.txt";
+            saveFileDialog1.AddExtension = true;
             if (saveFileDialog1.ShowDialog(this) == DialogResult.OK)
             {
-                saveFileDialog1.Filter = _language.TextFiles + "|*.txt";
-                saveFileDialog1.Title = _language.SaveSubtitleAs;
-                saveFileDialog1.DefaultExt = "*.txt";
-                saveFileDialog1.AddExtension = true;
-
                 string fname = saveFileDialog1.FileName;
                 if (string.IsNullOrEmpty(fname))
                 {
@@ -33007,14 +33294,14 @@ namespace Nikse.SubtitleEdit.Forms
             if (saveFileDialog1.ShowDialog(this) == DialogResult.OK)
             {
                 int index = 0;
-                foreach (SubtitleFormat format in SubtitleFormat.AllSubtitleFormats)
+                foreach (SubtitleFormat format in UiUtil.GetSaveDialogFormats())
                 {
                     if (saveFileDialog1.FilterIndex == index + 1)
                     {
                         // only allow current extension or ".txt"
                         string fileName = saveFileDialog1.FileName;
                         string ext = Path.GetExtension(fileName).ToLowerInvariant();
-                        bool extOk = ext.Equals(format.Extension, StringComparison.OrdinalIgnoreCase) || format.AlternateExtensions.Contains(ext) || ext == ".txt";
+                        bool extOk = ext.Equals(format.Extension, StringComparison.OrdinalIgnoreCase) || format.AlternateExtensions.Contains(ext);
                         if (!extOk)
                         {
                             if (fileName.EndsWith('.'))
@@ -33207,8 +33494,8 @@ namespace Nikse.SubtitleEdit.Forms
                             {
                                 for (int k = _subtitle.Paragraphs.Count - 2; k >= index; k--)
                                 {
-                                    var original = Utilities.GetOriginalParagraph(k, _subtitle.Paragraphs[k], _subtitleOriginal.Paragraphs);
-                                    var originalNext = Utilities.GetOriginalParagraph(k + 1, _subtitle.Paragraphs[k + 1], _subtitleOriginal.Paragraphs);
+                                    var original = ClassicOriginalForCurrent(k, _subtitle.Paragraphs[k]);
+                                    var originalNext = ClassicOriginalForCurrent(k + 1, _subtitle.Paragraphs[k + 1]);
                                     if (original != null)
                                     {
                                         originalNext.Text = original.Text;
@@ -33217,7 +33504,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                                 if (index + i < _subtitle.Paragraphs.Count)
                                 {
-                                    var original = Utilities.GetOriginalParagraph(index, _subtitle.Paragraphs[index + i], _subtitleOriginal.Paragraphs);
+                                    var original = ClassicOriginalForCurrent(index, _subtitle.Paragraphs[index + i]);
                                     if (original != null)
                                     {
                                         original.Text = string.Empty;
@@ -33259,7 +33546,7 @@ namespace Nikse.SubtitleEdit.Forms
                             {
                                 if (index + i < _subtitle.Paragraphs.Count)
                                 {
-                                    var original = Utilities.GetOriginalParagraph(index + i, _subtitle.Paragraphs[index + i], _subtitleOriginal.Paragraphs);
+                                    var original = ClassicOriginalForCurrent(index + i, _subtitle.Paragraphs[index + i]);
                                     if (original != null)
                                     {
                                         original.Text = tmp.Paragraphs[i].Text;
@@ -33306,7 +33593,7 @@ namespace Nikse.SubtitleEdit.Forms
                                 }
                                 else if (form.PasteOriginalTextOnly)
                                 {
-                                    var original = Utilities.GetOriginalParagraph(index + i, _subtitle.Paragraphs[index + i], _subtitleOriginal.Paragraphs);
+                                    var original = ClassicOriginalForCurrent(index + i, _subtitle.Paragraphs[index + i]);
                                     if (original != null)
                                     {
                                         original.Text = tmp.Paragraphs[i].Text;
@@ -33508,9 +33795,15 @@ namespace Nikse.SubtitleEdit.Forms
             ReloadFromSourceView();
             using (var form = new ChangeSpeedInPercent(SubtitleListview1.SelectedItems.Count))
             {
-                if (form.ShowDialog(this) == DialogResult.OK)
+                var selected = SubtitleListview1.SelectedIndices.Cast<int>().ToArray();
+                var undoSaved = false;
+                form.SpeedApplied += (dialog, args) =>
                 {
-                    MakeHistoryForUndo(_language.BeforeAdjustSpeedInPercent + $" ({form.Percentage})");
+                    if (!undoSaved)
+                    {
+                        MakeHistoryForUndo(_language.BeforeAdjustSpeedInPercent);
+                        undoSaved = true;
+                    }
                     SaveSubtitleListviewIndices();
                     if (form.AdjustAllLines)
                     {
@@ -33522,20 +33815,16 @@ namespace Nikse.SubtitleEdit.Forms
                     }
                     else
                     {
-                        foreach (int index in SubtitleListview1.SelectedIndices)
+                        foreach (var index in form.SelectedIndices(selected, _subtitle.Paragraphs.Count))
                         {
                             var p = _subtitle.GetParagraphOrDefault(index);
                             if (p != null)
                             {
+                                var original = IsOriginalEditable && SubtitleListview1.IsOriginalTextColumnVisible
+                                    ? ClassicOriginalForCurrent(index, p)
+                                    : null;
                                 form.AdjustParagraph(p);
-                                if (IsOriginalEditable && SubtitleListview1.IsOriginalTextColumnVisible)
-                                {
-                                    var original = Utilities.GetOriginalParagraph(index, p, _subtitle.Paragraphs);
-                                    if (original != null)
-                                    {
-                                        form.AdjustParagraph(original);
-                                    }
-                                }
+                                if (original != null) form.AdjustParagraph(original);
                             }
                         }
                     }
@@ -33543,7 +33832,8 @@ namespace Nikse.SubtitleEdit.Forms
                     UpdateSourceView();
                     SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
                     RestoreSubtitleListviewIndices();
-                }
+                };
+                form.ShowDialog(this);
             }
         }
 
@@ -33637,6 +33927,13 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void CopyOriginalTextToCurrentToolStripMenuItemClick(object sender, EventArgs e)
         {
+            var referenceCue = GetClassicReferenceOnlyTrackCue();
+            if (referenceCue != null)
+            {
+                PromoteClassicReferenceCue(referenceCue);
+                return;
+            }
+
             if (_subtitleOriginal == null || !SubtitleListview1.IsOriginalTextColumnVisible || SubtitleListview1.SelectedIndices.Count < 1)
             {
                 return;
@@ -33645,7 +33942,7 @@ namespace Nikse.SubtitleEdit.Forms
             bool first = true;
             foreach (int index in SubtitleListview1.SelectedIndices)
             {
-                var original = Utilities.GetOriginalParagraph(index, _subtitle.Paragraphs[index], _subtitleOriginal.Paragraphs);
+                var original = ClassicOriginalForCurrent(index, _subtitle.Paragraphs[index]);
                 if (original != null)
                 {
                     if (first)
@@ -33761,6 +34058,7 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
+            var top = SubtitleListview1.TopItem;
             SubtitleListview1.BeginUpdate();
             SubtitleListview1.SelectedIndexChanged -= SubtitleListview1_SelectedIndexChanged;
             foreach (ListViewItem item in SubtitleListview1.Items)
@@ -33771,6 +34069,8 @@ namespace Nikse.SubtitleEdit.Forms
             SubtitleListview1.SelectedIndexChanged += SubtitleListview1_SelectedIndexChanged;
             SubtitleListview1.EndUpdate();
             SubtitleListView1SelectedIndexChange();
+            if (top != null)
+                SubtitleListview1.TopItem = top;
         }
 
         private void ToolStripMenuItemSpellCheckFromCurrentLineClick(object sender, EventArgs e)
@@ -33905,7 +34205,7 @@ namespace Nikse.SubtitleEdit.Forms
                 if (form.ShowDialog(this) == DialogResult.OK)
                 {
                     audioVisualizer.ShotChanges = form.ShotChangesInSeconds;
-                    ShotChangeHelper.SaveShotChanges(_videoFileName, audioVisualizer.ShotChanges);
+                    ShotChangeHelper.SaveShotChanges(_videoFileName, audioVisualizer.ShotChanges, _videoAudioTrackNumber);
                     ShowStatus(string.Format(_language.XShotChangesImported, form.ShotChangesInSeconds.Count));
                 }
             }
@@ -33918,7 +34218,7 @@ namespace Nikse.SubtitleEdit.Forms
                 if (form.ShowDialog(this) == DialogResult.OK)
                 {
                     audioVisualizer.ShotChanges = form.ShotChanges;
-                    ShotChangeHelper.SaveShotChanges(_videoFileName, audioVisualizer.ShotChanges);
+                    ShotChangeHelper.SaveShotChanges(_videoFileName, audioVisualizer.ShotChanges, _videoAudioTrackNumber);
                     if (mediaPlayer.VideoPlayer != null && form.ShotChangeSeconds >= 0)
                     {
                         mediaPlayer.CurrentPosition = form.ShotChangeSeconds;
@@ -34198,13 +34498,34 @@ namespace Nikse.SubtitleEdit.Forms
             }
         }
 
+        private bool _restoreGridFocus;
+
+        protected override void OnDeactivate(EventArgs e)
+        {
+            _directionTarget = null;
+            _restoreGridFocus = SubtitleListview1?.ContainsFocus == true ||
+                (audioVisualizer?.ContainsFocus == true && audioVisualizer.GridFocusBeforeHover &&
+                 !audioVisualizer.ClientRectangle.Contains(audioVisualizer.PointToClient(Cursor.Position)));
+            base.OnDeactivate(e);
+        }
+
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            if (_restoreGridFocus && SubtitleListview1.CanFocus && Control.MouseButtons == MouseButtons.None)
+                SubtitleListview1.Focus();
+            _restoreGridFocus = false;
+        }
+
         private void AudioVisualizerMouseEnter(object sender, EventArgs e)
         {
+            if (!ContainsFocus || _restoreGridFocus) return;
             if (Configuration.Settings.VideoControls.WaveformFocusOnMouseEnter && audioVisualizer.WavePeaks != null && !audioVisualizer.Focused && audioVisualizer.CanFocus)
             {
                 if (Math.Abs(_lastWaveformMenuCloseTicks - Stopwatch.GetTimestamp()) > 10000 * 500) // only if last change was longer ago than 500 milliseconds
                 {
-                    audioVisualizer.Focus();
+                    var fromGrid = SubtitleListview1.ContainsFocus;
+                    if (audioVisualizer.Focus()) audioVisualizer.GridFocusBeforeHover = fromGrid;
                 }
             }
         }
@@ -34306,7 +34627,7 @@ namespace Nikse.SubtitleEdit.Forms
                 mediaPlayer.Pause();
             }
 
-            using (var form = new SetVideoOffset())
+            using (var form = new SetVideoOffset(_videoFileName))
             {
                 form.VideoOffset = TimeCode.FromSeconds(Configuration.Settings.General.DefaultVideoOffsetInMs / 1000.0);
                 if (Configuration.Settings.General.CurrentVideoOffsetInMs != 0)
@@ -34314,69 +34635,55 @@ namespace Nikse.SubtitleEdit.Forms
                     form.VideoOffset = new TimeCode(Configuration.Settings.General.CurrentVideoOffsetInMs);
                 }
 
-                var oldVideoOffset = Configuration.Settings.General.CurrentVideoOffsetInMs;
-                if (form.ShowDialog(this) == DialogResult.OK)
-                {
-                    var change = _changeSubtitleHash != GetFastSubtitleHash();
-                    if (form.FromCurrentVideoPosition && mediaPlayer.VideoPlayer != null)
-                    {
-                        Configuration.Settings.General.CurrentVideoOffsetInMs = (long)(Math.Round((form.VideoOffset.TotalSeconds - mediaPlayer.CurrentPosition) * 1000.0));
-                        change = true;
-                    }
-                    else
-                    {
-                        Configuration.Settings.General.CurrentVideoOffsetInMs = (long)(Math.Round(form.VideoOffset.TotalSeconds * 1000.0));
-                    }
-
-                    if (Configuration.Settings.General.CurrentVideoOffsetInMs > 0)
-                    {
-                        Configuration.Settings.General.DefaultVideoOffsetInMs = Configuration.Settings.General.CurrentVideoOffsetInMs;
-                    }
-
-                    if (form.DoNotaddVideoOffsetToTimeCodes)
-                    {
-                        // reset
-                        _subtitle.AddTimeToAllParagraphs(TimeSpan.FromMilliseconds(oldVideoOffset));
-                        _subtitleOriginal?.AddTimeToAllParagraphs(TimeSpan.FromMilliseconds(oldVideoOffset));
-
-                        if (!form.Reset)
-                        {
-                            _subtitle.AddTimeToAllParagraphs(TimeSpan.FromMilliseconds(-Configuration.Settings.General.CurrentVideoOffsetInMs));
-                            _subtitleOriginal?.AddTimeToAllParagraphs(TimeSpan.FromMilliseconds(-Configuration.Settings.General.CurrentVideoOffsetInMs));
-                        }
-                    }
-                    else
-                    {
-                        change = true;
-                    }
-
-                    if (!change)
-                    {
-                        _changeSubtitleHash = GetFastSubtitleHash();
-
-                        if (IsOriginalEditable)
-                        {
-                            _changeOriginalSubtitleHash = GetFastSubtitleOriginalHash();
-                        }
-                    }
-                    else if (change)
-                    {
-                        if (_changeSubtitleHash == GetFastSubtitleHash())
-                        {
-                            _changeSubtitleHash = -1;
-                        }
-                        if (IsOriginalEditable && _changeOriginalSubtitleHash == GetFastSubtitleOriginalHash())
-                        {
-                            _changeOriginalSubtitleHash = -1;
-                        }
-                    }
-
-                    SaveSubtitleListviewIndices();
-                    SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
-                    RefreshSelectedParagraph();
-                    RestoreSubtitleListviewIndices();
-                }
+                form.OffsetApplied += (formSender, args) => ApplyVideoOffset(form);
+                form.ShowDialog(this);
             }
+        }
+
+        private void ApplyVideoOffset(SetVideoOffset form)
+        {
+            var settings = Configuration.Settings.General;
+            var oldVideoOffset = settings.CurrentVideoOffsetInMs;
+            var offsetSeconds = form.VideoOffset.TotalSeconds;
+            if (!form.Reset && form.FromCurrentVideoPosition && mediaPlayer.VideoPlayer != null)
+            {
+                offsetSeconds -= mediaPlayer.CurrentPosition;
+            }
+
+            var newVideoOffset = (long)Math.Round(offsetSeconds * 1000.0);
+            if (newVideoOffset == oldVideoOffset)
+            {
+                return;
+            }
+
+            if (!_makeHistoryPaused)
+            {
+                MakeHistoryForUndo(_language.Menu.Video.SetVideoOffset);
+                var history = _subtitle.HistoryItems[_undoIndex];
+                history.VideoOffsetBefore = oldVideoOffset;
+                history.VideoOffsetAfter = newVideoOffset;
+            }
+
+            settings.CurrentVideoOffsetInMs = newVideoOffset;
+            if (newVideoOffset > 0)
+            {
+                settings.DefaultVideoOffsetInMs = newVideoOffset;
+            }
+
+            if (form.DoNotaddVideoOffsetToTimeCodes)
+            {
+                var delta = TimeSpan.FromMilliseconds(oldVideoOffset - newVideoOffset);
+                _subtitle.AddTimeToAllParagraphs(delta);
+                _subtitleOriginal?.AddTimeToAllParagraphs(delta);
+            }
+
+            UpdateSourceView();
+            SaveSubtitleListviewIndices();
+            SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
+            RefreshSelectedParagraph();
+            RestoreSubtitleListviewIndices();
+            audioVisualizer.Invalidate();
+            EnableOrDisableEditControls();
         }
 
         private void ToolStripMenuItemExportEdlClipNameClick(object sender, EventArgs e)
@@ -34447,6 +34754,43 @@ namespace Nikse.SubtitleEdit.Forms
             }
         }
 
+        private ToolStripMenuItem _classicDuplicateSelected;
+
+        private void DuplicateClassicSelection()
+        {
+            var selected = SubtitleListview1.SelectedIndices.Cast<int>().OrderByDescending(index => index).ToArray();
+            if (selected.Length == 0 || _networkSession != null) return;
+
+            MakeHistoryForUndo(_language.BeforeInsertLine);
+            foreach (var index in selected)
+            {
+                var current = _subtitle.Paragraphs[index];
+                if (CanClassicEditOriginal && _subtitleOriginal?.Paragraphs.Count > 0)
+                {
+                    var original = ClassicOriginalForCurrent(index, current);
+                    if (original != null)
+                        _subtitleOriginal.Paragraphs.Insert(_subtitleOriginal.Paragraphs.IndexOf(original) + 1, new Paragraph(original));
+                    else
+                        _subtitleOriginal.InsertParagraphInCorrectTimeOrder(new Paragraph(current));
+                }
+
+                _subtitle.Paragraphs.Insert(index + 1, new Paragraph(current));
+            }
+
+            _subtitle.Renumber();
+            _subtitleOriginal?.Renumber();
+            SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
+            SubtitleListview1.SelectIndexAndEnsureVisible(selected[selected.Length - 1] + 1, true);
+            for (var i = selected.Length - 2; i >= 0; i--)
+            {
+                // Earlier insertions shift each subsequent copy one row further.
+                SubtitleListview1.Items[selected[i] + selected.Length - i].Selected = true;
+            }
+
+            UpdateSourceView();
+            RefreshSelectedParagraph();
+        }
+
         private void DuplicateLine()
         {
             if (SubtitleListview1.SelectedItems.Count != 1)
@@ -34463,9 +34807,9 @@ namespace Nikse.SubtitleEdit.Forms
             newParagraph.EndTime.TotalMilliseconds = cur.EndTime.TotalMilliseconds;
             newParagraph.Text = cur.Text;
 
-            if (Configuration.Settings.General.AllowEditOfOriginalSubtitle && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
+            if (CanClassicEditOriginal && _subtitleOriginal != null && _subtitleOriginal.Paragraphs.Count > 0)
             {
-                var currentOriginal = Utilities.GetOriginalParagraph(firstSelectedIndex, _subtitle.Paragraphs[firstSelectedIndex], _subtitleOriginal.Paragraphs);
+                var currentOriginal = ClassicOriginalForCurrent(firstSelectedIndex, _subtitle.Paragraphs[firstSelectedIndex]);
                 if (currentOriginal != null)
                 {
                     _subtitleOriginal.Paragraphs.Insert(_subtitleOriginal.Paragraphs.IndexOf(currentOriginal) + 1, new Paragraph(currentOriginal));
@@ -34544,7 +34888,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void UpdateToolbarButtonsToCurrentFormat(SubtitleFormat currentSubtitleFormat)
         {
-            RefreshClassicQuickToolbarState();
+            RefreshClassicQuickToolbarForFormat(currentSubtitleFormat);
             if (currentSubtitleFormat == null)
             {
                 return;
@@ -34559,7 +34903,8 @@ namespace Nikse.SubtitleEdit.Forms
             toolStripButtonAssStyleManager.Visible = assFormatOn;
             toolStripButtonAssStyleManager.ToolTipText = LanguageSettings.Current.SubStationAlphaStyles.Title;
             toolStripButtonAssProperties.Visible = assFormatOn;
-            toolStripButtonAssaDraw.Visible = assFormatOn && File.Exists(Path.Combine(Configuration.PluginsDirectory, "AssaDraw.dll"));
+            _hasClassicDrawPlugin = File.Exists(Path.Combine(Configuration.PluginsDirectory, "AssaDraw.dll"));
+            toolStripButtonAssaDraw.Visible = assFormatOn && _hasClassicDrawPlugin && (_classicDraw == null || IsClassicQuickToolbarCommandVisible(_classicDraw));
             toolStripButtonAssAttachments.Visible = assFormatOn;
 
             toolStripMenuItemWebVttStyle.Visible = false;
@@ -34577,7 +34922,7 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             toolStripButtonXProperties.Visible = formatType == typeof(ItunesTimedText);
-            if (toolStripButtonXProperties.Visible)
+            if (toolStripButtonXProperties.Available)
             {
                 toolStripButtonXProperties.ToolTipText = string.Format(_language.Menu.File.FormatXProperties, _currentSubtitleFormat?.Name);
                 toolStripButtonXProperties.Image = Properties.Resources.itt;
@@ -34606,6 +34951,24 @@ namespace Nikse.SubtitleEdit.Forms
                 toolStripButtonXProperties.Image = Properties.Resources.ebu;
                 TryLoadIcon(toolStripButtonXProperties, "EbuProperties");
             }
+            if (currentSubtitleFormat is DCinemaInterop || currentSubtitleFormat is DCinemaSmpte2014 ||
+                currentSubtitleFormat is DCinemaSmpte2010 || currentSubtitleFormat is DCinemaSmpte2007 ||
+                DvdStudioPro.SupportsHeader(currentSubtitleFormat) || ClassicFormatProperties.Supports(currentSubtitleFormat) ||
+                currentSubtitleFormat is TimedText10 || currentSubtitleFormat is TimedTextImsc11 ||
+                currentSubtitleFormat is FinalCutProXml)
+            {
+                toolStripButtonXProperties.Visible = true;
+                toolStripButtonXProperties.Image = toolStripButtonSettings.Image;
+                toolStripButtonXProperties.ToolTipText = string.Format(_language.Menu.File.FormatXProperties, currentSubtitleFormat.Name);
+            }
+
+            var toolbar = Configuration.Settings.General;
+            toolStripButtonAssStyleManager.Available &= toolbar.ShowToolbarStyleManager;
+            toolStripButtonAssProperties.Available &= toolbar.ShowToolbarAssProperties;
+            toolStripButtonAssAttachments.Available &= toolbar.ShowToolbarAttachments;
+            _currentPropertiesButton = toolStripButtonAssProperties.Available ? toolStripButtonAssProperties :
+                toolStripButtonXProperties.Available ? toolStripButtonXProperties : null;
+            UpdateClassicToolbarVisibility();
         }
 
         private void NetflixGlyphCheck(bool isSaving)
@@ -34637,7 +35000,19 @@ namespace Nikse.SubtitleEdit.Forms
                     {
                         if (form.ShowDialog(this) == DialogResult.OK)
                         {
-                            // Do nothing for now
+                            MakeHistoryForUndo(form.Text);
+                            var currentIndex = _subtitleListViewIndex;
+                            _subtitle.Paragraphs.Clear();
+                            _subtitle.Paragraphs.AddRange(form.FixedSubtitle.Paragraphs);
+                            SubtitleListview1.Fill(_subtitle, _subtitleOriginal);
+                            if (currentIndex >= 0 && currentIndex < _subtitle.Paragraphs.Count)
+                            {
+                                SubtitleListview1.SelectIndexAndEnsureVisibleFaster(currentIndex);
+                            }
+
+                            RefreshSelectedParagraph();
+                            UpdateListSyntaxColoring();
+                            audioVisualizer.Invalidate();
                         }
                     }
                 }
@@ -34794,6 +35169,27 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 if (form.ShowDialog(this) == DialogResult.OK)
                 {
+                    if (form.DownloadResult != null)
+                    {
+                        var result = form.DownloadResult;
+                        if (result.VideoFileName != null) OpenVideo(result.VideoFileName);
+                        var subtitles = result.SubtitleFileNames;
+                        if (subtitles.Length > 0)
+                        {
+                            var chosen = subtitles[0];
+                            if (subtitles.Length > 1)
+                            {
+                                using (var picker = new ChooseAudioTrack(subtitles.Select(Path.GetFileName).ToList(), 0))
+                                {
+                                    picker.Text = ClassicErrorReport.L("Выбор субтитров", "Choose subtitles");
+                                    if (picker.ShowDialog(this) != DialogResult.OK) return;
+                                    chosen = subtitles[picker.SelectedTrack];
+                                }
+                            }
+                            if (ContinueNewOrExit()) OpenSubtitle(chosen, null, result.VideoFileName ?? _videoFileName, VideoAudioTrackNumber, null);
+                        }
+                        return;
+                    }
                     string url = form.InputText;
                     if (!string.IsNullOrEmpty(url))
                     {
@@ -34817,8 +35213,11 @@ namespace Nikse.SubtitleEdit.Forms
             }
         }
 
+        private ClassicOnlineVideoWait _classicOnlineVideoWait;
+
         private void OpenVideoFromUrl(string url)
         {
+            _classicOnlineVideoWait?.Complete();
             ShowSubtitleTimer.Stop();
             Cursor = Cursors.WaitCursor;
             _videoFileName = url;
@@ -34843,6 +35242,11 @@ namespace Nikse.SubtitleEdit.Forms
             Cursor = Cursors.Default;
             SetUndockedWindowsTitle();
             ShowSubtitleTimer.Start();
+            var wait = new ClassicOnlineVideoWait(() => mediaPlayer.VideoPlayer, () => !IsDisposed && _videoFileName == url,
+                () => CloseVideoToolStripMenuItemClick(null, EventArgs.Empty),
+                () => ShowStatus(ClassicErrorReport.L("Онлайн-видео ещё загружается. Проверьте ссылку или повторите попытку.", "Online video is still loading. Check the URL or try again.")));
+            wait.FormClosed += (s, e) => { if (_classicOnlineVideoWait == wait) _classicOnlineVideoWait = null; };
+            if (mediaPlayer.Duration <= .001) { _classicOnlineVideoWait = wait; wait.Show(this); } else wait.Dispose();
         }
 
         private void SmpteTimeModedropFrameToolStripMenuItem_Click(object sender, EventArgs e)
@@ -35061,6 +35465,7 @@ namespace Nikse.SubtitleEdit.Forms
                     {
                         MakeHistoryForUndo(string.Format(_language.BeforeX, LanguageSettings.Current.Main.Menu.ContextMenu.EditBookmark));
                         p.Bookmark = form.Comment;
+                        p.BookmarkColor = form.BookmarkColor;
                         SubtitleListview1.ShowState(_subtitleListViewIndex, p);
                         ShowHideBookmark(p);
                         SetListViewStateImages();
@@ -35122,7 +35527,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     if (IsOriginalEditable)
                     {
-                        var original = Utilities.GetOriginalParagraph(idx, p, _subtitleOriginal.Paragraphs);
+                        var original = ClassicOriginalForCurrent(idx, p);
                         if (original != null)
                         {
                             newText = action.Invoke(original);
@@ -35730,7 +36135,9 @@ namespace Nikse.SubtitleEdit.Forms
         {
             unchecked
             {
-                var hash = _subtitle.GetFastHashCode(_fileName + UiUtil.GetTextEncodingComboBoxCurrentEncoding(comboBoxEncoding.ComboBox).DisplayName);
+                var hash = _subtitle.GetFastHashCode(
+                    _fileName + UiUtil.GetTextEncodingComboBoxCurrentEncoding(comboBoxEncoding.ComboBox).DisplayName,
+                    Configuration.Settings.General.CurrentVideoOffsetInMs);
                 foreach (var paragraph in _subtitle.Paragraphs) hash = hash * 23 + (paragraph.Forced ? 1 : 0);
                 return hash;
             }
@@ -35738,7 +36145,9 @@ namespace Nikse.SubtitleEdit.Forms
 
         private int GetFastSubtitleOriginalHash()
         {
-            return _subtitleOriginal.GetFastHashCode(_subtitleOriginalFileName + UiUtil.GetTextEncodingComboBoxCurrentEncoding(comboBoxEncoding.ComboBox).DisplayName);
+            return _subtitleOriginal.GetFastHashCode(
+                _subtitleOriginalFileName + UiUtil.GetTextEncodingComboBoxCurrentEncoding(comboBoxEncoding.ComboBox).DisplayName,
+                Configuration.Settings.General.CurrentVideoOffsetInMs);
         }
 
         private void MergeSentencesToolStripMenuItemClick(object sender, EventArgs e)
@@ -36104,6 +36513,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void SubtitleListview1_MouseDown(object sender, MouseEventArgs e)
         {
+            _classicGridFocusTimer.Stop();
             _listViewMouseDown = true;
         }
 
@@ -36111,6 +36521,7 @@ namespace Nikse.SubtitleEdit.Forms
         {
             _listViewMouseDown = false;
             SubtitleListview1_SelectedIndexChanged(null, null);
+            ScheduleClassicGridFocus(e);
         }
 
         private void HideVideoControlsToolStripMenuItemClick(object sender, EventArgs e)
@@ -36695,7 +37106,7 @@ namespace Nikse.SubtitleEdit.Forms
                     selectedLines.Paragraphs.Add(_subtitle.Paragraphs[index]);
                 }
 
-                using (var form = new BeautifyTimeCodes.BeautifyTimeCodes(selectedLines, _videoInfo, _videoFileName, audioVisualizer.ShotChanges, audioVisualizer.WavePeaks, ClassicSelectedAudioIndex()))
+                using (var form = new BeautifyTimeCodes.BeautifyTimeCodes(selectedLines, _videoInfo, _videoFileName, audioVisualizer.ShotChanges, ClassicTimingWavePeaks, ClassicSelectedAudioIndex()))
                 {
                     form.Text = string.Format(LanguageSettings.Current.BeautifyTimeCodes.TitleSelectedLines, selectedIndices.Length);
 
@@ -36739,7 +37150,7 @@ namespace Nikse.SubtitleEdit.Forms
             }
             else
             {
-                using (var form = new BeautifyTimeCodes.BeautifyTimeCodes(_subtitle, _videoInfo, _videoFileName, audioVisualizer.ShotChanges, audioVisualizer.WavePeaks, ClassicSelectedAudioIndex()))
+                using (var form = new BeautifyTimeCodes.BeautifyTimeCodes(_subtitle, _videoInfo, _videoFileName, audioVisualizer.ShotChanges, ClassicTimingWavePeaks, ClassicSelectedAudioIndex()))
                 {
                     var result = form.ShowDialog(this);
 
@@ -36856,7 +37267,7 @@ namespace Nikse.SubtitleEdit.Forms
                     var paragraphsToRemove = new List<Paragraph>();
                     foreach (int index in SubtitleListview1.SelectedIndices)
                     {
-                        var original = Utilities.GetOriginalParagraph(index, _subtitle.Paragraphs[index], _subtitleOriginal.Paragraphs);
+                        var original = ClassicOriginalForCurrent(index, _subtitle.Paragraphs[index]);
                         if (original != null)
                         {
                             paragraphs.Add(new Paragraph(original, false));
@@ -37008,14 +37419,16 @@ namespace Nikse.SubtitleEdit.Forms
         private TextToSpeech _classicSpeechWindow;
         private string _classicSpeechVideo;
         private bool _closeAfterClassicSpeech;
-        private void textToSpeechAndAddToVideoToolStripMenuItem_Click(object sender, EventArgs e)
+        private void textToSpeechAndAddToVideoToolStripMenuItem_Click(object sender, EventArgs e) => OpenClassicSpeechWindow(false);
+
+        private void OpenClassicSpeechWindow(bool showDubbingWorkspace)
         {
             TaskDelayHelper.RunDelayed(TimeSpan.FromMilliseconds(25), () =>
             {
                 if(_classicSpeechWindow!=null && !_classicSpeechWindow.IsDisposed)
                 {
                     if(string.Equals(_classicSpeechVideo,_videoFileName,StringComparison.OrdinalIgnoreCase))
-                    {_classicSpeechWindow.Show();_classicSpeechWindow.Activate();return;}
+                    {_classicSpeechWindow.Show();_classicSpeechWindow.Activate();if (showDubbingWorkspace) _classicSpeechWindow.OpenDubbingWorkspace();return;}
                     var previousSpeechWindow = _classicSpeechWindow;
                     previousSpeechWindow.Close();
                     if (!previousSpeechWindow.IsDisposed) return;
@@ -37041,6 +37454,7 @@ namespace Nikse.SubtitleEdit.Forms
                 };
                 form.FormClosed+=(s2,e2)=>{if(ReferenceEquals(_classicSpeechWindow,form))_classicSpeechWindow=null;if(_closeAfterClassicSpeech && !IsDisposed){_closeAfterClassicSpeech=false;BeginInvoke(new Action(Close));}};
                 form.InitializeModelessSession();form.Show(this);
+                if (showDubbingWorkspace) form.OpenDubbingWorkspace();
             });
         }
 

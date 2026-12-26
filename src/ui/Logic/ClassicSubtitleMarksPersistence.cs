@@ -1,4 +1,4 @@
-// Adapted from the pinned upstream v5.3.0 marks persistence.
+﻿// Adapted from the pinned upstream v5.3.0 marks persistence.
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using System;
 using System.Collections.Generic;
@@ -106,7 +106,7 @@ namespace Nikse.SubtitleEdit.Logic
                         bookmarks.Append(',');
                     }
 
-                    bookmarks.Append("{" + key + ",\"txt\":\"" + Json.EncodeJsonText(p.Bookmark) + "\"}");
+                    bookmarks.Append("{" + key + ",\"txt\":\"" + Json.EncodeJsonText(p.Bookmark) + "\",\"color\":" + p.BookmarkColor + "}");
                 }
 
                 if (p.Forced)
@@ -156,7 +156,7 @@ namespace Nikse.SubtitleEdit.Logic
             try
             {
                 var text = File.ReadAllText(fileName, Encoding.UTF8);
-                Apply(ReadMarks(text, "bookmarks"), (p, mark) => p.Bookmark = mark.Text);
+                Apply(ReadMarks(text, "bookmarks"), (p, mark) => { p.Bookmark = mark.Text; p.BookmarkColor = mark.Color; });
                 Apply(ReadMarks(text, "forced"), (p, _) => p.Forced = true);
             }
             catch
@@ -322,6 +322,7 @@ namespace Nikse.SubtitleEdit.Logic
                 var mark = new MarkEntry
                 {
                     Text = rawText == null ? string.Empty : Json.DecodeJsonText(rawText),
+                    Color = int.TryParse(Json.ReadTag(entry, "color"), out var color) ? color : 0,
                 };
 
                 if (double.TryParse(Json.ReadTag(entry, "ms"), NumberStyles.Float, CultureInfo.InvariantCulture, out var ms))
@@ -414,7 +415,8 @@ namespace Nikse.SubtitleEdit.Logic
 
             public int Index { get; set; } = -1;
 
-            public string Text { get; set; } = string.Empty;
+            public string Text { get; set; }
+            public int Color { get; set; }
         }
     }
 }

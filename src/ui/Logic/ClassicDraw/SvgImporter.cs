@@ -78,6 +78,70 @@ public static class SvgImporter
     /// </summary>
     public static Result Import(string svgText, int canvasWidth, int canvasHeight, int firstLayer)
     {
+        var (root, painted) = ReadSvg(svgText);
+        var result = new Result();
+        if (painted.Count == 0)
+        {
+            return result;
+        }
+
+        var fit = GetFitMatrix(root, painted, canvasWidth, canvasHeight);
+        var layer = firstLayer - 1;
+        Color? layerColor = null;
+        foreach (var item in painted)
+        {
+            using var path = item.Path;
+            path.Transform(in fit);
+            using var simplified = path.Simplify();
+            var contours = ReadContours(simplified ?? path);
+            NormalizeDirections(contours);
+
+            if (contours.Count == 0)
+            {
+                continue;
+            }
+
+            if (layerColor != item.Color)
+            {
+                layer++;
+                layerColor = item.Color;
+            }
+
+            foreach (var contour in contours)
+            {
+                result.Shapes.Add(ToDrawShape(contour, layer, item.Color));
+            }
+        }
+
+        return result;
+    }
+
+    internal static SKBitmap RenderIcon(string svgText, int size)
+    {
+        var (root, painted) = ReadSvg(svgText);
+        if (painted.Count == 0)
+        {
+            return null;
+        }
+
+        var icon = new SKBitmap(size, size);
+        using var canvas = new SKCanvas(icon);
+        using var paint = new SKPaint { IsAntialias = true };
+        canvas.Clear(SKColors.Transparent);
+        var fit = GetFitMatrix(root, painted, size, size, 1);
+        foreach (var item in painted)
+        {
+            using var path = item.Path;
+            path.Transform(in fit);
+            paint.Color = new SKColor(item.Color.R, item.Color.G, item.Color.B, item.Color.A);
+            canvas.DrawPath(path, paint);
+        }
+
+        return icon;
+    }
+
+    private static (XElement Root, List<Painted> Paths) ReadSvg(string svgText)
+    {
         // Illustrator writes a DOCTYPE with entities used in attributes, so the DTD is parsed -
         // with no resolver (no external files) and an entity size cap.
         var settings = new XmlReaderSettings
@@ -109,40 +173,7 @@ public static class SvgImporter
         var painted = new List<Painted>();
         Walk(root, new Context(), painted, ids, classRules, 0);
 
-        var result = new Result();
-        if (painted.Count == 0)
-        {
-            return result;
-        }
-
-        var fit = GetFitMatrix(root, painted, canvasWidth, canvasHeight);
-        var layer = firstLayer - 1;
-        Color? layerColor = null;
-        foreach (var item in painted)
-        {
-            item.Path.Transform(in fit);
-            var simplified = item.Path.Simplify() ?? item.Path;
-            var contours = ReadContours(simplified);
-            NormalizeDirections(contours);
-
-            if (contours.Count == 0)
-            {
-                continue;
-            }
-
-            if (layerColor != item.Color)
-            {
-                layer++;
-                layerColor = item.Color;
-            }
-
-            foreach (var contour in contours)
-            {
-                result.Shapes.Add(ToDrawShape(contour, layer, item.Color));
-            }
-        }
-
-        return result;
+        return (root, painted);
     }
 
     /// <summary>
@@ -439,7 +470,7 @@ public static class SvgImporter
         return null;
     }
 
-    private static SKMatrix GetFitMatrix(XElement root, List<Painted> painted, int canvasWidth, int canvasHeight)
+    private static SKMatrix GetFitMatrix(XElement root, List<Painted> painted, int canvasWidth, int canvasHeight, float fitFraction = FitFraction)
     {
         SKRect source;
         var viewBox = ParseNumbers((string?)root.Attribute("viewBox") ?? string.Empty);
@@ -468,7 +499,7 @@ public static class SvgImporter
 
         var sourceAspect = source.Width / source.Height;
         var canvasAspect = canvasWidth / (float)canvasHeight;
-        var fraction = Math.Abs(sourceAspect - canvasAspect) / canvasAspect <= FullFrameAspectTolerance ? 1f : FitFraction;
+        var fraction = Math.Abs(sourceAspect - canvasAspect) / canvasAspect <= FullFrameAspectTolerance ? 1f : fitFraction;
         var scale = Math.Min(canvasWidth * fraction / source.Width, canvasHeight * fraction / source.Height);
         var offsetX = (canvasWidth - source.Width * scale) / 2f - source.Left * scale;
         var offsetY = (canvasHeight - source.Height * scale) / 2f - source.Top * scale;

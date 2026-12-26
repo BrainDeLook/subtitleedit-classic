@@ -1,4 +1,4 @@
-using Nikse.SubtitleEdit.Core.Common;
+﻿using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.SpeechToText;
 using System;
@@ -45,6 +45,19 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                 _qwenSettingsButton=new Button{Text=QwenRussian ? "Настройки…" : "Settings…",Name="buttonQwenSettings",Location=new Point(_qwenDownloadButton.Right+5,buttonTestVoice.Top),Size=new Size(available-available/2,buttonTestVoice.Height)};
                 _qwenSettingsButton.Click+=(s,e)=>{var current=CaptureQwen(false);using(var dialog=new ClassicQwenCloneSettings(current))if(dialog.ShowDialog(this)==DialogResult.OK)nikseComboBoxEngine_SelectedIndexChanged(null,null);};groupBoxSettings.Controls.Add(_qwenSettingsButton);
             }
+            LayoutLocalVoiceButtons(_qwenDownloadButton, _qwenSettingsButton);
+        }
+        private void LayoutLocalVoiceButtons(Button download, Button settings)
+        {
+            var buttons = new[] { buttonTestVoice, download, settings };
+            var widths = buttons.Select(button => button.GetPreferredSize(Size.Empty).Width).ToArray();
+            var extra = Math.Max(0, nikseComboBoxVoice.Width - 10 - widths.Sum()) / buttons.Length;
+            var left = nikseComboBoxVoice.Left;
+            for (var i = 0; i < buttons.Length; i++)
+            {
+                buttons[i].SetBounds(left, buttonTestVoice.Top, widths[i] + extra, buttonTestVoice.Height);
+                left = buttons[i].Right + 5;
+            }
         }
         private ClassicQwenTtsSettings CaptureQwen(bool requireVoice=true)
         {
@@ -87,7 +100,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
         private async Task<bool> GenerateQwenAudioAsync(Subtitle subtitle,bool showProgress,string overrideFileName)
         {
             if(_qwenCancellation!=null)throw new InvalidOperationException("Qwen3 TTS is already running");
-            var settings=CaptureQwen(_perLineOriginal==null);if(_perLineOriginal!=null && !settings.Supertonic){settings.Clone=true;settings.Design=false;}_qwenCancellation=new CancellationTokenSource();var cancel=_qwenCancellation.Token;SetQwenBusy(true);
+            var settings=CaptureQwen(_perLineOriginal==null && _castRegenerationVoice!=CloneFromVideoVoiceId);if((_perLineOriginal!=null || _castRegenerationVoice==CloneFromVideoVoiceId) && !settings.Supertonic){settings.Clone=true;settings.Design=false;}_qwenCancellation=new CancellationTokenSource();var cancel=_qwenCancellation.Token;SetQwenBusy(true);
             var wasGenerateEnabled=buttonGenerateTTS.Enabled;if(!showProgress)buttonGenerateTTS.Enabled=false;
             progressBar1.Maximum=Math.Max(1,subtitle.Paragraphs.Count);progressBar1.Value=0;progressBar1.Visible=showProgress;
             try
@@ -102,7 +115,8 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                         if(string.IsNullOrWhiteSpace(text))continue;
                         var actor=_actorAndVoices.FirstOrDefault(a=>a.Actor==p.Actor);
                         var voice=settings.Clone ? ClassicQwenReference.List().FirstOrDefault(v=>v.Name==actor?.Voice)?.Id ?? settings.Voice : actor!=null && (SupertonicSelected ? ClassicQwenTts.SupertonicVoices : ClassicQwenTts.Voices).Contains(actor.Voice) ? actor.Voice : settings.Voice;
-                        if(_perLineOriginal!=null && settings.Clone)voice=await PerLineReferenceAsync(p,cancel) ?? voice;
+                        voice=_castRegenerationVoice ?? voice;
+                        if((_perLineOriginal!=null || _castRegenerationVoice==CloneFromVideoVoiceId) && settings.Clone)voice=await PerLineReferenceAsync(p,cancel) ?? voice;
                         labelProgress.Text=(QwenRussian ? "Озвучка " : "Generating ")+(i+1)+" / "+subtitle.Paragraphs.Count;
                         await engine.SpeakAsync(text,voice,Path.Combine(_waveFolder,string.IsNullOrEmpty(overrideFileName) ? i+".wav" : overrideFileName),cancel);
                         progressBar1.Value=i+1;

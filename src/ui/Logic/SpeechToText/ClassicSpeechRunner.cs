@@ -1,4 +1,5 @@
-﻿using Newtonsoft.Json.Linq;
+﻿using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using System;
@@ -116,13 +117,14 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
         }
 
         public static List<string> Arguments(SpeechEngine engine, SpeechModel model, ClassicSpeechOptions options,
-            string inputWave, string outputPrefix, string alignerPath, bool useVad)
+            string inputWave, string outputPrefix, string alignerPath, bool useVad, bool allowSingleWords = true)
         {
             var args = new List<string>();
             var modelPath = engine.Family=="qwen" && !string.IsNullOrEmpty(options.CustomQwenModel) ? options.CustomQwenModel : ClassicSpeechCatalog.ModelPath(engine, model);
             if (engine.Family == "crisp")
             {
-                args.AddRange(new[] { "--backend", engine.Backend, engine.Backend == "index-echo" ? "--target-lang" : "-l", options.Language, "-m", modelPath,
+                var language = ClassicSpeechCatalog.RuntimeLanguage(engine, model, options.Language);
+                args.AddRange(new[] { "--backend", engine.Backend, engine.Backend == "index-echo" ? "--target-lang" : "-l", language, "-m", modelPath,
                     "-f", inputWave, "--output-srt", "--output-file", outputPrefix, "--print-progress" });
                 // Native ASR chunks can span a minute of uninterrupted speech.
                 // Split while the engine still has word timestamps, before SRT
@@ -131,10 +133,16 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
                 if (maxChars < 20 || maxChars > 120) maxChars = 86;
                 // Index-Echo emits original + translation in one cue. Splitting that
                 // bilingual text here breaks it into separate cues and loses their pairing.
-                if (engine.Backend != "index-echo") args.AddRange(new[] { "--max-len", maxChars.ToString(CultureInfo.InvariantCulture), "--split-on-word", "--split-on-punct" });
-                if (!string.IsNullOrEmpty(alignerPath)) args.AddRange(new[] { "-am", alignerPath });
+                if (engine.Backend != "index-echo")
+                {
+                    var singleWords = allowSingleWords && SingleWordsRequested(engine, options);
+                    var wordLength = singleWords || HighlightWordsRequested(engine, options) ? 1 : maxChars;
+                    args.AddRange(new[] { "--max-len", wordLength.ToString(CultureInfo.InvariantCulture), "--split-on-word" });
+                    if (!singleWords) args.Add("--split-on-punct");
+                }
+                if (!string.IsNullOrEmpty(alignerPath) && engine.Backend != "jais-asr") args.AddRange(new[] { "-am", alignerPath });
                 if (!engine.NativeTimings && string.IsNullOrEmpty(alignerPath)) throw new InvalidOperationException("This backend requires a forced aligner for subtitle timings.");
-                if (useVad) args.AddRange(new[] { "--vad", "--vad-model", ClassicSpeechExtras.VadPath(engine, options) });
+                if (useVad || ClassicSpeechExtras.RequiresVad(engine)) args.AddRange(new[] { "--vad", "--vad-model", ClassicSpeechExtras.VadPath(engine, options) });
                 if (options.DetectSpeakers && ClassicSpeechExtras.CanDiarize(engine))
                     args.AddRange(new[] {"--diarize", "--diarize-method", "sortformer", "--diarize-model", ClassicSpeechExtras.DiarizationPath});
             }
@@ -153,7 +161,7 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
             else if (engine.Family == "whisperx")
             {
                 if (options.Language != "auto") args.AddRange(new[] { "--language", options.Language });
-                args.AddRange(new[] { "--model", model.Name==ClassicLegacyAsr.AnimeName ? ClassicLegacyAsr.AnimeFolder : model.Name, "--output_format", "srt", "--output_dir", Path.GetDirectoryName(outputPrefix),
+                args.AddRange(new[] { "--model", ClassicSpeechCatalog.InstalledWhisperXModel(model) ?? model.Name, "--output_format", "srt", "--output_dir", Path.GetDirectoryName(outputPrefix),
                     "--model_dir", Path.Combine(ClassicSpeechCatalog.Root, "Models", "whisperx"), "--device", "cpu", "--compute_type", "int8", "--verbose", "False", inputWave });
                 if (options.TranslateToEnglish && model.Name!=ClassicLegacyAsr.AnimeName) args.AddRange(new[] { "--task", "translate" });
                 else if (!options.WhisperXAlignWords) args.Add("--no_align");
@@ -165,7 +173,7 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
 
         public static async Task<Subtitle> TranscribeAsync(SpeechEngine engine, SpeechModel model, ClassicSpeechOptions options,
             string waveFile, string jobFolder, string alignerPath, CancellationToken cancel, IProgress<SpeechProgress> progress,
-            string executableOverride = null)
+            string executableOverride = null, bool allowSingleWords = true)
         {
             jobFolder = Path.GetFullPath(jobFolder);
             Directory.CreateDirectory(jobFolder);
@@ -173,6 +181,15 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
             {
                 if(engine.Backend=="api")using(var api=new ClassicCompatibleAsr(ClassicCompatibleAsrSettings.Load()))return await api.TranscribeAsync(waveFile,jobFolder,options.Language,cancel,progress).ConfigureAwait(false);
                 var settings=ClassicCloudAsrSettings.Load(engine.Backend);
+                if (engine.Backend == ClassicAzureAsr.Backend)
+                {
+                    using var azure = new ClassicAzureAsr(settings);
+                    using var api = new ClassicCompatibleAsr(settings.Api,
+                        transcribe: (wav, language, token) => azure.TranscribeChunkAsync(wav, language, token, progress));
+                    return await api.TranscribeAsync(waveFile, jobFolder, options.Language, cancel, progress,
+                        useChunkSpeakerIds: settings.AzureDiarization).ConfigureAwait(false);
+                }
+
                 using(var cloud=new ClassicCloudAsr(engine.Backend,settings))
                 using(var api=new ClassicCompatibleAsr(settings.Api,transcribe:cloud.TranscribeChunkAsync))
                     return await api.TranscribeAsync(waveFile,jobFolder,options.Language,cancel,progress).ConfigureAwait(false);
@@ -186,11 +203,14 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
                 await ClassicSpeechDownload.EnsureWhisperXRussianAlignerAsync(cancel, progress).ConfigureAwait(false);
             var output = Path.Combine(jobFolder, "transcript");
             var useVad = ClassicSpeechExtras.UseVad(engine, options);
+            var retryWithoutVad = useVad && options.RetryWithoutVad && !ClassicSpeechExtras.RequiresVad(engine);
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 cancel.ThrowIfCancellationRequested();
-                var arguments = Arguments(engine, model, options, waveFile, output, alignerPath, useVad);
+                var arguments = Arguments(engine, model, options, waveFile, output, alignerPath, useVad, allowSingleWords);
                 var extra = options.ExtraArguments.TryGetValue(engine.Name, out var value) ? value : "";
+                if (allowSingleWords && SingleWordsRequested(engine, options) && !string.IsNullOrWhiteSpace(extra))
+                    extra = WordModeArguments.Replace(extra, "").Trim();
                 var start = new ProcessStartInfo(executableOverride ?? ClassicSpeechCatalog.Executable(engine, options.Variant),
                     string.Join(" ", arguments.Select(Quote)) + (string.IsNullOrWhiteSpace(extra) ? "" : " " + extra)) { WorkingDirectory = jobFolder };
                 start.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
@@ -206,7 +226,7 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
                 if (engine.Family == "whisperx") file = Path.Combine(jobFolder, Path.GetFileNameWithoutExtension(waveFile) + ".srt");
                 if (!File.Exists(file))
                 {
-                    if (attempt == 0 && useVad && options.RetryWithoutVad)
+                    if (attempt == 0 && retryWithoutVad)
                     {
                         useVad = false;
                         progress?.Report(new SpeechProgress { Message = "No transcript with VAD; retrying without VAD." });
@@ -218,12 +238,30 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
                 if (engine.Backend == "index-echo") foreach (var p in subtitle.Paragraphs) p.Text = IndexEchoTranslation(p.Text);
                 if (engine.Family == "crisp" && (options.DetectSpeakers || engine.Backend == "moss-diarize"))
                     Nikse.SubtitleEdit.Logic.ClassicCast.SpeakerLabelParser.MoveLabelsToActors(subtitle);
-                if (subtitle.Paragraphs.Count > 0 || !useVad || !options.RetryWithoutVad) return subtitle;
+                if (HighlightWordsRequested(engine, options))
+                    subtitle = ClassicSpeechExtras.ProcessByActor(subtitle, group => Qwen3AsrWordSegmenter.BuildHighlightedSubtitle(group.Paragraphs.Select(p => new Qwen3AsrWord(p.Text, p.StartTime.TotalSeconds, p.EndTime.TotalSeconds)).ToList()));
+                if (subtitle.Paragraphs.Count > 0 || attempt != 0 || !retryWithoutVad) return subtitle;
                 useVad = false;
                 File.Delete(file);
                 progress?.Report(new SpeechProgress { Message = "No speech found with VAD; retrying without VAD." });
             }
             return new Subtitle();
+        }
+
+        private static readonly Regex WordHighlightArguments = new Regex(@"(?:^|\s)(?:-ml|--max-len)\s+1(?=\s|$)", RegexOptions.Compiled);
+        private static readonly Regex SplitWordArguments = new Regex(@"(?:^|\s)(?:-sow|--split-on-word)(?=\s|$)", RegexOptions.Compiled);
+        private static readonly Regex WordModeArguments = new Regex(@"(?:^|\s)(?:(?:-ml|--max-len)(?:\s+|=)\d+|-sow|--split-on-word|-sp|--split-on-punct)(?=\s|$)", RegexOptions.Compiled);
+        public static bool SupportsWordModes(SpeechEngine engine) =>
+            engine.Family == "crisp" && engine.Backend != "index-echo" && engine.Backend != "jais-asr";
+
+        public static bool SingleWordsRequested(SpeechEngine engine, ClassicSpeechOptions options) =>
+            SupportsWordModes(engine) && options.SingleWords;
+
+        public static bool HighlightWordsRequested(SpeechEngine engine, ClassicSpeechOptions options)
+        {
+            if (!SupportsWordModes(engine) || options.SingleWords) return false;
+            options.ExtraArguments.TryGetValue(engine.Name, out var extra);
+            return options.HighlightWords || !string.IsNullOrEmpty(extra) && WordHighlightArguments.IsMatch(extra) && SplitWordArguments.IsMatch(extra);
         }
 
         public static Subtitle ParseSrt(string text)
@@ -245,38 +283,32 @@ namespace Nikse.SubtitleEdit.Logic.SpeechToText
 
         public static Subtitle ParseWordJson(string text)
         {
-            var root = JObject.Parse(text);
+            JObject root;
+            try
+            {
+                root = JObject.Parse(text);
+            }
+            catch (JsonReaderException)
+            {
+                root = JObject.Parse(JsonRepair.FixCommaDecimalSeparators(JsonRepair.EscapeControlCharsInStrings(text)));
+            }
             var words = root["words"] as JArray;
             if (words == null) throw new InvalidDataException("No timed words in Qwen3 JSON.");
-            var result = new Subtitle();
-            var phrase = new StringBuilder();
-            double start = 0, end = 0;
+            var timedWords = new List<Qwen3AsrWord>();
             foreach (var token in words)
             {
-                if(!(token is JObject word))throw new InvalidDataException("Invalid timed word in Qwen3 JSON.");
-                var value = ((string)word["word"] ?? "").Replace("<asr_text>", "").Trim();
+                if (!(token is JObject word)) throw new InvalidDataException("Invalid timed word in Qwen3 JSON.");
+                var value = ((string)word["word"] ?? "").Replace("<asr_text>", "");
                 var from = (double?)word["start"] ?? double.NaN;
                 var to = (double?)word["end"] ?? double.NaN;
                 if (!Finite(from) || !Finite(to) || from < 0 || to < from) throw new InvalidDataException("Invalid word timestamp in Qwen3 JSON.");
-                if (value.Length == 0) continue;
-                if (phrase.Length > 0 && (from - end > .5 || phrase.Length + value.Length > 80 || to - start > 6))
-                {
-                    result.Paragraphs.Add(new Paragraph(phrase.ToString(), start * 1000, end * 1000)); phrase.Clear();
-                }
-                if (phrase.Length == 0) start = from;
-                else if (!IsCjk(phrase[phrase.Length - 1]) && !IsCjk(value[0])) phrase.Append(' ');
-                phrase.Append(value); end = to;
-                if (Regex.IsMatch(value, @"[.!?。！？]$"))
-                {
-                    result.Paragraphs.Add(new Paragraph(phrase.ToString(), start * 1000, end * 1000)); phrase.Clear();
-                }
+                timedWords.Add(new Qwen3AsrWord(value, from, to));
             }
-            if (phrase.Length > 0) result.Paragraphs.Add(new Paragraph(phrase.ToString(), start * 1000, end * 1000));
+            var result = Qwen3AsrWordSegmenter.BuildSubtitle(timedWords);
             Validate(result);
             return result;
         }
 
-        private static bool IsCjk(char ch) => ch >= '\u3000' && ch <= '\u9fff';
         private static bool Finite(double value) => !double.IsInfinity(value) && !double.IsNaN(value);
         public static void Validate(Subtitle subtitle)
         {

@@ -7,6 +7,23 @@ namespace Nikse.SubtitleEdit.Logic
 {
     internal static class ClassicPointSync
     {
+        public static int FindPrecedingWorkingCue(Subtitle source, double time)
+        {
+            var result = 0;
+            var nearest = double.NegativeInfinity;
+            for (var index = 0; index < source.Paragraphs.Count; index++)
+            {
+                var start = source.Paragraphs[index].StartTime.TotalMilliseconds;
+                if (!source.Paragraphs[index].StartTime.IsMaxTime && start <= time && start > nearest)
+                {
+                    result = index;
+                    nearest = start;
+                }
+            }
+
+            return result;
+        }
+
         // Always transform the frozen source. Applying a point twice must not compound it.
         public static Subtitle Apply(Subtitle source, SortedDictionary<int, (TimeSpan Time, int OtherIndex)> points)
         {
@@ -31,7 +48,7 @@ namespace Nikse.SubtitleEdit.Logic
                 var p = result.Paragraphs[i];
                 var start = p.StartTime.TotalMilliseconds * factor + offset;
                 var end = p.EndTime.TotalMilliseconds * factor + offset;
-                if (double.IsNaN(start) || double.IsInfinity(end) || start < 0 || end < start || end > TimeCode.MaxTimeTotalMilliseconds) return null;
+                if (double.IsNaN(start) || double.IsInfinity(end) || start < 0 || end < start || end > TimeCode.MaxSupportedTotalMilliseconds) return null;
                 p.StartTime.TotalMilliseconds = start; p.EndTime.TotalMilliseconds = end;
             }
             return result;

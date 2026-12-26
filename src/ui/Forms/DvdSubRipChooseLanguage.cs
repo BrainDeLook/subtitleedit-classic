@@ -38,6 +38,13 @@ namespace Nikse.SubtitleEdit.Forms
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            listBox1.KeyDown += (s, e) =>
+            {
+                if (e.KeyData != Keys.Enter || listBox1.SelectedIndices.Count == 0) return;
+                e.SuppressKeyPress = true;
+                buttonOK.PerformClick();
+            };
+            listBox1.MouseDoubleClick += (s, e) => { if (e.Button == MouseButtons.Left && listBox1.IndexFromPoint(e.Location) >= 0) buttonOK.PerformClick(); };
             UiUtil.FixFonts(this);
             Text = LanguageSettings.Current.DvdSubRipChooseLanguage.Title;
             labelChooseLanguage.Text = LanguageSettings.Current.DvdSubRipChooseLanguage.ChooseLanguageStreamId;

@@ -45,6 +45,17 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            listBoxSuggestions.MouseDoubleClick += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Left && listBoxSuggestions.IndexFromPoint(e.Location) >= 0)
+                    ButtonUseSuggestionClick(s, e);
+            };
+            listBoxSuggestions.KeyDown += (s, e) =>
+            {
+                if (e.KeyData != Keys.Enter || listBoxSuggestions.SelectedIndex < 0) return;
+                e.SuppressKeyPress = true;
+                ButtonUseSuggestionClick(s, e);
+            };
             UiUtil.FixFonts(this);
             _blinkForm = blinkForm;
             Text = LanguageSettings.Current.SpellCheck.Title;

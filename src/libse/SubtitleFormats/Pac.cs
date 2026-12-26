@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 {
@@ -18,6 +19,11 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         public interface IGetPacEncoding
         {
             int GetPacEncoding(byte[] previewBuffer, string fileName);
+        }
+
+        public interface IGetPacEncodingWithSuggestion : IGetPacEncoding
+        {
+            int GetPacEncoding(byte[] previewBuffer, string fileName, int suggestedCodePage);
         }
 
         public static IGetPacEncoding GetPacEncodingImplementation;
@@ -1249,13 +1255,126 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         public bool Save(string fileName, Subtitle subtitle)
         {
-            using (var fs = new FileStream(fileName, FileMode.Create, FileAccess.Write))
+            return SaveWithSelectedCodePage(fileName, subtitle, () =>
             {
-                return Save(fileName, fs, subtitle);
+                using var stream = new FileStream(fileName, FileMode.Create, FileAccess.Write);
+                return SaveWithCodePage(fileName, stream, subtitle);
+            });
+        }
+
+        public bool Save(string fileName, Stream stream, Subtitle subtitle) =>
+            SaveWithSelectedCodePage(fileName, subtitle, () => SaveWithCodePage(fileName, stream, subtitle));
+
+        private bool SaveWithSelectedCodePage(string fileName, Subtitle subtitle, Func<bool> save)
+        {
+            if (CodePage != -1 || IsFpc)
+            {
+                return save();
+            }
+
+            var suggestedCodePage = GetCodePageFromText(subtitle);
+            var selectedCodePage = suggestedCodePage;
+            if (!BatchMode && GetPacEncodingImplementation != null)
+            {
+                selectedCodePage = GetPacEncodingImplementation is IGetPacEncodingWithSuggestion picker
+                    ? picker.GetPacEncoding(null, fileName, suggestedCodePage)
+                    : GetPacEncodingImplementation.GetPacEncoding(null, fileName);
+            }
+
+            if (!IsValidCodePage(selectedCodePage))
+            {
+                return false;
+            }
+
+            CodePage = selectedCodePage;
+            try
+            {
+                return save();
+            }
+            finally
+            {
+                CodePage = -1;
             }
         }
 
-        public bool Save(string fileName, Stream stream, Subtitle subtitle)
+        /// <summary>
+        /// The code page for writing <paramref name="subtitle"/>: the script with the most
+        /// letters, Latin when no other script has more.
+        /// </summary>
+        public static int GetCodePageFromText(Subtitle subtitle)
+        {
+            var text = string.Join(" ", subtitle.Paragraphs.Select(p => HtmlUtil.RemoveHtmlTags(p.Text, true)));
+            int latin = 0, hangul = 0, kana = 0, han = 0;
+            foreach (var c in text)
+            {
+                if (!char.IsLetter(c))
+                {
+                    continue;
+                }
+
+                if (c < 0x0250)
+                {
+                    latin++;
+                }
+                else if (c >= 0xAC00 && c <= 0xD7A3)
+                {
+                    hangul++;
+                }
+                else if (c >= 0x3040 && c <= 0x30FF)
+                {
+                    kana++;
+                }
+                else if (c >= 0x4E00 && c <= 0x9FFF)
+                {
+                    han++;
+                }
+            }
+
+            if (hangul > 0 && hangul + han > latin)
+            {
+                return CodePageKorean;
+            }
+
+            if (kana > 0 && kana + han > latin)
+            {
+                return CodePageJapanese;
+            }
+
+            if (han > latin)
+            {
+                return CanEncode(EncodingChineseSimplified, text) ? CodePageChineseSimplified : CodePageChineseTraditional;
+            }
+
+            var best = CodePageLatin;
+            var bestCount = latin;
+            foreach (var codePage in new[] { CodePageGreek, CodePageCyrillic, CodePageHebrew, CodePageArabic, CodePageThai })
+            {
+                var count = text.Count(c => char.IsLetter(c) && IsInScript(codePage, c));
+                if (count > bestCount)
+                {
+                    best = codePage;
+                    bestCount = count;
+                }
+            }
+
+            return best;
+        }
+
+        private static bool CanEncode(int encodingCodePage, string text)
+        {
+            try
+            {
+                var encoding = Encoding.GetEncoding(encodingCodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+                encoding.GetBytes(text.Where(c => c >= 0x4E00 && c <= 0x9FFF).ToArray());
+                return true;
+            }
+            catch (EncoderFallbackException)
+            {
+                return false;
+            }
+        }
+
+        private bool SaveWithCodePage(string fileName, Stream stream, Subtitle subtitle)
         {
             _fileName = fileName;
 
@@ -1303,11 +1422,6 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         {
             WriteTimeCode(fs, p.StartTime);
             WriteTimeCode(fs, p.EndTime);
-
-            if (CodePage == -1 && !IsFpc)
-            {
-                GetCodePage(null, 0, 0);
-            }
 
             byte alignment = 2; // center
             var verticalAlignment = (byte)Math.Max(0, Configuration.Settings.SubtitleSettings.PacVerticalBottom + 1 - Utilities.GetNumberOfLines(p.Text));
@@ -1570,6 +1684,11 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             subtitle.Paragraphs.Clear();
             subtitle.Header = null;
             Analyze(buffer, out bool secondaryCodePageIsMain, out bool hasStory, out string language);
+            if (CodePage == -1 && !IsFpc && (BatchMode || GetPacEncodingImplementation == null))
+            {
+                CodePage = AutoDetectEncoding(buffer);
+            }
+
             var index = 0;
             while (index < buffer.Length)
             {
@@ -2122,7 +2241,40 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         public static int AutoDetectEncoding(string fileName)
         {
-            var pac = new Pac();
+            try
+            {
+                return AutoDetectEncoding(FileUtil.ReadAllBytesShared(fileName));
+            }
+            catch (IOException)
+            {
+                return CodePageLatin;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return CodePageLatin;
+            }
+        }
+
+        private static readonly Dictionary<string, int> LanguageHeaderCodePages = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "ESP", CodePageLatin }, { "SPA", CodePageLatin }, { "ENG", CodePageLatin }, { "FRA", CodePageLatin }, { "FRE", CodePageLatin },
+            { "DEU", CodePageLatin }, { "GER", CodePageLatin }, { "ITA", CodePageLatin }, { "NLD", CodePageLatin }, { "DUT", CodePageLatin },
+            { "DAN", CodePageLatin }, { "SWE", CodePageLatin }, { "NOR", CodePageLatin }, { "FIN", CodePageLatin }, { "CAT", CodePageLatin },
+            { "GRK", CodePageGreek }, { "GRE", CodePageGreek }, { "ELL", CodePageGreek }, { "RUS", CodePageCyrillic }, { "UKR", CodePageCyrillic },
+            { "CSK", CodePageLatinCzech }, { "CZE", CodePageLatinCzech }, { "TUR", CodePageLatinTurkish },
+            { "POR", CodePageLatinPortuguese }, { "DPT", CodePageLatinPortuguese },
+            { "ARA", CodePageArabic }, { "HEB", CodePageHebrew }, { "THA", CodePageThai },
+            { "SIM", CodePageChineseSimplified }, { "CHI", CodePageChineseTraditional }, { "CHT", CodePageChineseTraditional },
+            { "KOR", CodePageKorean }, { "DKO", CodePageKorean }, { "JPN", CodePageJapanese },
+        };
+
+        public static int AutoDetectEncoding(byte[] buffer)
+        {
+            if (TryReadHeaderCodePage(buffer, out var headerCodePage))
+            {
+                return headerCodePage;
+            }
+
             try
             {
                 var dictionary = new Dictionary<int, string>
@@ -2144,10 +2296,11 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 foreach (var kvp in dictionary)
                 {
                     var sub = new Subtitle();
-                    pac.CodePage = kvp.Key;
-                    pac.LoadSubtitle(sub, null, fileName);
+                    var pac = new Pac { CodePage = kvp.Key };
+                    pac.LoadSubtitle(sub, buffer);
                     var languageCode = LanguageAutoDetect.AutoDetectGoogleLanguageOrNull(sub);
-                    if (languageCode != null && kvp.Value.Contains(languageCode))
+                    if (languageCode != null && kvp.Value.Split('-').Contains(languageCode) &&
+                        IsPlausibleAlphabet(kvp.Key, sub))
                     {
                         return kvp.Key;
                     }
@@ -2159,6 +2312,66 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             }
 
             return CodePageLatin;
+        }
+
+        private static bool TryReadHeaderCodePage(byte[] buffer, out int codePage)
+        {
+            var header = Encoding.ASCII.GetString(buffer, 0, Math.Min(buffer.Length, 1024));
+            var match = Regex.Match(header, @"\bLang:[ ]{0,3}([A-Z]{3})(?![A-Z])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            return LanguageHeaderCodePages.TryGetValue(match.Groups[1].Value, out codePage);
+        }
+
+        private static bool IsPlausibleAlphabet(int codePage, Subtitle subtitle)
+        {
+            if (codePage != CodePageGreek && codePage != CodePageCyrillic)
+            {
+                return true;
+            }
+
+            int words = 0, mixedWords = 0;
+            foreach (var cue in subtitle.Paragraphs)
+            {
+                bool wordHasAscii = false, wordHasScript = false;
+                foreach (var c in cue.Text + " ")
+                {
+                    if (char.IsLetter(c))
+                    {
+                        wordHasAscii |= c < 128;
+                        wordHasScript |= IsInScript(codePage, c);
+                    }
+                    else if (wordHasAscii || wordHasScript)
+                    {
+                        words++;
+                        if (wordHasAscii && wordHasScript)
+                        {
+                            mixedWords++;
+                        }
+
+                        wordHasAscii = wordHasScript = false;
+                    }
+                }
+            }
+
+            return mixedWords < 2 || mixedWords * 10 <= words;
+        }
+
+        private static bool IsInScript(int codePage, char c)
+        {
+            switch (codePage)
+            {
+                case CodePageGreek:
+                    return c >= 0x0370 && c <= 0x03FF || c >= 0x1F00 && c <= 0x1FFF;
+                case CodePageCyrillic:
+                    return c >= 0x0400 && c <= 0x052F;
+                case CodePageHebrew:
+                    return c >= 0x0590 && c <= 0x05FF || c >= 0xFB1D && c <= 0xFB4F;
+                case CodePageArabic:
+                    return c >= 0x0600 && c <= 0x06FF || c >= 0x0750 && c <= 0x077F || c >= 0xFB50 && c <= 0xFDFF || c >= 0xFE70 && c <= 0xFEFF;
+                case CodePageThai:
+                    return c >= 0x0E00 && c <= 0x0E7F;
+                default:
+                    return false;
+            }
         }
 
         private void GetCodePage(byte[] buffer, int index, int endDelimiter)
@@ -2217,7 +2430,9 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 }
             }
 
-            CodePage = GetPacEncodingImplementation?.GetPacEncoding(previewBuffer, _fileName) ?? 2;
+            CodePage = GetPacEncodingImplementation is IGetPacEncodingWithSuggestion picker && buffer != null
+                ? picker.GetPacEncoding(previewBuffer, _fileName, AutoDetectEncoding(buffer))
+                : GetPacEncodingImplementation?.GetPacEncoding(previewBuffer, _fileName) ?? CodePageLatinCzech;
         }
 
         private static byte[] GetLatinBytes(Encoding encoding, string text, byte alignment, Dictionary<int, SpecialCharacter> extraCharacters)

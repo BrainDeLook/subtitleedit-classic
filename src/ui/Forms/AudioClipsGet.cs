@@ -5,6 +5,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Forms;
+using System.Threading;
+using Nikse.SubtitleEdit.Logic.SpeechToText;
 
 namespace Nikse.SubtitleEdit.Forms
 {
@@ -12,11 +14,12 @@ namespace Nikse.SubtitleEdit.Forms
     {
         public class AudioClip
         {
+            public double SourceStartSeconds { get; set; }
             public string AudioFileName { get; set; }
             public Paragraph Paragraph { get; set; }
         }
 
-        private bool _abort = false;
+        private CancellationTokenSource _operation;
         private readonly List<Paragraph> _paragraphs;
         public List<AudioClip> AudioClips { get; set; }
         private readonly string _videoFileName;
@@ -32,94 +35,68 @@ namespace Nikse.SubtitleEdit.Forms
             _videoFileName = videoFileName;
             _audioTrackNumber = audioTrackNumber;
             Text = LanguageSettings.Current.AddWaveformBatch.ExtractingAudio;
+            FormClosing += (sender, e) =>
+            {
+                if (_operation == null) return;
+                _operation.Cancel();
+                e.Cancel = true;
+            };
         }
 
-        private void AudioClipsGet_Shown(object sender, EventArgs e)
+        private async void AudioClipsGet_Shown(object sender, EventArgs e)
         {
-            var index = 0;
             progressBar1.Maximum = _paragraphs.Count;
             progressBar1.Value = 0;
-            var targetFolder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+            var targetFolder = Path.Combine(Path.GetTempPath(), "se-asr-clips-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(targetFolder);
             AudioClips = new List<AudioClip>();
-            var useCenterChannelOnly = Configuration.Settings.General.FFmpegUseCenterChannelOnly &&
-                                           FfmpegMediaInfo.Parse(_videoFileName).HasFrontCenterAudio(_audioTrackNumber);
+            _operation = new CancellationTokenSource();
+            var result = DialogResult.Cancel;
+            try
             {
-                while (index < _paragraphs.Count && _abort == false)
+                var useCenterChannelOnly = Configuration.Settings.General.FFmpegUseCenterChannelOnly &&
+                    FfmpegMediaInfo.Parse(_videoFileName).HasFrontCenterAudio(_audioTrackNumber);
+                var factor = Configuration.Settings.General.CurrentVideoIsSmpte ? 1.001 : 1.0;
+                var timeline = MediaTimeline.ForFile(_videoFileName);
+                for (var index = 0; index < _paragraphs.Count; index++)
                 {
+                    _operation.Token.ThrowIfCancellationRequested();
                     var item = _paragraphs[index];
-                    progressBar1.Value++;
-                    try
-                    {
-                        var targetFile = Path.Combine(targetFolder, MakeTimeCodeFileName(item));
-                        var audioParameter = string.Empty;
-                        if (_audioTrackNumber > 0)
-                        {
-                            audioParameter = $"-map 0:a:{_audioTrackNumber}";
-                        }
-
-                        var startTime = item.StartTime.TotalSeconds;
-                        if (Configuration.Settings.General.CurrentVideoIsSmpte)
-                        {
-                            startTime *= 1.001;
-                        }
-
-                        var start = $"{startTime:0.000}".Replace(",", ".");
-                        var duration = $"{item.DurationTotalSeconds:0.000}".Replace(",", ".");
-                        var fFmpegWaveTranscodeSettings = "-ss " + start + " -t " + duration + " -i \"{0}\" -vn -ar 16000 -ac 1 -ab 32k -af volume=1.75 -f wav {2} \"{1}\"";
-                        if (useCenterChannelOnly)
-                        {
-                            fFmpegWaveTranscodeSettings = "-ss " + start + " -t " + duration + " -i \"{0}\" -vn -ar 16000 -ab 32k -af volume=1.75 -af \"pan=mono|c0=FC\" -f wav {2} \"{1}\"";
-                        }
-                        //-ss = start time
-                        //-t = duration
-                        //-i indicates the input
-                        //-vn means no video output
-                        //-ar 44100 indicates the sampling frequency.
-                        //-ab indicates the bit rate (in this example 160kb/s)
-                        //-af volume=1.75 will boot volume... 1.0 is normal
-                        //-ac 2 means 2 channels
-                        // "-map 0:a:0" is the first audio stream, "-map 0:a:1" is the second audio stream
-
-                        var exeFilePath = Configuration.Settings.General.FFmpegLocation;
-                        if (!Configuration.IsRunningOnWindows)
-                        {
-                            exeFilePath = "ffmpeg";
-                        }
-                        var parameters = string.Format(fFmpegWaveTranscodeSettings, _videoFileName, targetFile, audioParameter);
-                        var process = new Process 
-                        { 
-                            StartInfo = new ProcessStartInfo(exeFilePath, parameters) 
-                            { 
-                                WindowStyle = ProcessWindowStyle.Hidden, 
-                                CreateNoWindow = true,
-                                UseShellExecute = false,
-                            } 
-                        };
-                        process.Start();
-                        while (!process.HasExited && !_abort)
-                        {
-                            Application.DoEvents();
-                        }
-
-                        UpdateStatus($"{index + 1} / {_paragraphs.Count}");
-
-                        AudioClips.Add(new AudioClip
-                        {
-                            Paragraph = item,
-                            AudioFileName = targetFile,
-                        });
-                    }
-                    catch
-                    {
-                        UpdateStatus(LanguageSettings.Current.AddWaveformBatch.Error);
-                    }
-
-                    index++;
+                    var targetFile = Path.Combine(targetFolder, index + "_" + MakeTimeCodeFileName(item));
+                    var range = timeline.ToFfmpegRange(item.StartTime.TotalSeconds * factor, item.DurationTotalSeconds * factor);
+                    if (range.DurationSeconds <= 0) throw new InvalidDataException("The selected cue precedes the first media frame.");
+                    var filter = useCenterChannelOnly ? "pan=mono|c0=FC,volume=1.75" : "volume=1.75";
+                    var args = "-nostdin -y -v error -ss " + range.StartSeconds.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) +
+                        " -t " + range.DurationSeconds.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) +
+                        " -i " + ClassicSpeechRunner.Quote(_videoFileName) + " -map 0:a:" + Math.Max(0, _audioTrackNumber) +
+                        " -vn -ar 16000 -ac 1 -c:a pcm_s16le -af " + ClassicSpeechRunner.Quote(filter) + " " + ClassicSpeechRunner.Quote(targetFile);
+                    var executable = Configuration.IsRunningOnWindows ? Configuration.Settings.General.FFmpegLocation : "ffmpeg";
+                    await ClassicSpeechRunner.RunProcessAsync(new ProcessStartInfo(executable, args), _operation.Token, null);
+                    if (!File.Exists(targetFile) || new FileInfo(targetFile).Length <= 44)
+                        throw new InvalidDataException("FFmpeg did not produce a usable audio clip.");
+                    AudioClips.Add(new AudioClip { Paragraph = item, SourceStartSeconds = timeline.ToPlayer(range.StartSeconds)/factor, AudioFileName = targetFile });
+                    progressBar1.Value = index + 1;
+                    UpdateStatus($"{index + 1} / {_paragraphs.Count}");
                 }
-
+                result = DialogResult.OK;
                 UpdateStatus(LanguageSettings.Current.AddWaveformBatch.Done);
-                DialogResult = DialogResult.OK;
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                MessageBox.Show(this, error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                _operation.Dispose();
+                _operation = null;
+                if (result != DialogResult.OK)
+                {
+                    // This folder belongs exclusively to this extraction operation.
+                    Directory.Delete(targetFolder, true);
+                    AudioClips = null;
+                }
+                DialogResult = result;
             }
         }
 

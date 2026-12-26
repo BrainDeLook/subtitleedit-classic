@@ -50,6 +50,7 @@ namespace Nikse.SubtitleEdit.Controls
         //private bool? KeyDownAtBottom;
         private void SETextBox_KeyDown(object sender, KeyEventArgs e)
         {
+            UiUtil.MoveEditorCaretAtVerticalEdge(this, e);
             //var p = new Point();
             //bool result = GetCaretPos(out p);
             //int idx = GetCharIndexFromPosition(p);

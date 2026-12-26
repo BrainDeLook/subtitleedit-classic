@@ -29,6 +29,21 @@ $records = foreach ($entry in $package.files) {
         oldSha256 = if (Test-Path -LiteralPath $target) { (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash } else { $null }
     }
 }
+# Only seed missing dictionaries or update a known stock version. Preserve local edits.
+$portable = Test-Path -LiteralPath (Join-Path $installRoot 'Settings.xml')
+$dataRoot = if ($portable) { $installRoot } else { Join-Path $env:APPDATA 'Subtitle Edit' }
+foreach ($dictionary in $package.dictionaries) {
+    if ($dictionary.name -notin 'hr_abbreviations.xml','hr_NoBreakAfterList.xml') { throw 'Unexpected dictionary name' }
+    $relative = 'Dictionaries/' + $dictionary.name
+    $target = Join-Path $dataRoot $relative
+    $old = if (Test-Path -LiteralPath $target) { (Get-FileHash -LiteralPath $target).Hash } else { $null }
+    if ($old -eq $dictionary.sha256) { continue }
+    if ($old -and !($dictionary.name -eq 'hr_NoBreakAfterList.xml' -and $old -eq 'B5F33B4C5552E8D96F34EBA6319E970EB6C4EE0BB3C31C9A073A312C315CA673')) {
+        Write-Warning "Keeping locally modified $relative"
+        continue
+    }
+    $records += [ordered]@{path=$relative;dictionary=$true;sha256=$dictionary.sha256;oldSha256=$old}
+}
 $manifestPath = Join-Path $packageRoot ('installation-' + $stamp + '-' + [guid]::NewGuid().ToString('N') + '.json')
 $statusPath = $manifestPath + '.result.json'
 [ordered]@{

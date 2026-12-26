@@ -56,6 +56,7 @@ namespace Nikse.SubtitleEdit.Forms
                 comboBoxLanguage.SelectedIndex = selectedIndex;
             }
             comboBoxLanguage.EndUpdate();
+            buttonOK.Enabled = comboBoxLanguage.SelectedIndex >= 0;
         }
 
         private void TimedTextNewLanguage_KeyDown(object sender, KeyEventArgs e)
@@ -66,8 +67,8 @@ namespace Nikse.SubtitleEdit.Forms
             }
             else if (e.KeyCode == Keys.Enter)
             {
-                Language = (comboBoxLanguage.SelectedItem as LanguageComboBoxItem).Code;
-                DialogResult = DialogResult.OK;
+                e.SuppressKeyPress = true;
+                buttonOK.PerformClick();
             }
         }
 
@@ -78,7 +79,12 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ButtonOK_Click(object sender, EventArgs e)
         {
-            Language = (comboBoxLanguage.SelectedItem as LanguageComboBoxItem).Code;
+            if (!(comboBoxLanguage.SelectedItem is LanguageComboBoxItem item))
+            {
+                return;
+            }
+
+            Language = item.Code;
             DialogResult = DialogResult.OK;
         }
     }

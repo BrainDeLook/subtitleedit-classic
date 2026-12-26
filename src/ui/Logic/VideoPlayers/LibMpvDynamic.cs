@@ -39,6 +39,11 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
         private MpvInitialize _mpvInitialize;
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void MpvTerminateDestroy(IntPtr mpvHandle);
+        private MpvTerminateDestroy _mpvTerminateDestroy;
+        private bool _initialized;
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate int MpvCommand(IntPtr mpvHandle, IntPtr utf8Strings);
         private MpvCommand _mpvCommand;
 
@@ -85,6 +90,7 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
         private int _brightness; // -100 to 100
         private int _contrast; // -100 to 100
 
+        internal double InitialPositionSeconds { get; set; }
         public override event EventHandler OnVideoLoaded;
         public override event EventHandler OnVideoEnded;
 
@@ -100,6 +106,7 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
         {
             _mpvCreate = (MpvCreate)GetDllType(typeof(MpvCreate), "mpv_create");
             _mpvInitialize = (MpvInitialize)GetDllType(typeof(MpvInitialize), "mpv_initialize");
+            _mpvTerminateDestroy = (MpvTerminateDestroy)GetDllType(typeof(MpvTerminateDestroy), "mpv_terminate_destroy");
             _mpvWaitEvent = (MpvWaitEvent)GetDllType(typeof(MpvWaitEvent), "mpv_wait_event");
             _mpvCommand = (MpvCommand)GetDllType(typeof(MpvCommand), "mpv_command");
             _mpvSetOption = (MpvSetOption)GetDllType(typeof(MpvSetOption), "mpv_set_option");
@@ -115,6 +122,7 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
         {
             return _mpvCreate != null &&
                    _mpvInitialize != null &&
+                   _mpvTerminateDestroy != null &&
                    _mpvWaitEvent != null &&
                    _mpvCommand != null &&
                    _mpvSetOption != null &&
@@ -146,20 +154,42 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
             return rootPointer;
         }
 
-        private void DoMpvCommand(params string[] args)
+        private int DoMpvCommand(params string[] args)
         {
-            if (_mpvHandle == IntPtr.Zero)
+            if (_mpvHandle == IntPtr.Zero || !_initialized)
             {
-                return;
+                return -1;
             }
 
             var mainPtr = AllocateUtf8IntPtrArrayWithSentinel(args, out var byteArrayPointers);
-            _mpvCommand(_mpvHandle, mainPtr);
+            var result = _mpvCommand(_mpvHandle, mainPtr);
             foreach (var ptr in byteArrayPointers)
             {
                 Marshal.FreeHGlobal(ptr);
             }
             Marshal.FreeHGlobal(mainPtr);
+            return result;
+        }
+
+        public static VideoFlipMode SessionVideoFlip { get; set; }
+        private VideoFlipMode _appliedVideoFlip;
+
+        public bool ApplyVideoFlip()
+        {
+            if (!_initialized || _mpvHandle == IntPtr.Zero) return false;
+            var flip = SessionVideoFlip;
+            if (flip == _appliedVideoFlip) return true;
+            if (_appliedVideoFlip != VideoFlipMode.None)
+            {
+                if (DoMpvCommand("vf", "remove", "@se_flip") < 0) return false;
+                _appliedVideoFlip = VideoFlipMode.None;
+            }
+            var filter = flip == VideoFlipMode.Horizontal ? "hflip" : flip == VideoFlipMode.Vertical ? "vflip" :
+                flip == VideoFlipMode.HorizontalAndVertical ? "lavfi=[hflip,vflip]" : null;
+            if (filter == null) return true;
+            if (DoMpvCommand("vf", "add", "@se_flip:" + filter) < 0) return false;
+            _appliedVideoFlip = flip;
+            return true;
         }
 
         private bool? _previewSubtitleVisibility;
@@ -249,23 +279,31 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
                     return d;
                 }
             }
-            set
+            set => Seek(value, value);
+        }
+
+        internal void SeekToSubtitleStart(double seconds)
+        {
+            // mpv accepts a frame up to 5 ms early on an exact seek.
+            // Keep half a millisecond of tolerance for cue time rounding.
+            Seek(seconds, seconds + 0.0045);
+        }
+
+        private void Seek(double position, double mpvTarget)
+        {
+            lock (_lockObj)
             {
-                lock (_lockObj)
+                if (_mpvHandle == IntPtr.Zero)
                 {
-
-                    if (_mpvHandle == IntPtr.Zero)
-                    {
-                        return;
-                    }
-
-                    if (IsPaused && value <= Duration)
-                    {
-                        _pausePosition = value;
-                    }
-
-                    DoMpvCommand("seek", value.ToString(CultureInfo.InvariantCulture), "absolute", "exact");
+                    return;
                 }
+
+                if (IsPaused && position <= Duration)
+                {
+                    _pausePosition = position;
+                }
+
+                DoMpvCommand("seek", mpvTarget.ToString(CultureInfo.InvariantCulture), "absolute", "exact");
             }
         }
 
@@ -280,14 +318,26 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
             }
         }
 
-        public void SetAudioChannelFrontCenter()
-        {
-            _mpvSetOptionString(_mpvHandle, GetUtf8Bytes("af"), GetUtf8Bytes("lavfi=[pan=mono|c0=FC]"));
-        }
+        private bool _frontCenterOnly;
 
-        public void SetAudioChannelFrontReset()
+        public bool SetFrontCenterOnly(bool enabled)
         {
-            _mpvSetOptionString(_mpvHandle, GetUtf8Bytes("af"), GetUtf8Bytes(""));
+            if (enabled == _frontCenterOnly)
+            {
+                return true;
+            }
+
+            const string label = "@se_fc";
+            var result = enabled
+                ? DoMpvCommand("af", "add", label + ":lavfi=[pan=mono|c0=FC]")
+                : DoMpvCommand("af", "remove", label);
+            if (result < 0)
+            {
+                return false;
+            }
+
+            _frontCenterOnly = enabled;
+            return true;
         }
 
         public void GetNextFrame()
@@ -498,6 +548,9 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
                 return tracks;
             }
         }
+
+        internal bool SetAudioDelay(int milliseconds) =>
+            DoMpvCommand("set", "audio-delay", (milliseconds / 1000.0).ToString(CultureInfo.InvariantCulture)) >= 0;
 
         public int AudioTrackNumber
         {
@@ -743,6 +796,7 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
                     throw new Exception("MPV - not all needed methods found in dll file");
                 }
                 _mpvHandle = _mpvCreate.Invoke();
+                if (_mpvHandle == IntPtr.Zero) throw new InvalidOperationException("MPV could not create a player context.");
                 _previewSubtitleVisibility=null;
 
                 if (Configuration.Settings.General.MpvLogging)
@@ -758,9 +812,9 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
                     _mpvSetOptionString(_mpvHandle, GetUtf8Bytes("input-cursor"), GetUtf8Bytes("no"));
                 }
             }
-            else if (!Directory.Exists(videoFileName))
+            else
             {
-                return;
+                throw new InvalidOperationException("MPV could not load its native library.");
             }
 
             OnVideoLoaded = onVideoLoaded;
@@ -772,7 +826,19 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
                 var cookieBrowser = ClassicEditorPreferences.Load().VideoCookiesBrowser;
                 if (cookieBrowser != ClassicCookieBrowser.None)
                     _mpvSetOptionString(_mpvHandle, GetUtf8Bytes("ytdl-raw-options"), GetUtf8Bytes("cookies-from-browser=" + cookieBrowser.ToString().ToLowerInvariant()));
-                _mpvInitialize.Invoke(_mpvHandle);
+                if (InitialPositionSeconds > 0)
+                {
+                    _mpvSetOptionString(_mpvHandle, GetUtf8Bytes("start"), GetUtf8Bytes(InitialPositionSeconds.ToString("0.###", CultureInfo.InvariantCulture)));
+                }
+                var initializeResult = _mpvInitialize.Invoke(_mpvHandle);
+                if (initializeResult < 0)
+                {
+                    _mpvTerminateDestroy(_mpvHandle);
+                    _mpvHandle = IntPtr.Zero;
+                    throw new InvalidOperationException("MPV initialization failed: " + initializeResult);
+                }
+                _initialized = true;
+                _appliedVideoFlip = VideoFlipMode.None;
                 SetVideoOwner(ownerControl);
 
                 string videoOutput = string.Empty;
@@ -804,10 +870,24 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
                 _mpvSetOptionString(_mpvHandle, GetUtf8Bytes("no-sub"), GetUtf8Bytes(string.Empty)); // don't load subtitles (does not seem to work anymore)
                 _mpvSetOptionString(_mpvHandle, GetUtf8Bytes("sid"), GetUtf8Bytes("no")); // don't load subtitles
                 _mpvSetOptionString(_mpvHandle, GetUtf8Bytes("hr-seek"), GetUtf8Bytes("yes")); // don't load subtitles
-                _mpvSetOptionString(_mpvHandle, GetUtf8Bytes("rebase-start-time"), GetUtf8Bytes("no")); // don't adjust timestamps to start at zero
+                var httpStream = videoFileName.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                                 videoFileName.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+                var transportStream = !httpStream && (FileUtil.IsTransportStream(videoFileName) || FileUtil.IsM2TransportStream(videoFileName));
+                _mpvSetOptionString(_mpvHandle, GetUtf8Bytes("rebase-start-time"), GetUtf8Bytes(transportStream ? "yes" : "no"));
 
-                if (videoFileName.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-                    videoFileName.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                // Limit repeated read-ahead on network track changes. User options below take precedence.
+                if (httpStream || videoFileName.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ||
+                    videoFileName.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Keep recent keyframes in the stream buffer when switching audio on long-GOP network video.
+                    _mpvSetOptionString(_mpvHandle, GetUtf8Bytes("stream-buffer-size"), GetUtf8Bytes("64MiB"));
+                    _mpvSetOptionString(_mpvHandle, GetUtf8Bytes("cache"), GetUtf8Bytes("yes"));
+                    _mpvSetOptionString(_mpvHandle, GetUtf8Bytes("cache-secs"), GetUtf8Bytes("2"));
+                    _mpvSetOptionString(_mpvHandle, GetUtf8Bytes("demuxer-readahead-secs"), GetUtf8Bytes("2"));
+                    _mpvSetOptionString(_mpvHandle, GetUtf8Bytes("cache-pause-wait"), GetUtf8Bytes("1"));
+                }
+
+                if (httpStream)
                 {
                     _mpvSetOptionString(_mpvHandle, GetUtf8Bytes("ytdl"), GetUtf8Bytes("yes"));
                 }
@@ -832,6 +912,8 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
                     }
                 }
 
+                // Append our labeled filter after configured filters; subtitle rendering stays readable.
+                ApplyVideoFlip();
                 DoMpvCommand("loadfile", videoFileName);
 
                 System.Threading.Thread.Sleep(100);
@@ -972,10 +1054,20 @@ namespace Nikse.SubtitleEdit.Logic.VideoPlayers
 
         public void HardDispose()
         {
+            if (!_initialized)
+            {
+                if (_mpvHandle != IntPtr.Zero)
+                {
+                    _mpvTerminateDestroy(_mpvHandle);
+                    _mpvHandle = IntPtr.Zero;
+                }
+                return;
+            }
             DoMpvCommand("stop");
             System.Threading.Thread.Sleep(150);
             Application.DoEvents();
             DoMpvCommand("quit");
+            _initialized = false;
             _mpvHandle = IntPtr.Zero;
             System.Threading.Thread.Sleep(150);
             Application.DoEvents();

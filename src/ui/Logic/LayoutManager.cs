@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
@@ -589,19 +589,20 @@ namespace Nikse.SubtitleEdit.Logic
         {
             groupBoxWaveform.Controls.Add(videoPlayerContainer);
 
-            var panel = GetAll(groupBoxWaveform, typeof(Panel)).First(p => p.Name == "panelWaveformControls");
-            panel.Hide();
-
-            var trackBar = GetAll(groupBoxWaveform, typeof(TrackBar)).First();
-            trackBar.Hide();
-
-            var audioVisualizer = GetAll(groupBoxWaveform, typeof(AudioVisualizer)).First();
-            audioVisualizer.Hide();
-
-            videoPlayerContainer.Left = audioVisualizer.Left;
-            videoPlayerContainer.Top = audioVisualizer.Top;
-            videoPlayerContainer.Width = groupBoxWaveform.Width - videoPlayerContainer.Left - 10;
-            videoPlayerContainer.Height = audioVisualizer.Height;
+            var audioVisualizer = GetAll(groupBoxWaveform, typeof(AudioVisualizer)).FirstOrDefault();
+            if (audioVisualizer == null)
+            {
+                var bounds = groupBoxWaveform.DisplayRectangle;
+                videoPlayerContainer.SetBounds(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+            }
+            else
+            {
+                GetAll(groupBoxWaveform, typeof(Panel)).First(p => p.Name == "panelWaveformControls").Hide();
+                GetAll(groupBoxWaveform, typeof(TrackBar)).First().Hide();
+                audioVisualizer.Hide();
+                videoPlayerContainer.SetBounds(audioVisualizer.Left, audioVisualizer.Top,
+                    groupBoxWaveform.Width - audioVisualizer.Left - 10, audioVisualizer.Height);
+            }
             videoPlayerContainer.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
         }
 
@@ -786,13 +787,15 @@ namespace Nikse.SubtitleEdit.Logic
 
         private static void ResetWaveform(Control groupBoxWaveform)
         {
+            var audioVisualizer = GetAll(groupBoxWaveform, typeof(AudioVisualizer)).FirstOrDefault();
+            if (audioVisualizer == null)
+            {
+                return;
+            }
+
             var panel = GetAll(groupBoxWaveform, typeof(Panel)).First(p => p.Name == "panelWaveformControls");
             panel.Show();
-
-            var trackBar = GetAll(groupBoxWaveform, typeof(TrackBar)).First();
-            trackBar.Show();
-
-            var audioVisualizer = GetAll(groupBoxWaveform, typeof(AudioVisualizer)).First();
+            GetAll(groupBoxWaveform, typeof(TrackBar)).First().Show();
             audioVisualizer.Show();
 
             audioVisualizer.Height = panel.Top - audioVisualizer.Top - 2;

@@ -72,7 +72,14 @@ namespace Nikse.SubtitleEdit.Forms.BeautifyTimeCodes
             _afterWave.OnPositionSelected+=(s,e)=>{_afterWave.StartPositionSeconds=Math.Max(0,e.Seconds);MirrorPreview(_afterWave,_beforeWave);};
             _beforeWave.MouseWheel+=(s,e)=>MirrorPreview(_beforeWave,_afterWave);_afterWave.MouseWheel+=(s,e)=>MirrorPreview(_afterWave,_beforeWave);
             FormClosing+=LivePreviewClosing;FormClosed+=(s,e)=>{_previewTimer.Stop();_previewTimer.Dispose();};
-            SetPreviewPeaks(peaks);_previewReady=true;Shown+=(s,e)=>QueueLivePreview();ResumeLayout(true);
+            SetPreviewPeaks(peaks);
+            _previewReady = true;
+            Shown += async (s, e) =>
+            {
+                QueueLivePreview();
+                if (peaks == null && _loadPreviewAudio.Enabled) await LoadPreviewAudioAsync();
+            };
+            ResumeLayout(true);
         }
         private Button PreviewButton(string text, Action action) { var button=new Button {Text=text,AutoSize=true};button.Click+=(s,e)=>action();return button; }
         private void SetPreviewPeaks(WavePeakData peaks)
@@ -103,13 +110,14 @@ namespace Nikse.SubtitleEdit.Forms.BeautifyTimeCodes
             { _previewStats.Text=P("Загрузите выбранные тайм-коды/смены планов или отключите соответствующий пункт.", "Load the selected time codes/shot changes or turn that option off.");return; }
             var op=new CancellationTokenSource();_previewOperation=op;var cancel=op.Token;
             _previewOptions.Enabled=false;buttonEditProfile.Enabled=false;buttonOK.Enabled=false;
-            var exact=checkBoxExtractExactTimeCodes.Checked?new List<double>(_timeCodes):new List<double>();var shots=checkBoxSnapToShotChanges.Checked?new List<double>(_shotChanges):new List<double>();
+            var exact = checkBoxExtractExactTimeCodes.Checked ? _timeCodes.Select(_mediaTimeline.RawFrameToPlayer).ToList() : new List<double>();
+            var shots = checkBoxSnapToShotChanges.Checked ? new List<double>(_shotChanges) : new List<double>();
             try
             {
                 var result=await Task.Run(()=>
                 {
                     var copy=new Subtitle(_subtitle,false);
-                    var beautifier=new TimeCodesBeautifier(copy,_frameRate,exact,shots);
+                    var beautifier = new TimeCodesBeautifier(copy, _frameRate, exact, shots, _mediaTimeline.OffsetMilliseconds);
                     beautifier.ProgressChanged=p=>cancel.ThrowIfCancellationRequested();beautifier.Beautify();cancel.ThrowIfCancellationRequested();return copy;
                 },cancel);
                 if(cancel.IsCancellationRequested || IsDisposed)return;
@@ -152,8 +160,8 @@ namespace Nikse.SubtitleEdit.Forms.BeautifyTimeCodes
                 if(reason==null && neighbor>=0 && neighbor<_displayAfter.Paragraphs.Count){var other=_displayAfter.Paragraphs[neighbor];var expected=start?other.EndTime.TotalMilliseconds+minGap:other.StartTime.TotalMilliseconds-minGap;if(Math.Abs(now-expected)<=.6)reason=P("интервал между репликами", "inter-cue gap");}
                 if(reason==null && checkBoxAlignTimeCodes.Checked)
                 {
-                    if(checkBoxExtractExactTimeCodes.Checked){if(_timeCodes.Any(t=>Math.Abs(now-t*1000)<=.6))reason=P("привязка к точному тайм-коду кадра", "snapped to exact frame time");}
-                    else if(Math.Abs(now- Math.Round(now*_frameRate/1000)*1000/_frameRate)<=.6)reason=P("привязка к кадру", "snapped to frame");
+                    if(checkBoxExtractExactTimeCodes.Checked){if(_timeCodes.Any(t=>Math.Abs(now-_mediaTimeline.RawFrameToPlayer(t)*1000)<=.6))reason=P("привязка к точному тайм-коду кадра", "snapped to exact frame time");}
+                    else if(Math.Abs(now - FrameNumberTime.Snap(now, 1000.0 / _frameRate, _mediaTimeline.OffsetMilliseconds)) <= .6) reason=P("привязка к кадру", "snapped to frame");
                 }
                 reasons.Add((start?P("начало: ","start: "):P("конец: ","end: "))+(reason??P("связывание или другое правило профиля", "chaining or another profile rule")));
             }
@@ -180,7 +188,7 @@ namespace Nikse.SubtitleEdit.Forms.BeautifyTimeCodes
             {
                 var wave=Path.Combine(folder,"source.wav");
                 await ClassicSpeechRunner.RunProcessAsync(new ProcessStartInfo(Configuration.Settings.General.FFmpegLocation,"-nostdin -y -i "+ClassicSpeechRunner.Quote(_videoFileName)+" -map 0:a:"+_previewAudioTrack+" -vn -af aresample=async=1:first_pts=0 -ar 16000 -ac 1 -c:a pcm_s16le "+ClassicSpeechRunner.Quote(wave)),op.Token,null);
-                var peaks=await Task.Run(()=>{using(var generator=new WavePeakGenerator(wave))return generator.GeneratePeaks(0,Path.Combine(folder,"peaks.dat"));},op.Token);
+                var peaks=await Task.Run(()=>{using(var generator=new WavePeakGenerator(wave))return generator.GeneratePeaks(_mediaTimeline.OffsetMilliseconds,Path.Combine(folder,"peaks.dat"));},op.Token);
                 op.Token.ThrowIfCancellationRequested();if(!IsDisposed){SetPreviewPeaks(peaks);NavigateChange(_changeAt);}
             }
             catch(OperationCanceledException) { }

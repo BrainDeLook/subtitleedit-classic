@@ -8,7 +8,7 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
     {
         public static class Language
         {
-            public static string UnbreakShortLine { get; set; } = "Unbreak short line (pixel width)";
+            public static string UnbreakShortLine { get; set; } = "Remove line break (pixel width)";
             public static string RemoveLineBreaks { get; set; } = "Unbreak subtitles that can fit on one line (pixel width)";
         }
         

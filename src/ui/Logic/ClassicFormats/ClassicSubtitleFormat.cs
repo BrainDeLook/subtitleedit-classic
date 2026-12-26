@@ -9,7 +9,6 @@ namespace Nikse.SubtitleEdit.Logic.ClassicFormats
     {
         public override List<string> AlternateNames=>new List<string>();
         public override bool HasPositionSupport=>false;
-        public virtual bool StoresFrameNumbers=>IsFrameBased;
         protected static string GetJoinedText(List<string> lines)=>string.Join(Environment.NewLine,lines);
     }
 }

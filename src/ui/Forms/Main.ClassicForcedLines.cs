@@ -111,6 +111,7 @@ namespace Nikse.SubtitleEdit.Forms
             if(subset.Paragraphs.Count==0) return 0;
             subset=GetSaveSubtitle(subset);
             if(format==null || (!format.IsTextBased && !(format is Ebu))) throw new InvalidOperationException("Unsupported forced-lines export format.");
+            if(!ConfirmClassicFormatLimitsBeforeSave(subset,format,null)) return 0;
             var temporary=full+"."+Guid.NewGuid().ToString("N")+".tmp";
             try
             {

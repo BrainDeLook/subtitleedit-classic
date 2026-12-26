@@ -1,11 +1,29 @@
 ﻿using Nikse.SubtitleEdit.Core.Common;
+using System;
 using System.Drawing;
+using System.Linq;
+using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using System.Windows.Forms;
 
 namespace Nikse.SubtitleEdit.Logic
 {
     public static class TextWidth
     {
+        public static int WidestLine(string text, string header, string styleName)
+        {
+            if (!AssaFontScaleRuns.HasSizeTags(text))
+            {
+                return HtmlUtil.RemoveHtmlTags(text ?? string.Empty, true).SplitToLines().Select(CalcPixelWidth).DefaultIfEmpty().Max();
+            }
+
+            var style = string.IsNullOrEmpty(header) ? null : AdvancedSubStationAlpha.GetSsaStyle(styleName, header);
+            var size = style?.FontSize > 0 ? (double)style.FontSize : Configuration.Settings.General.MeasureFontSize;
+            var scaleX = style?.ScaleX > 0 ? (double)style.ScaleX : 100;
+            var width = AssaFontScaleRuns.GetLines(text, size, scaleX)
+                .Max(line => line.Sum(run => CalcPixelWidth(HtmlUtil.RemoveHtmlTags(run.Text, true).Replace("\\h", " ")) * run.Scale));
+            return (int)Math.Min(int.MaxValue, Math.Round(width));
+        }
+
         public static int CalcPixelWidth(string text)
         {
             if (string.IsNullOrEmpty(text))

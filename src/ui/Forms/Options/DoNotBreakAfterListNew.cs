@@ -1,5 +1,6 @@
 ﻿using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Logic;
+using Nikse.SubtitleEdit.Core.Dictionaries;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -24,21 +25,6 @@ namespace Nikse.SubtitleEdit.Forms.Options
             buttonOK.Text = LanguageSettings.Current.General.Ok;
             buttonCancel.Text = LanguageSettings.Current.General.Cancel;
 
-            var existingLanguages = new List<string>();
-            foreach (var fileName in Directory.GetFiles(Configuration.DictionariesDirectory, "*_NoBreakAfterList.xml"))
-            {
-                try
-                {
-                    var s = Path.GetFileName(fileName);
-                    var languageId = s.Substring(0, s.IndexOf('_'));
-                    existingLanguages.Add(languageId);
-                }
-                catch
-                {
-                    // ignored
-                }
-            }
-
             var lookup = new HashSet<string>();
             comboBoxDictionaries.Items.Clear();
             comboBoxDictionaries.BeginUpdate();
@@ -47,14 +33,23 @@ namespace Nikse.SubtitleEdit.Forms.Options
                 if (l.IsNeutralCulture && l.TwoLetterISOLanguageName.Length == 2 && !lookup.Contains(l.TwoLetterISOLanguageName))
                 {
                     lookup.Add(l.TwoLetterISOLanguageName);
-                    if (!existingLanguages.Contains(l.TwoLetterISOLanguageName))
-                    {
-                        comboBoxDictionaries.Items.Add(l.DisplayName);
-                        _languages.Add(l);
-                    }
+                    AddIfMissing(l, l.TwoLetterISOLanguageName);
                 }
             }
+
+            AddIfMissing(CultureInfo.GetCultureInfo("pt-BR"), "pt_BR");
+            AddIfMissing(CultureInfo.GetCultureInfo("pt-PT"), "pt_PT");
             comboBoxDictionaries.EndUpdate();
+        }
+
+        private void AddIfMissing(CultureInfo language, string code)
+        {
+            var file = Path.Combine(Configuration.DictionariesDirectory, code + NoBreakAfterListFile.FileNameSuffix);
+            if (!File.Exists(file) && !File.Exists(NoBreakAfterListFile.GetUserFileName(file)))
+            {
+                comboBoxDictionaries.Items.Add(language.DisplayName);
+                _languages.Add(language);
+            }
         }
 
         private void DoNotBreakAfterListNew_KeyDown(object sender, KeyEventArgs e)
@@ -67,7 +62,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
 
         private void buttonOK_Click(object sender, EventArgs e)
         {
-            if (comboBoxDictionaries.SelectedIndex <= 0)
+            if (comboBoxDictionaries.SelectedIndex < 0)
             {
                 DialogResult = DialogResult.Cancel;
                 return;

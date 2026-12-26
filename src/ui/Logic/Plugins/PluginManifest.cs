@@ -49,6 +49,9 @@ public class PluginManifest
     /// </summary>
     public bool Batch { get; set; }
 
+    /// <summary>Allows an editor request with an empty subtitle, for example when importing cues.</summary>
+    public bool AllowEmptySubtitle { get; set; }
+
     /// <summary>Native executable file names per operating system.</summary>
     public PluginExecutables? Executables { get; set; }
 }

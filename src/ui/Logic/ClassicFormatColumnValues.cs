@@ -10,6 +10,7 @@ namespace Nikse.SubtitleEdit.Logic
     public static class ClassicFormatColumnValues
     {
         private static readonly Regex Classes = new Regex(@"<c\.[\.a-zA-Z\d#_-]+>", RegexOptions.Compiled);
+        private static readonly Regex Voices = new Regex(@"<v ([^<>\r\n]+)>", RegexOptions.Compiled);
 
         public static string WebVttClasses(string text)
         {
@@ -23,12 +24,23 @@ namespace Nikse.SubtitleEdit.Logic
 
         public static string WebVttVoice(string text)
         {
-            if (string.IsNullOrEmpty(text)) return string.Empty;
-            var start = text.IndexOf("<v ", StringComparison.Ordinal);
-            if (start < 0) return string.Empty;
-            var end = text.IndexOf('>', start);
-            return end < 0 ? string.Empty : text.Substring(start + 3, end - start - 3).Trim();
+            return Voices.Match(text ?? string.Empty).Groups[1].Value.Trim();
         }
+
+        public static IEnumerable<string> WebVttVoices(string text)
+        {
+            foreach (Match match in Voices.Matches(text ?? string.Empty))
+            {
+                var name = match.Groups[1].Value.Trim();
+                if (name.Length > 0)
+                {
+                    yield return name;
+                }
+            }
+        }
+
+        public static string RenameWebVttVoice(string text, string from, string to) =>
+            Voices.Replace(text ?? string.Empty, match => match.Groups[1].Value.Trim() == from ? $"<v {to}>" : match.Value);
 
         public static string Teletext(Paragraph paragraph, string text = null)
         {

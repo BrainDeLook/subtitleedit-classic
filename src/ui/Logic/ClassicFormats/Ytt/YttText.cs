@@ -371,6 +371,12 @@ namespace Nikse.SubtitleEdit.Core.Common
                 }
             }
 
+            // Inline overrides describe a new look rather than the named source pen.
+            if (basePen != null && pen.Name != null && !pen.HasSameFormatting(basePen, false))
+            {
+                pen.Name = null;
+            }
+
             return pen;
         }
 

@@ -42,17 +42,50 @@ namespace Nikse.SubtitleEdit.Controls
             _gridShotFrameRate = frameRate;
             _gridShotFrames = frames;
             if (ColumnIndexShotIn < 0 && ColumnIndexShotOut < 0) return;
-            foreach (ListViewItem item in Items)
-                if (item.Tag is Paragraph paragraph) UpdateShotCells(item, paragraph);
+            var sweep = new CutSweep();
+            BeginUpdate();
+            try
+            {
+                foreach (ListViewItem item in Items)
+                    if (item.Tag is Paragraph paragraph) UpdateShotCells(item, paragraph, ref sweep);
+            }
+            finally { EndUpdate(); }
         }
 
         private void UpdateShotCells(ListViewItem item, Paragraph paragraph)
         {
-            SetShotCell(item, ColumnIndexShotIn, paragraph.StartTime, true);
-            SetShotCell(item, ColumnIndexShotOut, paragraph.EndTime, false);
+            var sweep = new CutSweep();
+            UpdateShotCells(item, paragraph, ref sweep);
         }
 
-        private void SetShotCell(ListViewItem item, int index, TimeCode cue, bool isIn)
+        private struct CutSweep
+        {
+            private int _start, _end;
+
+            public double Nearest(List<double> cuts, double seconds, bool start)
+            {
+                // Starts and ends can move independently. Bound the work on seeks and reversals.
+                ref int cursor = ref (start ? ref _start : ref _end);
+                int i = cursor;
+                if (i >= cuts.Count || (i > 0 && cuts[i - 1] >= seconds) ||
+                    (i + 8 < cuts.Count && cuts[i + 8] < seconds))
+                {
+                    cursor = cuts.ClosestIndexTo(seconds);
+                    return cuts[cursor];
+                }
+                while (i + 1 < cuts.Count && cuts[i] < seconds) i++;
+                cursor = i;
+                return i > 0 && Math.Abs(cuts[i - 1] - seconds) < Math.Abs(cuts[i] - seconds) ? cuts[i - 1] : cuts[i];
+            }
+        }
+
+        private void UpdateShotCells(ListViewItem item, Paragraph paragraph, ref CutSweep sweep)
+        {
+            SetShotCell(item, ColumnIndexShotIn, paragraph.StartTime, true, ref sweep);
+            SetShotCell(item, ColumnIndexShotOut, paragraph.EndTime, false, ref sweep);
+        }
+
+        private void SetShotCell(ListViewItem item, int index, TimeCode cue, bool isIn, ref CutSweep sweep)
         {
             if (index < 0 || index >= item.SubItems.Count) return;
             var text = string.Empty;
@@ -68,7 +101,7 @@ namespace Nikse.SubtitleEdit.Controls
                 var rightRed = isIn ? p.InCuesRightRedZone : p.OutCuesRightRedZone;
                 var gap = isIn ? p.InCuesGap : -p.OutCuesGap;
                 var limit = Math.Max((int)Math.Ceiling(fps), Math.Max(Math.Max(leftGreen, leftRed), Math.Max(rightGreen, rightRed)));
-                var cutMs = _gridShotChanges.ClosestTo(cue.TotalSeconds) * 1000.0;
+                var cutMs = sweep.Nearest(_gridShotChanges, cue.TotalSeconds, isIn) * 1000.0;
                 // Round cue and cut separately, as the timing beautifier does.
                 var offsetFrames = SubtitleFormat.MillisecondsToFrames(cue.TotalMilliseconds, fps) - SubtitleFormat.MillisecondsToFrames(cutMs, fps);
                 if (Math.Abs((long)offsetFrames) <= limit)

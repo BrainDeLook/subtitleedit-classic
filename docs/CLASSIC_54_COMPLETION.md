@@ -1,6 +1,6 @@
 # Local 4.0.28.57 — completion of the fixed 5.4.0 audit
 
-Reference: upstream **v5.4.0**, commit `57273b2`. Changes after that tag are outside this update. This is an unpublished local update for the existing Windows Forms Classic application.
+Reference: upstream **v5.4.0**, commit `57273b2`. Changes after that tag are outside this update. This records the historical local 4.0.28.57 implementation, subsequently included in published stable 4.0.29. The current bounded source/test review and local 4.0.29.1 follow-up are recorded in [CLASSIC_54_TRACE_REVIEW.md](CLASSIC_54_TRACE_REVIEW.md).
 
 The 7 November audit identified **33 implementation findings and seven verification cases**. The table below records the resulting implementation, rather than treating an engine version or a matching class name as proof of completion. The original findings remain available in [the audit snapshot](UPSTREAM_5_4_AUDIT.md). The inventory retains all 334 changelog bullets, including repeated summaries and intermediate versions; it is not a claim of 334 distinct features or individual runtime certifications.
 
@@ -62,4 +62,4 @@ Focused suites cover the owning data, HTTP serialization, command execution, nat
 
 No paid service calls, large-model downloads/inference, real browser-cookie extraction, microphone recording or physical DVD tests are required or claimed. The localized adapter currently matches 601 of 1,316 literal call sites (452 of 1,130 unique strings); unmatched fork-specific explanations use English outside Russian/English. This is documented rather than described as complete translation of every fork dialog.
 
-The updater continues to use this fork's stable releases. Avalonia presentation/themes/icons and other-platform deployment remain deliberate exclusions. No GitHub release is made by this local update.
+The updater continues to use this fork's stable releases. Avalonia presentation/themes/icons and other-platform deployment remain deliberate exclusions. The historical local update was later included in stable 4.0.29. The 4.0.29.1 follow-up remains local only.

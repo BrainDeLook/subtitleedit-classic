@@ -45,6 +45,10 @@ internal static class TestClassicAssa54
         try
         {
             if (!Directory.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Dictionaries"))) throw new Exception("Run only in an isolated fixture containing Dictionaries.");
+            var data = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assa-data-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(data);
+            foreach (var name in new[] { "DataDirectory", "DictionariesDirectory", "WaveformsDirectory", "AutoBackupDirectory", "SettingsFileName" })
+                typeof(Configuration).GetField(name).SetValue(null, name == "SettingsFileName" ? Path.Combine(data, "Settings.xml") : data + Path.DirectorySeparatorChar);
             Configuration.Settings.General.FFmpegLocation = args[0];
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("ru-RU");
             Check(BackgroundBoxStyles.Keys.Length == 24 && BackgroundBoxStyles.Names.Length == 24, "Background catalogue");

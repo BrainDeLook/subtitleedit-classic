@@ -8,10 +8,22 @@ namespace Nikse.SubtitleEdit.Forms.VTT
 {
     public sealed partial class WebVttProperties : Form
     {
+        private readonly CheckBox _mergeIdenticalTimeCodes = new CheckBox { AutoSize = true };
+
         public WebVttProperties()
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            ClientSize = new System.Drawing.Size(ClientSize.Width, ClientSize.Height + 25);
+            _mergeIdenticalTimeCodes.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
+            _mergeIdenticalTimeCodes.Location = new System.Drawing.Point(checkBoxMergeStyleTags.Left, checkBoxMergeStyleTags.Top);
+            _mergeIdenticalTimeCodes.Text = ClassicLocalization.Text("Объединять реплики с одинаковыми тайм-кодами", "Merge cues with identical time codes on load");
+            _mergeIdenticalTimeCodes.Checked = Configuration.Settings.SubtitleSettings.WebVttMergeCuesWithIdenticalTimeCodes;
+            _mergeIdenticalTimeCodes.TabIndex = checkBoxMergeStyleTags.TabIndex + 1;
+            checkBoxMergeStyleTags.Top -= 23;
+            checkBoxAutoMerge.Top -= 23;
+            checkBoxUseXTimestampMap.Top -= 23;
+            Controls.Add(_mergeIdenticalTimeCodes);
             UiUtil.FixFonts(this);
             UiUtil.FixLargeFonts(this, buttonOK);
 
@@ -66,6 +78,7 @@ namespace Nikse.SubtitleEdit.Forms.VTT
             Configuration.Settings.SubtitleSettings.WebVttMergeLinesWithSameText = checkBoxAutoMerge.Checked;
             Configuration.Settings.SubtitleSettings.WebVttDoNoMergeTags = !checkBoxMergeStyleTags.Checked;
 
+            Configuration.Settings.SubtitleSettings.WebVttMergeCuesWithIdenticalTimeCodes = _mergeIdenticalTimeCodes.Checked;
             DialogResult = DialogResult.OK;
         }
 

@@ -32,6 +32,7 @@ namespace Nikse.SubtitleEdit.Forms
         private FfmpegMediaInfo _mediaInfo;
         private bool _promptFFmpegParameters;
         private readonly bool _mpvOn;
+        private readonly bool _ffmpegPreviewOn;
         private readonly string _mpvSubtitleFileName;
         private readonly bool _noSubtitles;
         private bool _converting;
@@ -314,15 +315,16 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             _mpvOn = LibMpvDynamic.IsInstalled && Configuration.Settings.General.VideoPlayer == "MPV";
+            _ffmpegPreviewOn = !BatchMode && _videoInfo != null && Configuration.Settings.General.VideoPlayer == "FFmpeg";
 
             if (_videoInfo != null)
             {
-                _mpvSubtitleFileName = GetAssaFileName(_inputVideoFileName);
+                _mpvSubtitleFileName = Path.Combine(Path.GetTempPath(), "se-burn-in-" + Guid.NewGuid().ToString("N") + ".ass");
             }
 
-            if (_mpvOn)
+            if (_mpvOn || _ffmpegPreviewOn)
             {
-                buttonPreview.Visible = false;
+                buttonPreview.Visible = _ffmpegPreviewOn;
                 videoPlayerContainer1.TryLoadGfx();
                 videoPlayerContainer1.HidePlayerName();
             }
@@ -372,6 +374,7 @@ namespace Nikse.SubtitleEdit.Forms
             labelFileName.ForeColor = DarkTheme.DarkThemeDisabledColor;
             labelFileName.Font = new Font(labelFileName.Font.FontFamily, labelFileName.Font.Size - 1, FontStyle.Regular);
             InitializeClassicBurnIn();
+            InitializeBeta9BurnInUi();
             InitializeAudioTrackLabels();
         }
 
@@ -623,6 +626,14 @@ namespace Nikse.SubtitleEdit.Forms
                     VideoFileName = saveDialog.FileName;
                 }
 
+                if (string.Equals(Path.GetFullPath(VideoFileName), Path.GetFullPath(_inputVideoFileName), StringComparison.OrdinalIgnoreCase))
+                {
+                    MessageBox.Show(this, CT("Выходной файл должен отличаться от исходного видео.", "Choose a different file name from the source video."), Text);
+                    buttonGenerate.Enabled = true;
+                    numericUpDownFontSize.Enabled = true;
+                    return;
+                }
+
                 stopWatch = Stopwatch.StartNew();
                 if (!ConvertVideo(oldFontSizeEnabled, _inputVideoFileName, _assaSubtitle))
                 {
@@ -758,39 +769,10 @@ namespace Nikse.SubtitleEdit.Forms
             var format = new AdvancedSubStationAlpha();
             var assaTempFileName = GetAssaFileName(videoFileName);
 
-            if (checkBoxCut.Checked)
-            {
-                var cutStart = GetCutStart();
-                if (cutStart.TotalMilliseconds > 0.001)
-                {
-                    var paragraphs = new List<Paragraph>();
-                    subtitle.AddTimeToAllParagraphs(-cutStart);
-                    foreach (var assaP in subtitle.Paragraphs)
-                    {
-                        if (assaP.StartTime.TotalMilliseconds > 0 && assaP.EndTime.TotalMilliseconds > 0)
-                        {
-                            paragraphs.Add(assaP);
-                        }
-                        else if (assaP.EndTime.TotalMilliseconds > 0)
-                        {
-                            assaP.StartTime.TotalMilliseconds = 0;
-                            paragraphs.Add(assaP);
-                        }
-                    }
-
-                    subtitle.Paragraphs.Clear();
-                    subtitle.Paragraphs.AddRange(paragraphs);
-                }
-            }
-
-            if (Configuration.Settings.General.CurrentVideoIsSmpte && (decimal)_videoInfo.FramesPerSecond % 1 != 0)
-            {
-                foreach (var assaP in subtitle.Paragraphs)
-                {
-                    assaP.StartTime.TotalMilliseconds *= 1.001;
-                    assaP.EndTime.TotalMilliseconds *= 1.001;
-                }
-            }
+            var offset = MediaTimeline.ForFile(_classicInputFile ?? _inputVideoFileName).OffsetMilliseconds;
+            var outputStart = checkBoxCut.Checked ? Math.Max(GetCutStart().TotalMilliseconds, offset) : offset;
+            var smpteFactor = Configuration.Settings.General.CurrentVideoIsSmpte && (decimal)_videoInfo.FramesPerSecond % 1 != 0 ? 1.001 : 1;
+            PreviewSubtitleTiming.Normalize(subtitle, outputStart, smpteFactor, checkBoxCut.Checked ? GetCutEnd().TotalMilliseconds : double.MaxValue);
 
             FileUtil.WriteAllText(assaTempFileName, format.ToText(subtitle, null), new TextEncoding(Encoding.UTF8, "UTF8"));
 
@@ -871,6 +853,9 @@ namespace Nikse.SubtitleEdit.Forms
 
         private string SuggestNewVideoFileName()
         {
+            if (Configuration.Settings.Tools.GenVideoShareOutputSuffix)
+                return ClassicBurnIn.SuggestSharedOutputFileName(_inputVideoFileName, _classicOptions.Container);
+
             var fileName = Path.GetFileNameWithoutExtension(_inputVideoFileName);
 
             fileName += ".burn-in";
@@ -1124,7 +1109,7 @@ namespace Nikse.SubtitleEdit.Forms
         private Process GetFfmpegProcess(string inputVideoFileName, string outputVideoFileName, string assaTempFileName, int? passNumber = null, string twoPassBitRate = null, bool preview = false)
         {
             var audioCutTracks = string.Empty;
-            if (listViewAudioTracks.Visible)
+            if (!BatchMode && listViewAudioTracks.Items.Count > 0)
             {
                 for (var index = 0; index < listViewAudioTracks.Items.Count; index++)
                 {
@@ -1156,7 +1141,7 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             return VideoPreviewGenerator.GenerateHardcodedVideoFile(
-                Path.GetFileName(inputVideoFileName),
+                Path.GetFullPath(inputVideoFileName),
                 assaTempFileName,
                 outputVideoFileName,
                 (int)numericUpDownWidth.Value,
@@ -1232,9 +1217,10 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void comboBoxAudioEnc_SelectedIndexChanged(object sender, EventArgs e)
         {
-            checkBoxMakeStereo.Enabled = comboBoxAudioEnc.Text != "copy";
-            comboBoxAudioSampleRate.Enabled = comboBoxAudioEnc.Text != "copy";
-            comboBoxAudioBitRate.Enabled = comboBoxAudioEnc.Text != "copy";
+            var encode = EffectiveClassicAudio() != "copy";
+            checkBoxMakeStereo.Enabled = encode;
+            comboBoxAudioSampleRate.Enabled = encode;
+            comboBoxAudioBitRate.Enabled = encode;
 
             numericUpDownTargetFileSize_ValueChanged(null, null);
         }
@@ -1642,7 +1628,7 @@ namespace Nikse.SubtitleEdit.Forms
             UiUtil.FixFonts(groupBoxSettings, 2000);
             _loading = false;
 
-            if (_mpvOn)
+            if (_mpvOn || _ffmpegPreviewOn)
             {
                 SavePreviewSubtitle();
                 UiUtil.InitializeVideoPlayerAndContainer(_inputVideoFileName, _videoInfo, videoPlayerContainer1, VideoStartLoaded, VideoStartEnded);
@@ -1662,6 +1648,12 @@ namespace Nikse.SubtitleEdit.Forms
             if (videoPlayerContainer1.VideoPlayer is LibMpvDynamic libmpv)
             {
                 libmpv.LoadSubtitle(_mpvSubtitleFileName);
+                videoPlayerContainer1.ShowFullscreenButton = true;
+                videoPlayerContainer1.OnButtonClicked += MediaPlayer_OnButtonClicked;
+            }
+            else if (videoPlayerContainer1.VideoPlayer is ClassicFfmpegPlayer ffmpeg)
+            {
+                ffmpeg.SetPreviewSubtitle(_mpvSubtitleFileName);
             }
 
             if (_assaSubtitle?.Paragraphs.Count > 0)
@@ -1669,8 +1661,6 @@ namespace Nikse.SubtitleEdit.Forms
                 videoPlayerContainer1.CurrentPosition = _assaSubtitle.Paragraphs[0].StartTime.TotalSeconds + 0.1;
             }
 
-            videoPlayerContainer1.ShowFullscreenButton = true;
-            videoPlayerContainer1.OnButtonClicked += MediaPlayer_OnButtonClicked;
         }
 
         private void MediaPlayer_OnButtonClicked(object sender, EventArgs e)
@@ -1693,7 +1683,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void checkBoxTargetFileSize_CheckedChanged(object sender, EventArgs e)
         {
-            comboBoxAudioBitRate.Enabled = comboBoxAudioEnc.Text != "copy";
+            comboBoxAudioBitRate.Enabled = EffectiveClassicAudio() != "copy";
 
             numericUpDownTargetFileSize_ValueChanged(null, null);
         }
@@ -1720,6 +1710,7 @@ namespace Nikse.SubtitleEdit.Forms
                     }
                     FixRightToLeft(temp);
                     PrepareClassicSubtitle(temp);
+                    PreviewSubtitleTiming.Normalize(temp);
                     var subFileName = GetAssaFileName(_inputVideoFileName);
                     FileUtil.WriteAllText(subFileName, new AdvancedSubStationAlpha().ToText(temp, null), new TextEncoding(Encoding.UTF8, "UTF8"));
 
@@ -1764,6 +1755,7 @@ namespace Nikse.SubtitleEdit.Forms
                 }
                 FixRightToLeft(sub);
                 PrepareClassicSubtitle(sub);
+                PreviewSubtitleTiming.Normalize(sub);
                 FileUtil.WriteAllText(assaTempFileName, new AdvancedSubStationAlpha().ToText(sub, string.Empty), new TextEncoding(Encoding.UTF8, "UTF8"));
 
                 // hardcode subtitle
@@ -1913,23 +1905,13 @@ namespace Nikse.SubtitleEdit.Forms
 
         private int GetVideoBitRate()
         {
-            var audioMb = 0;
-            if (comboBoxAudioEnc.Text == "copy")
-            {
-                audioMb = GetAudioFileSizeInMb();
-            }
-
-            // (MiB * 8192 [converts MiB to kBit]) / video seconds = kBit/s total bitrate
             var targetMb = (double)numericUpDownTargetFileSize.Value;
             if (_classicOptions?.MatchSourceFileSize == true && File.Exists(_classicInputFile)) targetMb = new FileInfo(_classicInputFile).Length / 1024.0 / 1024;
-            var bitRate = (int)Math.Round((targetMb - audioMb) * 8192.0 / _videoInfo.TotalSeconds);
-            if (comboBoxAudioEnc.Text != "copy" && !string.IsNullOrWhiteSpace(comboBoxAudioBitRate.Text))
-            {
-                var audioBitRate = int.Parse(comboBoxAudioBitRate.Text.RemoveChar('k').TrimEnd());
-                bitRate -= audioBitRate;
-            }
-
-            return bitRate;
+            var timeline = MediaTimeline.ForFile(_classicInputFile ?? _inputVideoFileName);
+            var seconds = timeline.GetRelativeDuration(_videoInfo.TotalSeconds);
+            if (checkBoxCut.Checked)
+                seconds = Math.Max(0, Math.Min(GetCutEnd().TotalSeconds, timeline.GetPlayerEnd(_videoInfo.TotalSeconds)) - Math.Max(GetCutStart().TotalSeconds, timeline.OffsetSeconds));
+            return seconds > 0 ? (int)Math.Round(targetMb * 8192 / seconds) - ClassicAudioBitRate() : 0;
         }
 
         private void numericUpDownTargetFileSize_ValueChanged(object sender, EventArgs e)
@@ -1941,27 +1923,9 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             var videoBitRate = GetVideoBitRate();
-            var separateAudio = comboBoxAudioEnc.Text != "copy" && !string.IsNullOrWhiteSpace(comboBoxAudioBitRate.Text);
-            var audioBitRate = 0;
-            if (separateAudio)
-            {
-                audioBitRate = int.Parse(comboBoxAudioBitRate.Text.RemoveChar('k').TrimEnd());
-            }
-
+            var separateAudio = EffectiveClassicAudio() != "copy";
+            var audioBitRate = ClassicAudioBitRate();
             labelVideoBitrate.Visible = true;
-            if (comboBoxAudioEnc.Text == "copy")
-            {
-                var audioTrack = _mediaInfo.Tracks.FirstOrDefault(p => p.TrackType == FfmpegTrackType.Audio);
-                if (audioTrack?.BitRate > 0)
-                {
-                    audioBitRate = audioTrack.BitRate / 1024;
-                }
-                else
-                {
-                    labelVideoBitrate.Visible = false;
-                }
-            }
-
             labelVideoBitrate.Left = numericUpDownTargetFileSize.Right + 5;
             labelVideoBitrate.Text = string.Format(LanguageSettings.Current.GenerateVideoWithBurnedInSubs.TotalBitRateX, $"{(videoBitRate + audioBitRate):#,###,##0}k");
             if (separateAudio)
@@ -1991,7 +1955,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void buttonCutFrom_Click(object sender, EventArgs e)
         {
-            var timeSpan = new TimeSpan((int)numericUpDownCutFromHours.Value, (int)numericUpDownCutFromMinutes.Value, (int)numericUpDownCutFromSeconds.Value);
+            var timeSpan = GetCutStart();
             using (var form = new GetVideoPosition(_assaSubtitle, _inputVideoFileName, _videoInfo, timeSpan, LanguageSettings.Current.GenerateVideoWithBurnedInSubs.GetStartPosition))
             {
                 if (form.ShowDialog(this) == DialogResult.OK)
@@ -2005,7 +1969,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void buttonCutTo_Click(object sender, EventArgs e)
         {
-            var timeSpan = new TimeSpan((int)numericUpDownCutFromHours.Value, (int)numericUpDownCutToMinutes.Value, (int)numericUpDownCutFromSeconds.Value);
+            var timeSpan = GetCutEnd();
             using (var form = new GetVideoPosition(_assaSubtitle, _inputVideoFileName, _videoInfo, timeSpan, LanguageSettings.Current.GenerateVideoWithBurnedInSubs.GetEndPosition))
             {
                 if (form.ShowDialog(this) == DialogResult.OK)
@@ -2040,6 +2004,11 @@ namespace Nikse.SubtitleEdit.Forms
                 SavePreviewSubtitle();
                 libmpv.ReloadSubtitle();
             }
+            else if (videoPlayerContainer1.VideoPlayer is ClassicFfmpegPlayer ffmpeg)
+            {
+                SavePreviewSubtitle();
+                ffmpeg.SetPreviewSubtitle(_mpvSubtitleFileName);
+            }
         }
 
         private void SavePreviewSubtitle()
@@ -2052,6 +2021,7 @@ namespace Nikse.SubtitleEdit.Forms
 
             FixRightToLeft(temp);
             PrepareClassicSubtitle(temp);
+            PreviewSubtitleTiming.Normalize(temp);
             // Stereo composition is rendered by the dedicated preview, just like export.
             // The ordinary player cannot display the two-eye subtitle filter graph.
             if (_classicOptions != null && _classicOptions.StereoMode != 0)
@@ -2081,7 +2051,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void CloseVideo()
         {
-            if (!_mpvOn)
+            if (!_mpvOn && !_ffmpegPreviewOn)
             {
                 return;
             }
@@ -2469,7 +2439,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void listViewBatch_KeyDown(object sender, KeyEventArgs e)
         {
-            if (e.KeyCode == Keys.Delete)
+            if (e.KeyData == Keys.Delete && !_converting)
             {
                 deleteToolStripMenuItem_Click(null, null);
                 e.SuppressKeyPress = true;

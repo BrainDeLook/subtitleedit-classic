@@ -216,6 +216,24 @@ namespace Nikse.SubtitleEdit.Controls
             SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
             SelectedValueChanged?.Invoke(this, EventArgs.Empty);
             TextChanged?.Invoke(this, EventArgs.Empty);
+            if (IsHandleCreated)
+            {
+                AccessibilityNotifyClients(AccessibleEvents.ValueChange, -1);
+            }
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance() => new ComboBoxAccessibleObject(this);
+
+        private sealed class ComboBoxAccessibleObject : ControlAccessibleObject
+        {
+            private readonly NikseComboBox _owner;
+
+            public ComboBoxAccessibleObject(NikseComboBox owner) : base(owner) => _owner = owner;
+
+            public override AccessibleRole Role => _owner.AccessibleRole == AccessibleRole.Default
+                ? AccessibleRole.ComboBox : _owner.AccessibleRole;
+
+            public override string Value => _owner.Text;
         }
 
         public override string Text
@@ -714,8 +732,6 @@ namespace Nikse.SubtitleEdit.Controls
 
         private bool _buttonLeftIsDown;
 
-        private int _mouseX;
-
         private readonly Timer _mouseLeaveTimer;
         private readonly Timer _listViewMouseLeaveTimer;
         private bool _hasItemsMouseOver;
@@ -1078,16 +1094,10 @@ namespace Nikse.SubtitleEdit.Controls
             var left = RightToLeft == RightToLeft.Yes ? 0 : Width - ButtonsWidth;
             var right = RightToLeft == RightToLeft.Yes ? ButtonsWidth : Width;
 
-            _mouseX = e.X;
-
-            if (_mouseX >= left && _mouseX <= right)
+            var mouseOverButton = e.X >= left && e.X < right;
+            if (_buttonDownActive != mouseOverButton)
             {
-                _buttonDownActive = true;
-                Invalidate();
-            }
-            else if (_buttonDownActive)
-            {
-                _buttonDownActive = false;
+                _buttonDownActive = mouseOverButton;
                 Invalidate();
             }
 

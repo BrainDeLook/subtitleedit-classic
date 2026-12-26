@@ -1,9 +1,9 @@
 using System;
-using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Logic;
 
 namespace Nikse.SubtitleEdit.Forms.Tts
@@ -11,11 +11,29 @@ namespace Nikse.SubtitleEdit.Forms.Tts
     public sealed partial class TextToSpeech
     {
         private Button _piperImportButton;
+        private Button _piperUpdateButton;
+
+        private bool DownloadCurrentPiper()
+        {
+            using var form = new PiperDownload("Piper " + ClassicPiperRuntime.Version)
+            {
+                AutoClose = true,
+                PiperPath = ClassicPiperVoices.Folder,
+            };
+            var installed = form.ShowDialog(this) == DialogResult.OK;
+            UpdatePiperImportButton(TextToSpeechEngineId.Piper);
+            return installed;
+        }
+
         private void UpdatePiperImportButton(TextToSpeechEngineId engine)
         {
             if (_piperImportButton != null)
             {
                 _piperImportButton.Visible = engine == TextToSpeechEngineId.Piper;
+            }
+            if (_piperUpdateButton != null)
+            {
+                _piperUpdateButton.Visible = false;
             }
             if (engine != TextToSpeechEngineId.Piper) return;
             if (_piperImportButton == null)
@@ -24,8 +42,25 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                 _piperImportButton.Click += async (s, e) => await ImportPiperVoice(); groupBoxSettings.Controls.Add(_piperImportButton);
             }
             buttonTestVoice.Width = Math.Min(150, Math.Max(90, nikseComboBoxVoice.Width / 2 - 6));
-            _piperImportButton.SetBounds(buttonTestVoice.Right + 6, buttonTestVoice.Top, Math.Max(80, nikseComboBoxVoice.Right - buttonTestVoice.Right - 6), buttonTestVoice.Height);
+            var showUpdate = Configuration.IsRunningOnWindows && !ClassicPiperRuntime.CurrentVersionInstalled(ClassicPiperVoices.Folder);
+            var available = Math.Max(80, nikseComboBoxVoice.Right - buttonTestVoice.Right - 6);
+            _piperImportButton.SetBounds(buttonTestVoice.Right + 6, buttonTestVoice.Top, showUpdate ? (available - 5) / 2 : available, buttonTestVoice.Height);
             _piperImportButton.Visible = true;
+            if (!showUpdate) return;
+            if (_piperUpdateButton == null)
+            {
+                _piperUpdateButton = new Button
+                {
+                    Name = "buttonUpdatePiper",
+                    Text = CL("Piper " + ClassicPiperRuntime.Version + "…", "Piper " + ClassicPiperRuntime.Version + "…"),
+                    AccessibleName = CL("Скачать или обновить Piper", "Download or update Piper"),
+                };
+                _piperUpdateButton.Click += (s, e) => DownloadCurrentPiper();
+                groupBoxSettings.Controls.Add(_piperUpdateButton);
+            }
+            _piperUpdateButton.SetBounds(_piperImportButton.Right + 5, buttonTestVoice.Top,
+                available - _piperImportButton.Width - 5, buttonTestVoice.Height);
+            _piperUpdateButton.Visible = true;
         }
         private async Task ImportPiperVoice()
         {

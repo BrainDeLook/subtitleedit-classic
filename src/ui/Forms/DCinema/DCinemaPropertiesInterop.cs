@@ -127,9 +127,7 @@ namespace Nikse.SubtitleEdit.Forms.DCinema
 
         private void buttonGenerateID_Click(object sender, EventArgs e)
         {
-            Core.SubtitleFormats.DCinemaInterop.GenerateId();
-            var hex = Guid.NewGuid().ToString().RemoveChar('-');
-            textBoxSubtitleID.Text = hex.Insert(8, "-").Insert(13, "-").Insert(18, "-").Insert(23, "-");
+            textBoxSubtitleID.Text = Core.SubtitleFormats.DCinemaInterop.GenerateId();
         }
 
         private void buttonFontColor_Click(object sender, EventArgs e)

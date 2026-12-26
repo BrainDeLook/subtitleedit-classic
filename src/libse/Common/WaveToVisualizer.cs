@@ -5,7 +5,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Threading.Tasks;
 using System.Xml;
 
 namespace Nikse.SubtitleEdit.Core.Common
@@ -367,7 +366,9 @@ namespace Nikse.SubtitleEdit.Core.Common
             if (videoFileName != null && (videoFileName.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                                           videoFileName.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
             {
-                return Path.Combine(dir, $"{MovieHasher.GenerateHashFromString(videoFileName)}.wav");
+                var prefix = Configuration.Settings.General.FFmpegUseCenterChannelOnly ? "fc-" : string.Empty;
+                var suffix = trackNumber > 0 ? "-" + trackNumber : string.Empty;
+                return Path.Combine(dir, prefix + MovieHasher.GenerateHashFromString(videoFileName) + suffix + ".wav");
             }
 
             if (!Directory.Exists(dir))
@@ -376,25 +377,19 @@ namespace Nikse.SubtitleEdit.Core.Common
             }
 
             var hash = MovieHasher.GenerateHash(videoFileName);
-
-            string wavePeakName;
-            if (trackNumber > 0 || Directory.GetFiles(dir, "-*.wav").Length == 0)
+            var offset = MediaTimeline.ForFile(videoFileName).OffsetMilliseconds;
+            if (Configuration.Settings.General.FFmpegUseCenterChannelOnly)
             {
-                wavePeakName = $"{hash}-{trackNumber}.wav";
+                var timeline = offset > 0 ? "-pts" + offset : string.Empty;
+                return Path.Combine(dir, "fc-" + hash + timeline + "-" + trackNumber + ".wav");
             }
-            else
-            {
-                wavePeakName = $"{hash}.wav";
-                if (!File.Exists(Path.Combine(dir, wavePeakName)))
-                {
-                    var fileNames = Directory.GetFiles(dir, hash + "-*.wav");
-                    if (fileNames.Length > 0)
-                    {
-                        return fileNames.OrderBy(p => p).First();
-                    }
-                }
-            }
+            if (offset > 0) return Path.Combine(dir, hash + "-pts" + offset + "-" + trackNumber + ".wav");
 
+            var wavePeakName = $"{hash}-{trackNumber}.wav";
+            if (trackNumber == 0 && !File.Exists(Path.Combine(dir, wavePeakName)) && File.Exists(Path.Combine(dir, hash + ".wav")))
+            {
+                wavePeakName = hash + ".wav";
+            }
             return Path.Combine(dir, wavePeakName);
         }
 
@@ -792,7 +787,8 @@ namespace Nikse.SubtitleEdit.Core.Common
 
         //////////////////////////////////////// SPECTRUM ///////////////////////////////////////////////////////////
 
-        public SpectrogramData GenerateSpectrogram(int delayInMilliseconds, string spectrogramDirectory)
+        public SpectrogramData GenerateSpectrogram(int delayInMilliseconds, string spectrogramDirectory,
+            string appearance = null, System.Threading.CancellationToken cancellationToken = default)
         {
             const int fftSize = 256; // image height = fft size / 2
             const int imageWidth = 1024;
@@ -803,9 +799,9 @@ namespace Nikse.SubtitleEdit.Core.Common
             delaySampleCount = Math.Max(delaySampleCount, 0);
 
             var images = new List<Bitmap>();
-            var drawer = new SpectrogramDrawer(fftSize);
+            var sampleDuration = (double)fftSize / Header.SampleRate;
+            var drawer = new SpectrogramDrawer(fftSize, appearance ?? Configuration.Settings.VideoControls.SpectrogramAppearance, sampleDuration);
             var readSampleDataValue = GetSampleDataReader();
-            Task saveImageTask = null;
             double sampleAndChannelScale = GetSampleAndChannelScale();
             long fileSampleCount = Header.LengthInSamples;
             long fileSampleOffset = -delaySampleCount;
@@ -826,6 +822,11 @@ namespace Nikse.SubtitleEdit.Core.Common
 
             for (int iChunk = 0; iChunk < chunkCount; iChunk++)
             {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    foreach (var image in images) image.Dispose();
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
                 // calculate padding at the beginning (for positive delays)
                 int startPaddingSampleCount = 0;
                 if (fileSampleOffset < 0)
@@ -880,23 +881,13 @@ namespace Nikse.SubtitleEdit.Core.Common
                 Bitmap bmp = drawer.Draw(chunkSamples);
                 images.Add(bmp);
 
-                // wait for previous image to finish saving
-                saveImageTask?.Wait();
-
                 // save image
                 string imagePath = Path.Combine(spectrogramDirectory, iChunk + ".gif");
-                saveImageTask = Task.Factory.StartNew(() =>
-                {
-                    bmp.Save(imagePath, System.Drawing.Imaging.ImageFormat.Gif);
-                });
+                bmp.Save(imagePath, System.Drawing.Imaging.ImageFormat.Gif);
             }
-
-            // wait for last image to finish saving
-            saveImageTask?.Wait();
 
             var doc = new XmlDocument();
             var culture = CultureInfo.InvariantCulture;
-            double sampleDuration = (double)fftSize / Header.SampleRate;
             doc.LoadXml("<SpectrogramInfo><SampleDuration/><NFFT/><ImageWidth/><SecondsPerImage/></SpectrogramInfo>");
             doc.DocumentElement.SelectSingleNode("SampleDuration").InnerText = sampleDuration.ToString(culture);
             doc.DocumentElement.SelectSingleNode("NFFT").InnerText = fftSize.ToString(culture);
@@ -920,8 +911,15 @@ namespace Nikse.SubtitleEdit.Core.Common
             private readonly double[] _window;
             private readonly double[] _magnitude1;
             private readonly double[] _magnitude2;
+            private readonly ClassicSpectrogramStyles _styledSpectrum;
+            private readonly Func<double, int> _mapMagnitude;
+            public const string HarmonicTraces = ClassicSpectrogramStyles.HarmonicTraces;
+            public const string MelBands = ClassicSpectrogramStyles.MelBands;
 
-            public static string GetSpectrogramFolder(string videoFileName, int trackNumber = 0)
+            public static bool HasCachedSpectrogram(string folder) =>
+                File.Exists(Path.Combine(folder, "Info.xml")) && File.Exists(Path.Combine(folder, "0.gif"));
+
+            public static string GetSpectrogramFolder(string videoFileName, int trackNumber = 0, string appearance = null)
             {
                 if (trackNumber < 0)
                 {
@@ -929,6 +927,7 @@ namespace Nikse.SubtitleEdit.Core.Common
                 }
 
                 var dir = Configuration.SpectrogramsDirectory.TrimEnd(Path.DirectorySeparatorChar);
+                var styleSuffix = ClassicSpectrogramStyles.CacheSuffix(appearance ?? Configuration.Settings.VideoControls.SpectrogramAppearance);
                 if (!Directory.Exists(dir))
                 {
                     Directory.CreateDirectory(dir);
@@ -937,28 +936,48 @@ namespace Nikse.SubtitleEdit.Core.Common
                 if (videoFileName != null && (videoFileName.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                                               videoFileName.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
                 {
-                    return Path.Combine(dir, $"{MovieHasher.GenerateHashFromString(videoFileName)}.wav");
+                    return GetPeakWaveFileName(videoFileName, trackNumber) + styleSuffix;
                 }
 
+                var offset = MediaTimeline.ForFile(videoFileName).OffsetMilliseconds;
+                var hash = MovieHasher.GenerateHash(videoFileName);
+                if (Configuration.Settings.General.FFmpegUseCenterChannelOnly)
+                {
+                    var timeline = offset > 0 ? "-pts" + offset : string.Empty;
+                    return Path.Combine(dir, "fc-" + hash + timeline + "-" + trackNumber + styleSuffix);
+                }
+                if (offset > 0) return Path.Combine(dir, hash + "-pts" + offset + "-" + trackNumber + styleSuffix);
                 string spectrogramFolder;
                 if (trackNumber > 0)
                 {
-                    spectrogramFolder = MovieHasher.GenerateHash(videoFileName) + "-" + trackNumber;
+                    spectrogramFolder = hash + "-" + trackNumber;
                 }
                 else
                 {
-                    spectrogramFolder = MovieHasher.GenerateHash(videoFileName);
+                    spectrogramFolder = hash;
                 }
 
-                return Path.Combine(dir, spectrogramFolder);
+                return Path.Combine(dir, spectrogramFolder + styleSuffix);
             }
 
-            public SpectrogramDrawer(int nfft)
+            public SpectrogramDrawer(int nfft) : this(nfft, Configuration.Settings.VideoControls.SpectrogramAppearance, nfft / 16000.0)
+            {
+            }
+
+            public SpectrogramDrawer(int nfft, string appearance, double secondsPerColumn)
             {
                 _nfft = nfft;
                 _mapper = new MagnitudeToIndexMapper(100.0, MagnitudeIndexRange - 1);
+                _mapMagnitude = _mapper.Map;
                 _fft = new RealFFT(nfft);
-                _palette = GeneratePalette();
+                if (appearance == HarmonicTraces || appearance == MelBands)
+                {
+                    _styledSpectrum = new ClassicSpectrogramStyles(appearance, nfft / 2, secondsPerColumn);
+                }
+                else
+                {
+                    _palette = GeneratePalette(appearance);
+                }
                 _segment = new double[nfft];
                 _window = CreateRaisedCosineWindow(nfft);
                 _magnitude1 = new double[nfft / 2];
@@ -975,8 +994,9 @@ namespace Nikse.SubtitleEdit.Core.Common
             {
                 int width = samples.Length / _nfft;
                 int height = _nfft / 2;
-                var bmp = new FastBitmap(new Bitmap(width, height));
-                bmp.LockImage();
+                var levels = _styledSpectrum?.CreateLevels(width);
+                var bmp = levels == null ? new FastBitmap(new Bitmap(width, height)) : null;
+                bmp?.LockImage();
                 for (int x = 0; x < width; x++)
                 {
                     // process 2 segments offset by -1/4 and 1/4 fft size, resulting in 1/2 fft size
@@ -984,15 +1004,20 @@ namespace Nikse.SubtitleEdit.Core.Common
                     ProcessSegment(samples, (x * _nfft) - (x > 0 ? _nfft / 4 : 0), _magnitude1);
                     ProcessSegment(samples, (x * _nfft) + (x < width - 1 ? _nfft / 4 : 0), _magnitude2);
 
-                    // draw
+                    if (levels != null)
+                    {
+                        _styledSpectrum.AddColumn(levels, width, x, _magnitude1, _magnitude2, _mapMagnitude);
+                        continue;
+                    }
+
                     for (int y = 0; y < height; y++)
                     {
                         int colorIndex = _mapper.Map((_magnitude1[y] + _magnitude2[y]) / 2.0);
                         bmp.SetPixel(x, height - y - 1, _palette[colorIndex]);
                     }
                 }
-                bmp.UnlockImage();
-                return bmp.GetBitmap();
+                bmp?.UnlockImage();
+                return levels != null ? _styledSpectrum.Draw(levels, width) : bmp.GetBitmap();
             }
 
             private void ProcessSegment(double[] samples, int offset, double[] magnitude)
@@ -1036,21 +1061,21 @@ namespace Nikse.SubtitleEdit.Core.Common
                 return a * a + b * b;
             }
 
-            private static FastBitmap.PixelData[] GeneratePalette()
+            private static FastBitmap.PixelData[] GeneratePalette(string appearance)
             {
                 var palette = new FastBitmap.PixelData[MagnitudeIndexRange];
-                if (Configuration.Settings.VideoControls.SpectrogramAppearance == "Classic")
+                if (appearance == "Classic")
                 {
                     for (int colorIndex = 0; colorIndex < MagnitudeIndexRange; colorIndex++)
                     {
                         palette[colorIndex] = new FastBitmap.PixelData(PaletteValue(colorIndex, MagnitudeIndexRange));
                     }
                 }
-                else if (Configuration.Settings.VideoControls.SpectrogramAppearance == "Heat")
+                else if (appearance == "Heat")
                 {
                     palette = FastBitmap.ConvertByteArrayToPixelData(Properties.Resources.Heat_Image);
                 }
-                else if (Configuration.Settings.VideoControls.SpectrogramAppearance == "Cyan to orange")
+                else if (appearance == "Cyan to orange")
                 {
                     palette = FastBitmap.ConvertByteArrayToPixelData(Properties.Resources.cyan_to_orange_Image);
                 }

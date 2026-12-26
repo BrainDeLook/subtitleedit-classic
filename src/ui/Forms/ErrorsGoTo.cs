@@ -29,6 +29,15 @@ namespace Nikse.SubtitleEdit.Forms
             _subtitle = new Subtitle(subtitle);
 
             ListErrors(subtitle);
+            var copy = new Button
+            {
+                Text = LanguageSettings.Current.Main.Menu.ContextMenu.Copy,
+                Anchor = buttonExport.Anchor, Size = buttonExport.Size,
+                Left = buttonExport.Left - buttonExport.Width - 6, Top = buttonExport.Top
+            };
+            copy.Click += (_, _) => Clipboard.SetText(ReportExport.ToTabSeparated(BuildReport()));
+            Controls.Add(copy);
+            copy.Enabled = buttonExport.Enabled = listViewErrors.Items.Count > 0;
 
             UiUtil.FixLargeFonts(this, buttonOK);
         }
@@ -37,9 +46,10 @@ namespace Nikse.SubtitleEdit.Forms
         {
             listViewErrors.BeginUpdate();
             listViewErrors.Items.Clear();
-            foreach (var p in _subtitle.Paragraphs)
+            for (var index = 0; index < _subtitle.Paragraphs.Count; index++)
             {
-                var errors = GetErrors(p, _subtitle.Paragraphs.IndexOf(p), subtitle.Paragraphs);
+                var p = _subtitle.Paragraphs[index];
+                var errors = GetErrors(p, index, subtitle.Paragraphs);
 
                 p.Bookmark = string.Empty;
                 if (errors.Count > 0)
@@ -203,26 +213,32 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void buttonExport_Click(object sender, EventArgs e)
         {
-            ExportErrorsAsCsv(_subtitle, this);
+            using var save = new SaveFileDialog { Filter = "CSV|*.csv|Excel|*.xlsx|HTML|*.html|TXT|*.txt" };
+            if (save.ShowDialog(this) != DialogResult.OK) return;
+            var report = BuildReport();
+            switch (Path.GetExtension(save.FileName).ToLowerInvariant())
+            {
+                case ".xlsx": File.WriteAllBytes(save.FileName, ReportExport.ToXlsx(report)); break;
+                case ".html": File.WriteAllText(save.FileName, ReportExport.ToHtml(report)); break;
+                case ".txt": File.WriteAllText(save.FileName, ReportExport.ToPlainText(report)); break;
+                default: File.WriteAllLines(save.FileName, ErrorLines().Select(MakeParagraphCsvLine), Encoding.UTF8); break;
+            }
         }
 
-        public static void ExportErrorsAsCsv(Subtitle subtitle, Form form)
+        private IEnumerable<Paragraph> ErrorLines() => listViewErrors.Items.Cast<ListViewItem>().Select(item => (Paragraph)item.Tag);
+
+        private ReportExportData BuildReport()
         {
-            using (var saveDialog = new SaveFileDialog { FileName = string.Empty, Filter = "CSV|*.csv" })
+            var rows = ErrorLines().Select(p => new ReportExportRow
             {
-                if (saveDialog.ShowDialog(form) != DialogResult.OK)
-                {
-                    return;
-                }
-
-                var sb = new StringBuilder();
-                foreach (var p in subtitle.Paragraphs.Where(p => p.Bookmark != null))
-                {
-                    sb.AppendLine(MakeParagraphCsvLine(p));
-                }
-
-                File.WriteAllText(saveDialog.FileName, sb.ToString(), Encoding.UTF8);
-            }
+                Number = p.Number, Show = p.StartTime.ToDisplayString(), Hide = p.EndTime.ToDisplayString(),
+                Text = p.Text, Category = p.Duration.ToShortDisplayString(), Detail = p.Bookmark, ChipId = "errors", Color = "#b55316"
+            }).ToArray();
+            return new ReportExportData
+            {
+                Title = Text, Summary = labelCount.Text, CategoryHeader = LanguageSettings.Current.General.Duration, DetailHeader = LanguageSettings.Current.Main.Errors,
+                AllLabel = Text, AllColor = "#2276bc", Rows = rows
+            };
         }
 
         private static string MakeParagraphCsvLine(Paragraph paragraph)

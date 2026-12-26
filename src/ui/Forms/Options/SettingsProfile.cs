@@ -1,4 +1,5 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+﻿using Nikse.SubtitleEdit.Core.SubtitleFormats;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Enums;
 using Nikse.SubtitleEdit.Logic;
 using System;
@@ -73,6 +74,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
             comboBoxMergeShortLineLength.EndUpdate();
             RulesProfiles = rulesProfiles;
             ShowRulesProfiles(rulesProfiles.FirstOrDefault(p => p.Name == name), true);
+            listViewProfiles.KeyDown += (sender, args) => { if (args.KeyData == Keys.Delete && listViewProfiles.SelectedIndices.Count > 0) { buttonRemove_Click(sender, args); args.SuppressKeyPress = true; } };
         }
 
         private void SetCpsLineLengthStyle(string cpsLineLengthStyle)
@@ -163,6 +165,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
         private void SettingsProfile_Shown(object sender, EventArgs e)
         {
             SettingsProfile_ResizeEnd(sender, e);
+            listViewProfiles.Focus();
         }
 
         private void buttonRemoveAll_Click(object sender, EventArgs e)
@@ -413,6 +416,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
                     {
                         profile.Name = name + "_" + Guid.NewGuid();
                     }
+                    profile.MinimumFramesBetweenLines ??= SubtitleFormat.MillisecondsToFrames(profile.MinimumMillisecondsBetweenLines);
                     RulesProfiles.Add(profile);
                     ShowRulesProfiles(profile, false);
                 }

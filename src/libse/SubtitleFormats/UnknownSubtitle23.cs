@@ -61,12 +61,12 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         {
             _errorCount = 0;
             var sb = new StringBuilder();
-            foreach (string line in lines)
+            if (!StartsWithRtfHeader(lines))
             {
-                sb.AppendLine(line);
+                return;
             }
 
-            string rtf = sb.ToString().Trim();
+            string rtf = JoinLinesTrimmed(lines);
             if (!rtf.StartsWith("{\\rtf", StringComparison.Ordinal))
             {
                 return;
@@ -105,8 +105,10 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 {
                     sb.AppendLine(s.Trim());
                 }
-                else if (!string.IsNullOrWhiteSpace(s))
+                else if (subtitle.Paragraphs.Count > 0 && !string.IsNullOrWhiteSpace(s))
                 {
+                    // lines before the first time code are the file header (ToText writes a dozen of
+                    // them) - counting those as errors rejected every file with fewer cues than header lines
                     _errorCount++;
                 }
             }

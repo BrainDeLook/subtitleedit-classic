@@ -7,6 +7,22 @@ namespace Nikse.SubtitleEdit.Core.Settings
 {
     public class SubtitleSettings
     {
+        public const string DefaultDvdStudioProHeader = @"$VertAlign          =   Bottom
+$Bold               =   FALSE
+$Underlined         =   FALSE
+$Italic             =   FALSE
+$XOffset                =   0
+$YOffset                =   -5
+$TextContrast           =   15
+$Outline1Contrast           =   15
+$Outline2Contrast           =   13
+$BackgroundContrast     =   0
+$ForceDisplay           =   FALSE
+$FadeIn             =   0
+$FadeOut                =   0
+$HorzAlign          =   Center
+";
+
         public List<AssaStorageCategory> AssaStyleStorageCategories { get; set; }
         public List<string> AssaOverrideTagHistory { get; set; }
         public bool AssaResolutionAutoNew { get; set; }
@@ -56,9 +72,27 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public int PacVerticalCenter { get; set; }
         public int PacVerticalBottom { get; set; }
 
-        public string DvdStudioProHeader { get; set; }
+        private string _dvdStudioProHeader;
+        public string DvdStudioProHeader
+        {
+            get => _dvdStudioProHeader;
+            set
+            {
+                var header = string.IsNullOrWhiteSpace(value) ? DefaultDvdStudioProHeader : value;
+                _dvdStudioProHeader = string.Join(Environment.NewLine, header.TrimEnd().SplitToLines()) + Environment.NewLine;
+            }
+        }
 
         public string TmpegEncXmlFontName { get; set; }
+        public string TmpegEncXmlOffsetX { get; set; } = "0.001";
+        public string TmpegEncXmlOffsetY { get; set; } = "0.001";
+        public int DvbTeletextPage { get; set; } = 888;
+        public string DvbTeletextLanguage { get; set; } = "eng";
+        public bool DvbTeletextHearingImpaired { get; set; }
+        public string RosettaLanguage { get; set; } = "";
+        public string RosettaLineHeight { get; set; } = "125%";
+        public string RosettaFontSize { get; set; } = "5.3rh";
+        public bool TmpegEncXmlBold { get; set; }
         public string TmpegEncXmlFontHeight { get; set; }
         public string TmpegEncXmlPosition { get; set; }
 
@@ -94,6 +128,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
         public bool WebVttUseXTimestampMap { get; set; }
         public bool WebVttUseMultipleXTimestampMap { get; set; }
         public bool WebVttMergeLinesWithSameText { get; set; }
+        public bool WebVttMergeCuesWithIdenticalTimeCodes { get; set; }
         public bool WebVttDoNoMergeTags { get; set; }
         public long WebVttTimescale { get; set; }
         public string WebVttCueAn1 { get; set; }
@@ -139,24 +174,10 @@ namespace Nikse.SubtitleEdit.Core.Settings
             PacVerticalCenter = 6;
             PacVerticalBottom = 11;
 
-            DvdStudioProHeader = @"$VertAlign          =   Bottom
-$Bold               =   FALSE
-$Underlined         =   FALSE
-$Italic             =   FALSE
-$XOffset                =   0
-$YOffset                =   -5
-$TextContrast           =   15
-$Outline1Contrast           =   15
-$Outline2Contrast           =   13
-$BackgroundContrast     =   0
-$ForceDisplay           =   FALSE
-$FadeIn             =   0
-$FadeOut                =   0
-$HorzAlign          =   Center
-";
+            DvdStudioProHeader = DefaultDvdStudioProHeader;
 
             TmpegEncXmlFontName = "Tahoma";
-            TmpegEncXmlFontHeight = "0.069";
+            TmpegEncXmlFontHeight = "0.067";
             TmpegEncXmlPosition = "23";
 
             SamiDisplayTwoClassesAsTwoSubtitles = true;

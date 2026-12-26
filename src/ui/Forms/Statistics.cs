@@ -1,4 +1,4 @@
-using Nikse.SubtitleEdit.Core.Common;
+﻿using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Logic;
 using System;
@@ -101,12 +101,12 @@ https://github.com/SubtitleEdit/subtitleedit
             }
 
             var allText = new StringBuilder();
-            int minimumLineLength = 99999999;
-            int maximumLineLength = 0;
-            long totalLineLength = 0;
-            int minimumSingleLineLength = 99999999;
-            int maximumSingleLineLength = 0;
-            long totalSingleLineLength = 0;
+            double minimumLineLength = 99999999;
+            double maximumLineLength = 0;
+            double totalLineLength = 0;
+            double minimumSingleLineLength = 99999999;
+            double maximumSingleLineLength = 0;
+            double totalSingleLineLength = 0;
             long totalSingleLines = 0;
             int minimumSingleLineWidth = 99999999;
             int maximumSingleLineWidth = 0;
@@ -239,7 +239,7 @@ https://github.com/SubtitleEdit/subtitleedit
 
             sb.AppendLine(string.Format(_l.NumberOfLinesX, _subtitle.Paragraphs.Count));
             sb.AppendLine(string.Format(_l.LengthInFormatXinCharactersY, _format.FriendlyName, sourceLength));
-            sb.AppendLine(string.Format(_l.NumberOfCharactersInTextOnly, allText.ToString().CountCharacters(false)));
+            sb.AppendLine(string.Format(_l.NumberOfCharactersInTextOnly, allText.ToString().CountCharacters(false).ToString("#,##0.#", CultureInfo.CurrentCulture)));
             sb.AppendLine(string.Format(_l.TotalDuration, new TimeCode(totalDuration).ToDisplayString()));
             sb.AppendLine(string.Format(_l.TotalCharsPerSecond, totalDuration>0?(double)allText.ToString().CountCharacters(true) / (totalDuration / TimeCode.BaseUnit):0));
             sb.AppendLine(string.Format(_l.TotalWords, _totalWords));
@@ -249,14 +249,14 @@ https://github.com/SubtitleEdit/subtitleedit
             sb.AppendLine(string.Format(_l.NumberOfFontTags, Utilities.CountTagInText(allTextToLower, "<font ")));
             sb.AppendLine(string.Format(_l.NumberOfAlignmentTags, Utilities.CountTagInText(allTextToLower, "{\\an")));
             sb.AppendLine();
-            sb.AppendLine(string.Format(_l.LineLengthMinimum, minimumLineLength) + " (" + GetIndicesWithLength(minimumLineLength) + ")");
-            sb.AppendLine(string.Format(_l.LineLengthMaximum, maximumLineLength) + " (" + GetIndicesWithLength(maximumLineLength) + ")");
+            sb.AppendLine(string.Format(_l.LineLengthMinimum, minimumLineLength.ToString("#,##0.#", CultureInfo.CurrentCulture)) + " (" + GetIndicesWithLength(minimumLineLength) + ")");
+            sb.AppendLine(string.Format(_l.LineLengthMaximum, maximumLineLength.ToString("#,##0.#", CultureInfo.CurrentCulture)) + " (" + GetIndicesWithLength(maximumLineLength) + ")");
             sb.AppendLine(string.Format(_l.LineLengthAverage, (double)totalLineLength / _subtitle.Paragraphs.Count));
             sb.AppendLine();
             sb.AppendLine(string.Format(_l.LinesPerSubtitleAverage, (double)totalSingleLines / _subtitle.Paragraphs.Count));
             sb.AppendLine();
-            sb.AppendLine(string.Format(_l.SingleLineLengthMinimum, minimumSingleLineLength) + " (" + GetIndicesWithSingleLineLength(minimumSingleLineLength) + ")");
-            sb.AppendLine(string.Format(_l.SingleLineLengthMaximum, maximumSingleLineLength) + " (" + GetIndicesWithSingleLineLength(maximumSingleLineLength) + ")");
+            sb.AppendLine(string.Format(_l.SingleLineLengthMinimum, minimumSingleLineLength.ToString("#,##0.#", CultureInfo.CurrentCulture)) + " (" + GetIndicesWithSingleLineLength(minimumSingleLineLength) + ")");
+            sb.AppendLine(string.Format(_l.SingleLineLengthMaximum, maximumSingleLineLength.ToString("#,##0.#", CultureInfo.CurrentCulture)) + " (" + GetIndicesWithSingleLineLength(maximumSingleLineLength) + ")");
             sb.AppendLine(string.Format(_l.SingleLineLengthAverage, (double)totalSingleLineLength / Math.Max(1,totalSingleLines)));
             sb.AppendLine();
             sb.AppendLine(string.Format(_l.SingleLineLengthExceedingMaximum, Configuration.Settings.General.SubtitleLineMaximumLength, aboveMaximumLineLengthCount, ((double)aboveMaximumLineLengthCount / Math.Max(1,totalSingleLines)) * 100.0));
@@ -306,14 +306,14 @@ https://github.com/SubtitleEdit/subtitleedit
             _general = sb.ToString().Trim();
         }
 
-        private static int GetLineLength(Paragraph p)
+        private static double GetLineLength(Paragraph p)
         {
-            return p.Text.Replace(Environment.NewLine, string.Empty).CountCharacters(Configuration.Settings.General.CpsLineLengthStrategy, false);
+            return (double)p.Text.Replace(Environment.NewLine, string.Empty).CountCharacters(false);
         }
 
-        private static int GetSingleLineLength(string s)
+        private static double GetSingleLineLength(string s)
         {
-            return s.CountCharacters(Configuration.Settings.General.CpsLineLengthStrategy, false);
+            return (double)s.CountCharacters(false);
         }
 
         private static int GetSingleLineWidth(string s)
@@ -404,7 +404,7 @@ https://github.com/SubtitleEdit/subtitleedit
             return string.Join(", ", indices);
         }
 
-        private string GetIndicesWithLength(int length)
+        private string GetIndicesWithLength(double length)
         {
             var indices = new List<string>();
             for (var i = 0; i < _subtitle.Paragraphs.Count; i++)
@@ -423,7 +423,7 @@ https://github.com/SubtitleEdit/subtitleedit
             return string.Join(", ", indices);
         }
 
-        private string GetIndicesWithSingleLineLength(int length)
+        private string GetIndicesWithSingleLineLength(double length)
         {
             var indices = new List<string>();
             for (var i = 0; i < _subtitle.Paragraphs.Count; i++)

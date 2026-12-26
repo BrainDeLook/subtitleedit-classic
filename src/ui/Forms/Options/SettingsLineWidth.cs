@@ -45,7 +45,9 @@ namespace Nikse.SubtitleEdit.Forms.Options
 
             numericUpDownMaxLineWidth.Left = labelMaximumLineWidth.Left + labelMaximumLineWidth.Width + 6;
             labelPixelsSuffix.Left = numericUpDownMaxLineWidth.Left + numericUpDownMaxLineWidth.Width + 6;
-            checkBoxMeasureFontBold.Left = numericUpDownMeasureFontSize.Left + numericUpDownMeasureFontSize.Width + 6;
+            var boldWidth = checkBoxMeasureFontBold.GetPreferredSize(System.Drawing.Size.Empty).Width;
+            checkBoxMeasureFontBold.Left = ClientSize.Width - boldWidth - 12;
+            numericUpDownMeasureFontSize.Left = checkBoxMeasureFontBold.Left - numericUpDownMeasureFontSize.Width - 6;
             comboBoxMeasureFontName.Left = numericUpDownMaxLineWidth.Left;
             comboBoxMeasureFontName.Width = numericUpDownMeasureFontSize.Left - numericUpDownMaxLineWidth.Left - 6;
 

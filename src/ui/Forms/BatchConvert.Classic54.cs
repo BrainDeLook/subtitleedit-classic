@@ -28,6 +28,13 @@ namespace Nikse.SubtitleEdit.Forms
         panes.Controls.Add(groupBoxInput);
         Controls.Add(panes);
         panes.BringToFront();
+        var outputHeight = groupBoxOutput.Height;
+        divider.MinExtra = outputHeight;
+        panes.ClientSizeChanged += (sender, e) =>
+        {
+            var available = Math.Max(1, panes.ClientSize.Height - divider.Height - outputHeight);
+            if (groupBoxInput.Height > available) groupBoxInput.Height = available;
+        };
         _classicBatchActionItems=listViewConvertOptions.Items.Cast<ListViewItem>().ToList();
         var search=new TextBox{Name="classicBatchFunctionSearch",Left=listViewConvertOptions.Left,Top=listViewConvertOptions.Top,Width=Math.Max(80,listViewConvertOptions.Width-105),Anchor=AnchorStyles.Top|AnchorStyles.Left};
         var plugins=new Button{Name="classicBatchPlugins",Text=ClassicAssistedText.L("Плагины…","Plugins…"),Left=search.Right+5,Top=search.Top,Width=100,Height=24};

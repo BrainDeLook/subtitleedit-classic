@@ -25,6 +25,13 @@ namespace Nikse.SubtitleEdit.Forms
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            subtitleListView1.KeyDown += (s, e) =>
+            {
+                if (e.KeyData != Keys.Enter || subtitleListView1.SelectedIndices.Count == 0) return;
+                e.SuppressKeyPress = true;
+                ButtonOkClick(s, e);
+                DialogResult = DialogResult.OK;
+            };
             UiUtil.FixFonts(this);
             Icon = Properties.Resources.SEIcon;
 
@@ -168,7 +175,7 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 using (var goToLine = new GoToLine())
                 {
-                    goToLine.Initialize(1, subtitleListView1.Items.Count);
+                    goToLine.Initialize(subtitleListView1);
                     if (goToLine.ShowDialog(this) == DialogResult.OK)
                     {
                         subtitleListView1.SelectNone();
@@ -200,6 +207,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void SubtitleListView1MouseDoubleClick(object sender, MouseEventArgs e)
         {
+            if (e.Button != MouseButtons.Left || subtitleListView1.GetItemAt(e.X, e.Y) == null) return;
             ButtonOkClick(null, null);
             Close();
         }

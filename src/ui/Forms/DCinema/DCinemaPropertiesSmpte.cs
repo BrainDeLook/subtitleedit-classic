@@ -17,6 +17,9 @@ namespace Nikse.SubtitleEdit.Forms.DCinema
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            textBoxEditRate.Items.AddRange(DCinemaEditRate.StandardValues);
+            comboBoxTimeCodeRate.Items.Clear();
+            comboBoxTimeCodeRate.Items.AddRange(DCinemaEditRate.StandardTimeCodeRates);
             UiUtil.FixFonts(this);
 
             var l = LanguageSettings.Current.DCinemaProperties;
@@ -162,12 +165,18 @@ namespace Nikse.SubtitleEdit.Forms.DCinema
 
         private void buttonOK_Click_1(object sender, EventArgs e)
         {
+            if (!DCinemaEditRate.TryParse(textBoxEditRate.Text, out var numerator, out var denominator))
+            {
+                MessageBox.Show(this, ClassicLocalization.Text("EditRate: укажите два положительных целых числа, например 24 1.", "EditRate must contain two positive integers, for example 24 1."), Text);
+                textBoxEditRate.Focus();
+                return;
+            }
             var ss = Configuration.Settings.SubtitleSettings;
             ss.DCinemaAutoGenerateSubtitleId = checkBoxGenerateIdAuto.Checked;
             ss.CurrentDCinemaSubtitleId = textBoxSubtitleID.Text;
             ss.CurrentDCinemaMovieTitle = textBoxMovieTitle.Text;
             ss.CurrentDCinemaReelNumber = numericUpDownReelNumber.Value.ToString();
-            ss.CurrentDCinemaEditRate = textBoxEditRate.Text;
+            ss.CurrentDCinemaEditRate = numerator.ToString(CultureInfo.InvariantCulture) + " " + denominator.ToString(CultureInfo.InvariantCulture);
             ss.CurrentDCinemaTimeCodeRate = comboBoxTimeCodeRate.Text;
             ss.CurrentDCinemaStartTime = timeUpDownStartTime.TimeCode.ToHHMMSSFF();
             if (comboBoxLanguage.SelectedItem != null)

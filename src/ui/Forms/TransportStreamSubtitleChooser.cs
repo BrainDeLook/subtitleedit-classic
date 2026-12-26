@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace Nikse.SubtitleEdit.Forms
@@ -36,6 +37,7 @@ namespace Nikse.SubtitleEdit.Forms
         private TransportStreamParser _tsParser;
         private string _fileName;
         private ProgramMapTableParser _programMapTableParser;
+        private ListView _trackDetails;
 
         public TransportStreamSubtitleChooser()
         {
@@ -114,12 +116,35 @@ namespace Nikse.SubtitleEdit.Forms
                         IsTeletext = true,
                         Pid = program.Key,
                         PageNumber = kvp.Key,
+                        Language = language,
                         Srt = new SubRip().ToText(subtitle, null)
                     });
                 }
             }
 
-            listBoxTracks.SelectedIndex = 0;
+            listBoxTracks.Visible = false;
+            _trackDetails = new ListView { View = View.Details, FullRowSelect = true, HideSelection = false, Bounds = listBoxTracks.Bounds, Anchor = listBoxTracks.Anchor, MultiSelect = false, ContextMenuStrip = listBoxTracks.ContextMenuStrip };
+            _trackDetails.Columns.Add("PID", 60); _trackDetails.Columns.Add(LanguageSettings.Current.ChooseLanguage.Language, 110); _trackDetails.Columns.Add(ClassicEditor55Settings.L("Тип", "Type"), 100); _trackDetails.Columns.Add(ClassicEditor55Settings.L("Реплик", "Cues"), 60); _trackDetails.Columns.Add("Forced", 65);
+            foreach (StreamTrackItem track in listBoxTracks.Items)
+            {
+                var cues = track.IsTeletext ? new Subtitle() : null;
+                if (cues != null) { var lines = track.Srt.SplitToLines(); new SubRip().LoadSubtitle(cues, lines, ""); }
+                var dvb = track.IsTeletext ? null : tsParser.GetDvbSubtitles(track.Pid);
+                var row = new ListViewItem(track.Pid.ToString(CultureInfo.InvariantCulture)); row.SubItems.Add(track.Language); row.SubItems.Add(track.IsTeletext ? "Teletext " + track.PageNumber : "DVB"); row.SubItems.Add((cues?.Paragraphs.Count ?? dvb.Count).ToString(CultureInfo.InvariantCulture)); row.SubItems.Add(dvb != null && dvb.Any(p => p.IsForced) ? "✓" : ""); _trackDetails.Items.Add(row);
+            }
+            _trackDetails.SelectedIndexChanged += (sender, args) => { if (_trackDetails.SelectedIndices.Count > 0) listBoxTracks.SelectedIndex = _trackDetails.SelectedIndices[0]; };
+            _trackDetails.MouseDoubleClick += (sender, e) =>
+            {
+                if (e.Button == MouseButtons.Left && _trackDetails.GetItemAt(e.X, e.Y) != null) DialogResult = DialogResult.OK;
+            };
+            _trackDetails.KeyDown += (sender, e) =>
+            {
+                if (e.KeyData != Keys.Enter || _trackDetails.SelectedIndices.Count == 0) return;
+                e.SuppressKeyPress = true;
+                DialogResult = DialogResult.OK;
+            };
+            Controls.Add(_trackDetails); _trackDetails.BringToFront();
+            if (_trackDetails.Items.Count > 0) { _trackDetails.Items[0].Selected = true; listBoxTracks.SelectedIndex = 0; }
         }
 
         private void listBoxTracks_SelectedIndexChanged(object sender, EventArgs e)

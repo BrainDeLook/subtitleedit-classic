@@ -75,8 +75,9 @@ namespace Nikse.SubtitleEdit.Forms.Assa
             }
         }
 
-        private void listBoxHistory_DoubleClick(object sender, System.EventArgs e)
+        private void listBoxHistory_DoubleClick(object sender, System.Windows.Forms.MouseEventArgs e)
         {
+            if (e.Button != MouseButtons.Left || listBoxHistory.IndexFromPoint(e.Location) < 0) return;
             if (listBoxHistory.SelectedIndex != ListBox.NoMatches)
             {
                 buttonOK_Click(null, null);

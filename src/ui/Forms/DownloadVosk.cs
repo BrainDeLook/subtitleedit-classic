@@ -55,7 +55,7 @@ namespace Nikse.SubtitleEdit.Forms
 
         private string VoskUrl => "https://github.com/alphacep/vosk-api/releases/download/v0.3.42/vosk-win" + IntPtr.Size * 8 + "-0.3.42.zip?raw=true";
 
-        private void DownloadVosk_Shown(object sender, EventArgs e)
+        private async void DownloadVosk_Shown(object sender, EventArgs e)
         {
             try
             {
@@ -69,19 +69,13 @@ namespace Nikse.SubtitleEdit.Forms
                 {
                     var downloadTask = httpClient.DownloadAsync(VoskUrl, downloadStream, new Progress<float>((progress) =>
                     {
+                        if (IsDisposed || _cancellationTokenSource.IsCancellationRequested) return;
                         var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
                         labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + "  " + pct + "%";
                     }), _cancellationTokenSource.Token);
 
-                    while (!downloadTask.IsCompleted && !downloadTask.IsCanceled)
+                    if (!await DownloadDialog.WaitAsync(this, downloadTask, _cancellationTokenSource))
                     {
-                        Application.DoEvents();
-                    }
-
-                    if (downloadTask.IsCanceled)
-                    {
-                        DialogResult = DialogResult.Cancel;
-                        labelPleaseWait.Refresh();
                         return;
                     }
 

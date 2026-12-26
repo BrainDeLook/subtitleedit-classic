@@ -15,7 +15,7 @@ namespace Classic54Tests
 {
     public class OcrDelivery54Tests
     {
-        [Theory][InlineData("Latin", 2287)][InlineData("Cyrillic", 1631)]
+        [Theory][InlineData("Latin", 2371)][InlineData("Cyrillic", 1631)]
         public void StandardDatabaseAddsBundledGlyphsWithoutOverwritingTrainedData(string name, int bundledCount)
         {
             var folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "nocr-delivery-" + Guid.NewGuid().ToString("N"));

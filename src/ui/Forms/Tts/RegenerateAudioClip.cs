@@ -16,6 +16,8 @@ namespace Nikse.SubtitleEdit.Forms.Tts
         private readonly int _index;
         private LibMpvDynamic _libMpv;
         private TextToSpeech.TextToSpeechEngine _engine;
+        private TextBox _spokenText;
+        private Label _spokenTextLabel;
 
         public RegenerateAudioClip(TextToSpeech textToSpeech, Subtitle subtitle, int idx, TextToSpeech.TextToSpeechEngine engine)
         {
@@ -41,6 +43,8 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             UiUtil.FixLargeFonts(this, buttonCancel);
 
             TextBoxReGenerate.Text = subtitle.Paragraphs[idx].Text;
+            AddSpokenTextEditor(textToSpeech.SpokenTextOverride(subtitle.Paragraphs[idx]));
+            ActiveControl = TextBoxReGenerate;
             textToSpeech.SetCurrentVoices(nikseComboBoxVoice,subtitle.Paragraphs[idx]);
             buttonPlay.Enabled = false;
             nikseUpDownStability.Value = (int)Math.Round(Configuration.Settings.Tools.TextToSpeechElevenLabsStability * 100.0);
@@ -73,8 +77,31 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             labelSimilarity.Visible = false;
             nikseUpDownStability.Visible = false;
             nikseUpDownSimilarity.Visible = false;
-            TextBoxReGenerate.Height = buttonOK.Top - TextBoxReGenerate.Top - 10;
+            TextBoxReGenerate.Height = _spokenTextLabel.Top - TextBoxReGenerate.Top - 6;
             nikseUpDownSimilarity.Left = labelSimilarity.Right + 3;
+        }
+
+        private void AddSpokenTextEditor(string value)
+        {
+            var originalTextHeight = TextBoxReGenerate.Height;
+            var labelText = TextToSpeech.SessionLabel("Текст для озвучки (пустое поле использует субтитр)", "Spoken text (leave empty to use subtitle text)");
+            var extraHeight = 70;
+            ClientSize = new System.Drawing.Size(ClientSize.Width, ClientSize.Height + extraHeight);
+            MinimumSize = new System.Drawing.Size(MinimumSize.Width, MinimumSize.Height + extraHeight);
+            TextBoxReGenerate.Height = originalTextHeight;
+            _spokenTextLabel = new Label
+            {
+                AutoSize = true, Left = TextBoxReGenerate.Left, Top = TextBoxReGenerate.Bottom + 6,
+                Text = labelText, Anchor = AnchorStyles.Left | AnchorStyles.Bottom,
+            };
+            _spokenText = new TextBox
+            {
+                Name = "spokenTextInput", Left = TextBoxReGenerate.Left, Top = _spokenTextLabel.Top + 18,
+                Width = TextBoxReGenerate.Width, Height = 38, Text = value,
+                AccessibleName = labelText, Multiline = true, ScrollBars = ScrollBars.Vertical, TabIndex = 1,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
+            };
+            Controls.AddRange(new Control[] { _spokenTextLabel, _spokenText });
         }
 
         private async void buttonReGenerate_Click(object sender, EventArgs e)
@@ -95,6 +122,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
 
             var paragraph = _subtitle.Paragraphs[_index];
             paragraph.Text = TextBoxReGenerate.Text.Trim();
+            _textToSpeech.SetSpokenTextOverride(paragraph, _spokenText.Text);
 
             var next = _subtitle.GetParagraphOrDefault(_index + 1);
 
@@ -102,7 +130,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             {
                 Cursor = Cursors.WaitCursor;
                 buttonReGenerate.Enabled = false;
-                var fileNameAndSpeedFactor = await _textToSpeech.ReGenerateAudioAsync(paragraph, next, (nikseComboBoxVoice.SelectedItem as ClassicQwenReference)?.Id ?? nikseComboBoxVoice.Text);
+                var fileNameAndSpeedFactor = await _textToSpeech.ReGenerateAudioAsync(paragraph, next, nikseComboBoxVoice.SelectedItem is TextToSpeech.CloneFromVideoVoice ? TextToSpeech.CloneFromVideoVoiceId : (nikseComboBoxVoice.SelectedItem as ClassicQwenReference)?.Id ?? nikseComboBoxVoice.Text);
                 if (fileNameAndSpeedFactor != null)
                 {
                     FileNameAndSpeedFactor = fileNameAndSpeedFactor;
@@ -127,7 +155,9 @@ namespace Nikse.SubtitleEdit.Forms.Tts
 
         private void buttonOK_Click(object sender, EventArgs e)
         {
-            _subtitle.Paragraphs[_index].Text = TextBoxReGenerate.Text.Trim();
+            var paragraph = _subtitle.Paragraphs[_index];
+            paragraph.Text = TextBoxReGenerate.Text.Trim();
+            _textToSpeech.SetSpokenTextOverride(paragraph, _spokenText.Text);
 
             _libMpv?.Stop();
             DialogResult = DialogResult.OK;

@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Enums;
 using System;
 using System.Collections.Generic;
@@ -262,6 +262,10 @@ namespace Nikse.SubtitleEdit.Core.Settings
 
             // Recent files
             XmlNode node = doc.DocumentElement.SelectSingleNode("RecentFiles");
+            foreach (XmlNode video in node.SelectNodes("Videos/Video"))
+            {
+                if (!string.IsNullOrWhiteSpace(video.InnerText)) settings.RecentFiles.Videos.Add(video.InnerText);
+            }
             foreach (XmlNode listNode in node.SelectNodes("FileNames/FileName"))
             {
                 string firstVisibleIndex = "-1";
@@ -356,6 +360,8 @@ namespace Nikse.SubtitleEdit.Core.Settings
                     MaxNumberOfLines = Convert.ToInt32(maxNumberOfLines, CultureInfo.InvariantCulture),
                     MergeLinesShorterThan = Convert.ToInt32(mergeLinesShorterThan, CultureInfo.InvariantCulture),
                     MinimumMillisecondsBetweenLines = Convert.ToInt32(minimumMillisecondsBetweenLines, CultureInfo.InvariantCulture),
+                    MinimumFramesBetweenLines = int.TryParse(listNode.SelectSingleNode("MinimumFramesBetweenLines")?.InnerText,
+                        NumberStyles.None, CultureInfo.InvariantCulture, out var profileFrames) ? (int?)profileFrames : null,
                     DialogStyle = dialogStyle,
                     ContinuationStyle = continuationStyle
                 });
@@ -463,6 +469,48 @@ namespace Nikse.SubtitleEdit.Core.Settings
             if (subNode != null)
             {
                 settings.General.ShowToolbarSettings = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+
+            settings.General.ExtraCasingNames = node.SelectSingleNode("ExtraCasingNames")?.InnerText ?? string.Empty;
+            subNode = node.SelectSingleNode("ShowToolbarEncoding");
+            if (subNode != null)
+            {
+                settings.General.ShowToolbarEncoding = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+            subNode = node.SelectSingleNode("ShowToolbarLayout");
+            if (subNode != null)
+            {
+                settings.General.ShowToolbarLayout = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+            subNode = node.SelectSingleNode("ShowToolbarStyleManager");
+            if (subNode != null)
+            {
+                settings.General.ShowToolbarStyleManager = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+            subNode = node.SelectSingleNode("ShowToolbarAssProperties");
+            if (subNode != null)
+            {
+                settings.General.ShowToolbarAssProperties = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+            subNode = node.SelectSingleNode("ShowToolbarAttachments");
+            if (subNode != null)
+            {
+                settings.General.ShowToolbarAttachments = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+            subNode = node.SelectSingleNode("ShowToolbarMultipleReplace");
+            if (subNode != null)
+            {
+                settings.General.ShowToolbarMultipleReplace = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+            subNode = node.SelectSingleNode("ShowToolbarPointSync");
+            if (subNode != null)
+            {
+                settings.General.ShowToolbarPointSync = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+            subNode = node.SelectSingleNode("ShowToolbarFormat");
+            if (subNode != null)
+            {
+                settings.General.ShowToolbarFormat = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
             }
 
             subNode = node.SelectSingleNode("ShowToolbarHelp");
@@ -783,6 +831,12 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 settings.General.SubtitleMaximumDisplayMilliseconds = Convert.ToInt32(subNode.InnerText, CultureInfo.InvariantCulture);
             }
 
+            subNode = node.SelectSingleNode("MinimumFramesBetweenLines");
+            if (int.TryParse(subNode?.InnerText, NumberStyles.None, CultureInfo.InvariantCulture, out var frames))
+            {
+                settings.General.MinimumFramesBetweenLines = frames;
+            }
+
             subNode = node.SelectSingleNode("MinimumMillisecondsBetweenLines");
             if (subNode != null)
             {
@@ -1039,6 +1093,12 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 settings.General.SaveAsUseFileNameFrom = subNode.InnerText;
             }
 
+            subNode = node.SelectSingleNode(nameof(GeneralSettings.SaveAsAppendLanguageCode));
+            if (Enum.TryParse(subNode?.InnerText, out SaveAsLanguageAppendType mode) && Enum.IsDefined(typeof(SaveAsLanguageAppendType), mode))
+            {
+                settings.General.SaveAsAppendLanguageCode = mode;
+            }
+
             subNode = node.SelectSingleNode("UppercaseLetters");
             if (subNode != null)
             {
@@ -1123,6 +1183,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 settings.General.Undocked = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
             }
 
+            settings.General.UndockedSinglePanel = node.SelectSingleNode("UndockedSinglePanel")?.InnerText ?? string.Empty;
             subNode = node.SelectSingleNode("UndockedVideoPosition");
             if (subNode != null)
             {
@@ -1433,6 +1494,12 @@ namespace Nikse.SubtitleEdit.Core.Settings
             if (subNode != null)
             {
                 settings.General.MpvPreviewTextAlignment = subNode.InnerText;
+            }
+
+            subNode = node.SelectSingleNode("MpvPreviewTextMarginHorizontal");
+            if (int.TryParse(subNode?.InnerText, NumberStyles.None, CultureInfo.InvariantCulture, out var horizontalMargin))
+            {
+                settings.General.MpvPreviewTextMarginHorizontal = Math.Min(1000, horizontalMargin);
             }
 
             subNode = node.SelectSingleNode("MpvPreviewTextMarginVertical");
@@ -1769,6 +1836,11 @@ namespace Nikse.SubtitleEdit.Core.Settings
             {
                 settings.General.UseDarkTheme = Convert.ToBoolean(subNode.InnerText.Trim(), CultureInfo.InvariantCulture);
             }
+            subNode = node.SelectSingleNode("UseBrownForestTheme");
+            if (subNode != null)
+            {
+                settings.General.UseBrownForestTheme = Convert.ToBoolean(subNode.InnerText.Trim(), CultureInfo.InvariantCulture);
+            }
 
             subNode = node.SelectSingleNode("ToolbarIconTheme");
             if (subNode != null)
@@ -2072,6 +2144,10 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 settings.Tools.GoogleTranslateLastTargetLanguage = subNode.InnerText;
             }
 
+            if (int.TryParse(node.SelectSingleNode("AutoTranslateRetryCount")?.InnerText, out var translateRetries))
+                settings.Tools.AutoTranslateRetryCount = Math.Max(0, Math.Min(100, translateRetries));
+            if (int.TryParse(node.SelectSingleNode("AutoTranslateRetryDelaySeconds")?.InnerText, out var translateRetryDelay))
+                settings.Tools.AutoTranslateRetryDelaySeconds = Math.Max(0, Math.Min(3600, translateRetryDelay));
             subNode = node.SelectSingleNode("AutoTranslateKeepMusicLines");
             if (subNode != null) settings.Tools.AutoTranslateKeepMusicLines = Convert.ToBoolean(subNode.InnerText);
 
@@ -2440,6 +2516,16 @@ namespace Nikse.SubtitleEdit.Core.Settings
             {
                 settings.Tools.AutoTranslateStrategy = subNode.InnerText;
             }
+            subNode = node.SelectSingleNode("AutoTranslateShowDictionary");
+            if (subNode != null && bool.TryParse(subNode.InnerText, out var showTranslationDictionary))
+            {
+                settings.Tools.AutoTranslateShowDictionary = showTranslationDictionary;
+            }
+            subNode = node.SelectSingleNode("AutoTranslateUseDictionary");
+            if (subNode != null && bool.TryParse(subNode.InnerText, out var useTranslationDictionary))
+            {
+                settings.Tools.AutoTranslateUseDictionary = useTranslationDictionary;
+            }
 
             subNode = node.SelectSingleNode("GeminiProApiKey");
             if (subNode != null)
@@ -2541,6 +2627,12 @@ namespace Nikse.SubtitleEdit.Core.Settings
             if (subNode != null)
             {
                 settings.Tools.TextToSpeechPreview = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+
+            subNode = node.SelectSingleNode("TextToSpeechHighQualityStretch");
+            if (subNode != null && bool.TryParse(subNode.InnerText, out var highQualityStretch))
+            {
+                settings.Tools.TextToSpeechHighQualityStretch = highQualityStretch;
             }
 
             subNode = node.SelectSingleNode("TextToSpeechCustomAudio");
@@ -2850,6 +2942,8 @@ namespace Nikse.SubtitleEdit.Core.Settings
             }
 
             subNode = node.SelectSingleNode("BatchConvertFixCasing");
+            settings.Tools.BatchConvertDeleteActorsOrStyles = node.SelectSingleNode("BatchConvertDeleteActorsOrStyles")?.InnerText ?? string.Empty;
+            settings.Tools.BatchConvertCasingActorsOrStyles = node.SelectSingleNode("BatchConvertCasingActorsOrStyles")?.InnerText ?? string.Empty;
             if (subNode != null)
             {
                 settings.Tools.BatchConvertFixCasing = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
@@ -3605,6 +3699,21 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 settings.Tools.BinEditStartSize = subNode.InnerText;
             }
 
+            if (int.TryParse(node.SelectSingleNode("BridgeLimitFrames")?.InnerText, out var savedBridgeLimitFrames) && savedBridgeLimitFrames >= 1 && savedBridgeLimitFrames <= 2000)
+            {
+                settings.Tools.BridgeLimitFrames = savedBridgeLimitFrames;
+            }
+
+            if (int.TryParse(node.SelectSingleNode("BridgeMinimumFrames")?.InnerText, out var savedBridgeMinimumFrames) && savedBridgeMinimumFrames >= 0 && savedBridgeMinimumFrames <= 1000)
+            {
+                settings.Tools.BridgeMinimumFrames = savedBridgeMinimumFrames;
+            }
+
+            if (int.TryParse(node.SelectSingleNode("BridgePercentForPrevious")?.InnerText, out var savedBridgePercentForPrevious) && savedBridgePercentForPrevious >= 0 && savedBridgePercentForPrevious <= 100)
+            {
+                settings.Tools.BridgePercentForPrevious = savedBridgePercentForPrevious;
+            }
+
             subNode = node.SelectSingleNode("BridgeGapMilliseconds");
             if (subNode != null)
             {
@@ -3725,10 +3834,34 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 settings.Tools.VideoOffsetKeepTimeCodes = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
             }
 
+            subNode = node.SelectSingleNode("VideoOffsetRelativeToCurrentVideoPosition");
+            if (subNode != null)
+            {
+                settings.Tools.VideoOffsetRelativeToCurrentVideoPosition = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+
             subNode = node.SelectSingleNode("MoveStartEndMs");
             if (subNode != null)
             {
                 settings.Tools.MoveStartEndMs = Convert.ToInt32(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+
+            if (int.TryParse(node.SelectSingleNode("AdjustDurationFixedMilliseconds")?.InnerText, NumberStyles.Number, CultureInfo.InvariantCulture, out var savedAdjustDurationFixedMilliseconds) &&
+                savedAdjustDurationFixedMilliseconds >= 1 && savedAdjustDurationFixedMilliseconds <= 20000)
+            {
+                settings.Tools.AdjustDurationFixedMilliseconds = savedAdjustDurationFixedMilliseconds;
+            }
+
+            if (decimal.TryParse(node.SelectSingleNode("AdjustDurationMaximumCps")?.InnerText, NumberStyles.Number, CultureInfo.InvariantCulture, out var savedAdjustDurationMaximumCps) &&
+                savedAdjustDurationMaximumCps >= 4 && savedAdjustDurationMaximumCps <= 100)
+            {
+                settings.Tools.AdjustDurationMaximumCps = savedAdjustDurationMaximumCps;
+            }
+
+            if (decimal.TryParse(node.SelectSingleNode("AdjustDurationOptimalCps")?.InnerText, NumberStyles.Number, CultureInfo.InvariantCulture, out var savedAdjustDurationOptimalCps) &&
+                savedAdjustDurationOptimalCps >= 4 && savedAdjustDurationOptimalCps <= 100)
+            {
+                settings.Tools.AdjustDurationOptimalCps = savedAdjustDurationOptimalCps;
             }
 
             subNode = node.SelectSingleNode("AdjustDurationSeconds");
@@ -3765,6 +3898,30 @@ namespace Nikse.SubtitleEdit.Core.Settings
             if (subNode != null)
             {
                 settings.Tools.AdjustDurationExtendCheckShotChanges = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+
+            if (double.TryParse(node.SelectSingleNode("ChangeFrameRateFrom")?.InnerText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var savedFromRate) &&
+                savedFromRate > 0 && savedFromRate <= 1000)
+            {
+                settings.Tools.ChangeFrameRateFrom = savedFromRate;
+            }
+
+            if (double.TryParse(node.SelectSingleNode("ChangeFrameRateTo")?.InnerText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var savedToRate) &&
+                savedToRate > 0 && savedToRate <= 1000)
+            {
+                settings.Tools.ChangeFrameRateTo = savedToRate;
+            }
+
+            if (decimal.TryParse(node.SelectSingleNode("ChangeSpeedPercent")?.InnerText, NumberStyles.Number, CultureInfo.InvariantCulture, out var savedSpeedPercent) &&
+                savedSpeedPercent >= 1 && savedSpeedPercent <= 1000)
+            {
+                settings.Tools.ChangeSpeedPercent = savedSpeedPercent;
+            }
+
+            var savedSpeedScope = node.SelectSingleNode("ChangeSpeedScope")?.InnerText;
+            if (savedSpeedScope == "All" || savedSpeedScope == "SelectedAndForward")
+            {
+                settings.Tools.ChangeSpeedScope = savedSpeedScope;
             }
 
             subNode = node.SelectSingleNode("ChangeSpeedAllowOverlap");
@@ -3807,6 +3964,18 @@ namespace Nikse.SubtitleEdit.Core.Settings
             if (subNode != null)
             {
                 settings.Tools.AutoBreakPreferBottomPercent = Convert.ToDouble(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+
+            subNode = node.SelectSingleNode("DurationLimitMinimumMs");
+            if (subNode != null)
+            {
+                settings.Tools.DurationLimitMinimumMs = Convert.ToInt32(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+
+            subNode = node.SelectSingleNode("DurationLimitMaximumMs");
+            if (subNode != null)
+            {
+                settings.Tools.DurationLimitMaximumMs = Convert.ToInt32(subNode.InnerText, CultureInfo.InvariantCulture);
             }
 
             subNode = node.SelectSingleNode("ApplyMinimumDurationLimit");
@@ -3873,6 +4042,11 @@ namespace Nikse.SubtitleEdit.Core.Settings
             if (subNode != null)
             {
                 settings.Tools.MergeLinesWithSameTextIncrement = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+            subNode = node.SelectSingleNode("MergeLinesWithSameTextRollUp");
+            if (subNode != null)
+            {
+                settings.Tools.MergeLinesWithSameTextRollUp = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
             }
 
             subNode = node.SelectSingleNode("ConvertColorsToDialogRemoveColorTags");
@@ -4327,6 +4501,12 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 settings.Tools.GenVideoOutputFileSuffix = subNode.InnerText;
             }
 
+            subNode = node.SelectSingleNode("GenVideoShareOutputSuffix");
+            if (subNode != null && bool.TryParse(subNode.InnerText, out var shareOutputSuffix))
+            {
+                settings.Tools.GenVideoShareOutputSuffix = shareOutputSuffix;
+            }
+
 
             subNode = node.SelectSingleNode("VoskPostProcessing");
             if (subNode != null)
@@ -4386,6 +4566,34 @@ namespace Nikse.SubtitleEdit.Core.Settings
             if (subNode != null)
             {
                 settings.Tools.WhisperPostProcessingFixShortDuration = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+
+            subNode = node.SelectSingleNode("WhisperPostProcessingMultipleReplace");
+            if (subNode != null)
+            {
+                settings.Tools.WhisperPostProcessingMultipleReplace = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+
+            subNode = node.SelectSingleNode("WhisperPostProcessingFixCommonErrors");
+            if (subNode != null)
+            {
+                settings.Tools.WhisperPostProcessingFixCommonErrors = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+
+            subNode = node.SelectSingleNode("WhisperPostProcessingUseBuiltInFixes");
+            if (subNode != null)
+            {
+                settings.Tools.WhisperPostProcessingUseBuiltInFixes = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+            }
+
+            settings.Tools.WhisperPostProcessingFixProfile = node.SelectSingleNode("WhisperPostProcessingFixProfile")?.InnerText;
+            foreach (XmlElement profile in node.SelectNodes("WhisperPostProcessingFixProfiles/Profile"))
+            {
+                var name = profile.GetAttribute("Name").Trim();
+                if (name.Length > 0)
+                {
+                    settings.Tools.WhisperPostProcessingFixProfiles[name] = profile.InnerText;
+                }
             }
 
             subNode = node.SelectSingleNode("WhisperModel");
@@ -4930,9 +5138,25 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 subNode = node.SelectSingleNode("DvdStudioProHeader");
                 if (subNode != null)
                 {
-                    settings.SubtitleSettings.DvdStudioProHeader = subNode.InnerText.TrimEnd() + Environment.NewLine;
+                    settings.SubtitleSettings.DvdStudioProHeader = subNode.InnerText;
                 }
 
+                settings.SubtitleSettings.TmpegEncXmlOffsetX = node.SelectSingleNode("TmpegEncXmlOffsetX")?.InnerText ?? settings.SubtitleSettings.TmpegEncXmlOffsetX;
+                settings.SubtitleSettings.TmpegEncXmlOffsetY = node.SelectSingleNode("TmpegEncXmlOffsetY")?.InnerText ?? settings.SubtitleSettings.TmpegEncXmlOffsetY;
+                if (int.TryParse(node.SelectSingleNode("DvbTeletextPage")?.InnerText, out var dvbPage) && dvbPage >= 100 && dvbPage <= 899)
+                {
+                    settings.SubtitleSettings.DvbTeletextPage = dvbPage;
+                }
+                var dvbCode = node.SelectSingleNode("DvbTeletextLanguage")?.InnerText;
+                if (dvbCode != null && System.Text.RegularExpressions.Regex.IsMatch(dvbCode, @"^[a-zA-Z]{3}\z"))
+                {
+                    settings.SubtitleSettings.DvbTeletextLanguage = dvbCode;
+                }
+                settings.SubtitleSettings.DvbTeletextHearingImpaired = node.SelectSingleNode("DvbTeletextHearingImpaired")?.InnerText == "True";
+                settings.SubtitleSettings.RosettaLanguage = node.SelectSingleNode("RosettaLanguage")?.InnerText ?? settings.SubtitleSettings.RosettaLanguage;
+                settings.SubtitleSettings.RosettaLineHeight = node.SelectSingleNode("RosettaLineHeight")?.InnerText ?? settings.SubtitleSettings.RosettaLineHeight;
+                settings.SubtitleSettings.RosettaFontSize = node.SelectSingleNode("RosettaFontSize")?.InnerText ?? settings.SubtitleSettings.RosettaFontSize;
+                settings.SubtitleSettings.TmpegEncXmlBold = node.SelectSingleNode("TmpegEncXmlBold")?.InnerText == "True";
                 subNode = node.SelectSingleNode("TmpegEncXmlFontName");
                 if (subNode != null)
                 {
@@ -5075,6 +5299,12 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 if (subNode != null)
                 {
                     settings.SubtitleSettings.WebVttMergeLinesWithSameText = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
+                }
+
+                subNode = node.SelectSingleNode("WebVttMergeCuesWithIdenticalTimeCodes");
+                if (subNode != null)
+                {
+                    settings.SubtitleSettings.WebVttMergeCuesWithIdenticalTimeCodes = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
                 }
 
                 subNode = node.SelectSingleNode("WebVttDoNoMergeTags");
@@ -5612,6 +5842,11 @@ namespace Nikse.SubtitleEdit.Core.Settings
             {
                 settings.VideoControls.WaveformTextColor = Color.FromArgb(int.Parse(subNode.InnerText, CultureInfo.InvariantCulture));
             }
+            subNode = node.SelectSingleNode("WaveformOriginalTextColor");
+            if (subNode != null && int.TryParse(subNode.InnerText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var originalTextColor))
+            {
+                settings.VideoControls.WaveformOriginalTextColor = Color.FromArgb(originalTextColor);
+            }
 
             subNode = node.SelectSingleNode("WaveformCursorColor");
             if (subNode != null)
@@ -5671,6 +5906,19 @@ namespace Nikse.SubtitleEdit.Core.Settings
             if (subNode != null)
             {
                 settings.VideoControls.SpectrogramAppearance = subNode.InnerText;
+            }
+
+            var useSkiaWaveform = node.SelectSingleNode("UseSkiaWaveformRenderer");
+            if (useSkiaWaveform != null && bool.TryParse(useSkiaWaveform.InnerText, out var useSkia))
+            {
+                settings.VideoControls.UseSkiaWaveformRenderer = useSkia;
+            }
+
+            var waveformDrawStyle = node.SelectSingleNode("WaveformDrawStyle");
+            if (Enum.TryParse<ClassicWaveformStyle>(waveformDrawStyle?.InnerText, out var drawStyle) &&
+                Enum.IsDefined(typeof(ClassicWaveformStyle), drawStyle))
+            {
+                settings.VideoControls.WaveformDrawStyle = drawStyle;
             }
 
             subNode = node.SelectSingleNode("SpectrogramWaveformOpacity");
@@ -6140,6 +6388,8 @@ namespace Nikse.SubtitleEdit.Core.Settings
                     settings.RemoveTextForHearingImpaired.RemoveTextBeforeColonOnlyOnSeparateLine = Convert.ToBoolean(subNode.InnerText, CultureInfo.InvariantCulture);
                 }
 
+                settings.RemoveTextForHearingImpaired.RemoveIfAllUppercaseWhitelist =
+                    node.SelectSingleNode("RemoveIfAllUppercaseWhitelist")?.InnerText ?? settings.RemoveTextForHearingImpaired.RemoveIfAllUppercaseWhitelist;
                 subNode = node.SelectSingleNode("RemoveIfAllUppercase");
                 if (subNode != null)
                 {
@@ -8900,6 +9150,9 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteEndElement();
 
                 xmlWriter.WriteStartElement("RecentFiles", string.Empty);
+                xmlWriter.WriteStartElement("Videos", string.Empty);
+                foreach (var video in settings.RecentFiles.Videos) xmlWriter.WriteElementString("Video", video);
+                xmlWriter.WriteEndElement();
                 xmlWriter.WriteStartElement("FileNames", string.Empty);
                 foreach (var item in settings.RecentFiles.Files)
                 {
@@ -8949,6 +9202,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
                     xmlWriter.WriteElementString("SubtitleMaximumDisplayMilliseconds", profile.SubtitleMaximumDisplayMilliseconds.ToString(CultureInfo.InvariantCulture));
                     xmlWriter.WriteElementString("SubtitleMaximumWordsPerMinute", profile.SubtitleMaximumWordsPerMinute.ToString(CultureInfo.InvariantCulture));
                     xmlWriter.WriteElementString("MinimumMillisecondsBetweenLines", profile.MinimumMillisecondsBetweenLines.ToString(CultureInfo.InvariantCulture));
+                    xmlWriter.WriteElementString("MinimumFramesBetweenLines", profile.MinimumFramesBetweenLines?.ToString(CultureInfo.InvariantCulture));
                     xmlWriter.WriteElementString("CpsLineLengthStrategy", profile.CpsLineLengthStrategy);
                     xmlWriter.WriteElementString("MaxNumberOfLines", profile.MaxNumberOfLines.ToString(CultureInfo.InvariantCulture));
                     xmlWriter.WriteElementString("MergeLinesShorterThan", profile.MergeLinesShorterThan.ToString(CultureInfo.InvariantCulture));
@@ -8976,6 +9230,15 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("ShowToolbarNetflixGlyphCheck", settings.General.ShowToolbarNetflixGlyphCheck.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("ShowToolbarBeautifyTimeCodes", settings.General.ShowToolbarBeautifyTimeCodes.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("ShowToolbarSettings", settings.General.ShowToolbarSettings.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("ExtraCasingNames", settings.General.ExtraCasingNames);
+                xmlWriter.WriteElementString("ShowToolbarEncoding", settings.General.ShowToolbarEncoding.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("ShowToolbarLayout", settings.General.ShowToolbarLayout.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("ShowToolbarStyleManager", settings.General.ShowToolbarStyleManager.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("ShowToolbarAssProperties", settings.General.ShowToolbarAssProperties.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("ShowToolbarAttachments", settings.General.ShowToolbarAttachments.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("ShowToolbarMultipleReplace", settings.General.ShowToolbarMultipleReplace.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("ShowToolbarPointSync", settings.General.ShowToolbarPointSync.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("ShowToolbarFormat", settings.General.ShowToolbarFormat.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("ShowToolbarHelp", settings.General.ShowToolbarHelp.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("ShowFrameRate", settings.General.ShowFrameRate.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("ShowVideoControls", settings.General.ShowVideoControls.ToString(CultureInfo.InvariantCulture));
@@ -9029,7 +9292,8 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("MergeLinesShorterThan", settings.General.MergeLinesShorterThan.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("SubtitleMinimumDisplayMilliseconds", settings.General.SubtitleMinimumDisplayMilliseconds.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("SubtitleMaximumDisplayMilliseconds", settings.General.SubtitleMaximumDisplayMilliseconds.ToString(CultureInfo.InvariantCulture));
-                xmlWriter.WriteElementString("MinimumMillisecondsBetweenLines", settings.General.MinimumMillisecondsBetweenLines.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("MinimumMillisecondsBetweenLines", settings.General.ConfiguredMinimumGapMilliseconds.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("MinimumFramesBetweenLines", settings.General.MinimumFramesBetweenLines?.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("SetStartEndHumanDelay", settings.General.SetStartEndHumanDelay.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("AutoWrapLineWhileTyping", settings.General.AutoWrapLineWhileTyping.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("SubtitleMaximumCharactersPerSeconds", settings.General.SubtitleMaximumCharactersPerSeconds.ToString(CultureInfo.InvariantCulture));
@@ -9073,6 +9337,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("ListViewLineSeparatorString", settings.General.ListViewLineSeparatorString);
                 xmlWriter.WriteElementString("ListViewDoubleClickAction", settings.General.ListViewDoubleClickAction.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("SaveAsUseFileNameFrom", settings.General.SaveAsUseFileNameFrom);
+            xmlWriter.WriteElementString(nameof(GeneralSettings.SaveAsAppendLanguageCode), settings.General.SaveAsAppendLanguageCode.ToString());
                 xmlWriter.WriteElementString("UppercaseLetters", settings.General.UppercaseLetters);
                 xmlWriter.WriteElementString("DefaultAdjustMilliseconds", settings.General.DefaultAdjustMilliseconds.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("AutoRepeatOn", settings.General.AutoRepeatOn.ToString(CultureInfo.InvariantCulture));
@@ -9087,6 +9352,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("AllowEditOfOriginalSubtitle", settings.General.AllowEditOfOriginalSubtitle.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("PromptDeleteLines", settings.General.PromptDeleteLines.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("Undocked", settings.General.Undocked.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("UndockedSinglePanel", settings.General.UndockedSinglePanel);
                 xmlWriter.WriteElementString("UndockedVideoPosition", settings.General.UndockedVideoPosition);
                 xmlWriter.WriteElementString("UndockedVideoFullscreen", settings.General.UndockedVideoFullscreen.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("UndockedWaveformPosition", settings.General.UndockedWaveformPosition);
@@ -9145,6 +9411,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("MpvPreviewTextOpaqueBox", settings.General.MpvPreviewTextOpaqueBox.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("MpvPreviewTextOpaqueBoxStyle", settings.General.MpvPreviewTextOpaqueBoxStyle);
                 xmlWriter.WriteElementString("MpvPreviewTextAlignment", settings.General.MpvPreviewTextAlignment);
+                xmlWriter.WriteElementString("MpvPreviewTextMarginHorizontal", settings.General.MpvPreviewTextMarginHorizontal.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("MpvPreviewTextMarginVertical", settings.General.MpvPreviewTextMarginVertical.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("MpcHcLocation", settings.General.MpcHcLocation);
                 xmlWriter.WriteElementString("MkvMergeLocation", settings.General.MkvMergeLocation);
@@ -9200,6 +9467,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("DarkThemeDisabledColor", ToHtml(settings.General.DarkThemeDisabledColor));
                 xmlWriter.WriteElementString("ToolbarIconTheme", settings.General.ToolbarIconTheme);
                 xmlWriter.WriteElementString("UseDarkTheme", settings.General.UseDarkTheme.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("UseBrownForestTheme", settings.General.UseBrownForestTheme.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("DarkThemeShowListViewGridLines", settings.General.DarkThemeShowListViewGridLines.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("ShowBetaStuff", settings.General.ShowBetaStuff.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("DebugTranslationSync", settings.General.DebugTranslationSync.ToString(CultureInfo.InvariantCulture));
@@ -9263,6 +9531,8 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("GoogleTranslateLastSourceLanguage", settings.Tools.GoogleTranslateLastSourceLanguage);
                 xmlWriter.WriteElementString("GoogleTranslateLastTargetLanguage", settings.Tools.GoogleTranslateLastTargetLanguage);
                 xmlWriter.WriteElementString("AutoTranslateKeepMusicLines", settings.Tools.AutoTranslateKeepMusicLines.ToString());
+                xmlWriter.WriteElementString("AutoTranslateRetryCount", settings.Tools.AutoTranslateRetryCount.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("AutoTranslateRetryDelaySeconds", settings.Tools.AutoTranslateRetryDelaySeconds.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("AutoTranslateLastName", settings.Tools.AutoTranslateLastName);
                 xmlWriter.WriteElementString("AutoTranslateLastUrl", settings.Tools.AutoTranslateLastUrl);
                 xmlWriter.WriteElementString("AutoTranslateNllbApiUrl", settings.Tools.AutoTranslateNllbApiUrl);
@@ -9325,6 +9595,8 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("AutoTranslateDelaySeconds", settings.Tools.AutoTranslateDelaySeconds.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("AutoTranslateMaxBytes", settings.Tools.AutoTranslateMaxBytes.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("AutoTranslateStrategy", settings.Tools.AutoTranslateStrategy);
+                xmlWriter.WriteElementString("AutoTranslateShowDictionary", settings.Tools.AutoTranslateShowDictionary.ToString());
+                xmlWriter.WriteElementString("AutoTranslateUseDictionary", settings.Tools.AutoTranslateUseDictionary.ToString());
                 xmlWriter.WriteElementString("GeminiProApiKey", settings.Tools.GeminiProApiKey);
                 xmlWriter.WriteElementString("GeminiPrompt", settings.Tools.GeminiPrompt);
                 xmlWriter.WriteElementString("TextToSpeechEngine", settings.Tools.TextToSpeechEngine);
@@ -9341,6 +9613,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("TextToSpeechAzureApiKey", settings.Tools.TextToSpeechAzureApiKey);
                 xmlWriter.WriteElementString("TextToSpeechAzureRegion", settings.Tools.TextToSpeechAzureRegion);
                 xmlWriter.WriteElementString("TextToSpeechPreview", settings.Tools.TextToSpeechPreview.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("TextToSpeechHighQualityStretch", settings.Tools.TextToSpeechHighQualityStretch.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("TextToSpeechCustomAudio", settings.Tools.TextToSpeechCustomAudio.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("TextToSpeechCustomAudioStereo", settings.Tools.TextToSpeechCustomAudioStereo.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("TextToSpeechCustomAudioEncoding", settings.Tools.TextToSpeechCustomAudioEncoding);
@@ -9393,6 +9666,8 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("BatchConvertRemoveStyle", settings.Tools.BatchConvertRemoveStyle.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("BatchConvertBridgeGaps", settings.Tools.BatchConvertBridgeGaps.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("BatchConvertFixCasing", settings.Tools.BatchConvertFixCasing.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("BatchConvertDeleteActorsOrStyles", settings.Tools.BatchConvertDeleteActorsOrStyles);
+                xmlWriter.WriteElementString("BatchConvertCasingActorsOrStyles", settings.Tools.BatchConvertCasingActorsOrStyles);
                 xmlWriter.WriteElementString("BatchConvertRemoveTextForHI", settings.Tools.BatchConvertRemoveTextForHI.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("BatchConvertConvertColorsToDialog", settings.Tools.BatchConvertConvertColorsToDialog.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("BatchConvertBeautifyTimeCodes", settings.Tools.BatchConvertBeautifyTimeCodes.ToString(CultureInfo.InvariantCulture));
@@ -9517,6 +9792,15 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("BinEditRightMargin", settings.Tools.BinEditRightMargin.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("BinEditStartPosition", settings.Tools.BinEditStartPosition);
                 xmlWriter.WriteElementString("BinEditStartSize", settings.Tools.BinEditStartSize);
+                if (settings.Tools.BridgeLimitFrames.HasValue)
+                {
+                    xmlWriter.WriteElementString("BridgeLimitFrames", settings.Tools.BridgeLimitFrames.Value.ToString(CultureInfo.InvariantCulture));
+                }
+                if (settings.Tools.BridgeMinimumFrames.HasValue)
+                {
+                    xmlWriter.WriteElementString("BridgeMinimumFrames", settings.Tools.BridgeMinimumFrames.Value.ToString(CultureInfo.InvariantCulture));
+                }
+                xmlWriter.WriteElementString("BridgePercentForPrevious", settings.Tools.BridgePercentForPrevious.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("BridgeGapMilliseconds", settings.Tools.BridgeGapMilliseconds.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("BridgeGapMillisecondsMinGap", settings.Tools.BridgeGapMillisecondsMinGap.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("ExportCustomTemplates", settings.Tools.ExportCustomTemplates);
@@ -9537,13 +9821,27 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("ExportTextTimeCodeFormat", settings.Tools.ExportTextTimeCodeFormat);
                 xmlWriter.WriteElementString("ExportTextTimeCodeSeparator", settings.Tools.ExportTextTimeCodeSeparator);
                 xmlWriter.WriteElementString("VideoOffsetKeepTimeCodes", settings.Tools.VideoOffsetKeepTimeCodes.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("VideoOffsetRelativeToCurrentVideoPosition", settings.Tools.VideoOffsetRelativeToCurrentVideoPosition.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("MoveStartEndMs", settings.Tools.MoveStartEndMs.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("AdjustDurationFixedMilliseconds", settings.Tools.AdjustDurationFixedMilliseconds.ToString(CultureInfo.InvariantCulture));
+                if (settings.Tools.AdjustDurationMaximumCps.HasValue)
+                {
+                    xmlWriter.WriteElementString("AdjustDurationMaximumCps", settings.Tools.AdjustDurationMaximumCps.Value.ToString(CultureInfo.InvariantCulture));
+                }
+                if (settings.Tools.AdjustDurationOptimalCps.HasValue)
+                {
+                    xmlWriter.WriteElementString("AdjustDurationOptimalCps", settings.Tools.AdjustDurationOptimalCps.Value.ToString(CultureInfo.InvariantCulture));
+                }
                 xmlWriter.WriteElementString("AdjustDurationSeconds", settings.Tools.AdjustDurationSeconds.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("AdjustDurationPercent", settings.Tools.AdjustDurationPercent.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("AdjustDurationLast", settings.Tools.AdjustDurationLast);
                 xmlWriter.WriteElementString("AdjustDurationExtendOnly", settings.Tools.AdjustDurationExtendOnly.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("AdjustDurationExtendEnforceDurationLimits", settings.Tools.AdjustDurationExtendEnforceDurationLimits.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("AdjustDurationExtendCheckShotChanges", settings.Tools.AdjustDurationExtendCheckShotChanges.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("ChangeFrameRateFrom", settings.Tools.ChangeFrameRateFrom.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("ChangeFrameRateTo", settings.Tools.ChangeFrameRateTo.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("ChangeSpeedPercent", settings.Tools.ChangeSpeedPercent.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("ChangeSpeedScope", settings.Tools.ChangeSpeedScope);
                 xmlWriter.WriteElementString("ChangeSpeedAllowOverlap", settings.Tools.ChangeSpeedAllowOverlap.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("AutoBreakCommaBreakEarly", settings.Tools.AutoBreakCommaBreakEarly.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("AutoBreakDashEarly", settings.Tools.AutoBreakDashEarly.ToString(CultureInfo.InvariantCulture));
@@ -9551,6 +9849,8 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("AutoBreakUsePixelWidth", settings.Tools.AutoBreakUsePixelWidth.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("AutoBreakPreferBottomHeavy", settings.Tools.AutoBreakPreferBottomHeavy.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("AutoBreakPreferBottomPercent", settings.Tools.AutoBreakPreferBottomPercent.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("DurationLimitMinimumMs", settings.Tools.DurationLimitMinimumMs.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("DurationLimitMaximumMs", settings.Tools.DurationLimitMaximumMs.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("ApplyMinimumDurationLimit", settings.Tools.ApplyMinimumDurationLimit.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("ApplyMinimumDurationLimitCheckShotChanges", settings.Tools.ApplyMinimumDurationLimitCheckShotChanges.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("ApplyMaximumDurationLimit", settings.Tools.ApplyMaximumDurationLimit.ToString(CultureInfo.InvariantCulture));
@@ -9562,6 +9862,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("MergeTextWithSameTimeCodesReBreakLines", settings.Tools.MergeTextWithSameTimeCodesReBreakLines.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("MergeLinesWithSameTextMaxMs", settings.Tools.MergeLinesWithSameTextMaxMs.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("MergeLinesWithSameTextIncrement", settings.Tools.MergeLinesWithSameTextIncrement.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("MergeLinesWithSameTextRollUp", settings.Tools.MergeLinesWithSameTextRollUp.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("ConvertColorsToDialogRemoveColorTags", settings.Tools.ConvertColorsToDialogRemoveColorTags.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("ConvertColorsToDialogAddNewLines", settings.Tools.ConvertColorsToDialogAddNewLines.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("ConvertColorsToDialogReBreakLines", settings.Tools.ConvertColorsToDialogReBreakLines.ToString(CultureInfo.InvariantCulture));
@@ -9637,9 +9938,13 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("GenVideoUseOutputFolder", settings.Tools.GenVideoUseOutputFolder.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("GenVideoOutputFolder", settings.Tools.GenVideoOutputFolder);
                 xmlWriter.WriteElementString("GenVideoOutputFileSuffix", settings.Tools.GenVideoOutputFileSuffix);
+                xmlWriter.WriteElementString("GenVideoShareOutputSuffix", settings.Tools.GenVideoShareOutputSuffix.ToString());
                 xmlWriter.WriteElementString("VoskPostProcessing", settings.Tools.VoskPostProcessing.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("VoskModel", settings.Tools.VoskModel);
-                xmlWriter.WriteElementString("WhisperChoice", settings.Tools.WhisperChoice);
+                if (settings.Tools.HasSavedWhisperChoice)
+                {
+                    xmlWriter.WriteElementString("WhisperChoice", settings.Tools.WhisperChoice);
+                }
                 xmlWriter.WriteElementString("WhisperIgnoreVersion", settings.Tools.WhisperIgnoreVersion.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("WhisperDeleteTempFiles", settings.Tools.WhisperDeleteTempFiles.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("WhisperModel", settings.Tools.WhisperModel);
@@ -9660,6 +9965,20 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("WhisperPostProcessingMergeLines", settings.Tools.WhisperPostProcessingMergeLines.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("WhisperPostProcessingFixCasing", settings.Tools.WhisperPostProcessingFixCasing.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("WhisperPostProcessingFixShortDuration", settings.Tools.WhisperPostProcessingFixShortDuration.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("WhisperPostProcessingMultipleReplace", settings.Tools.WhisperPostProcessingMultipleReplace.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("WhisperPostProcessingFixCommonErrors", settings.Tools.WhisperPostProcessingFixCommonErrors.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("WhisperPostProcessingUseBuiltInFixes", settings.Tools.WhisperPostProcessingUseBuiltInFixes.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("WhisperPostProcessingFixProfile", settings.Tools.WhisperPostProcessingFixProfile);
+                xmlWriter.WriteStartElement("WhisperPostProcessingFixProfiles");
+                foreach (var profile in settings.Tools.WhisperPostProcessingFixProfiles)
+                {
+                    xmlWriter.WriteStartElement("Profile");
+                    xmlWriter.WriteAttributeString("Name", profile.Key);
+                    xmlWriter.WriteString(profile.Value);
+                    xmlWriter.WriteEndElement();
+                }
+
+                xmlWriter.WriteEndElement();
                 xmlWriter.WriteElementString("WhisperTranslateToEnglish", settings.Tools.WhisperTranslateToEnglish.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("AudioToTextLineMaxChars", settings.Tools.AudioToTextLineMaxChars.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("AudioToTextLineMaxCharsJp", settings.Tools.AudioToTextLineMaxCharsJp.ToString(CultureInfo.InvariantCulture));
@@ -9783,8 +10102,17 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("PacVerticalTop", settings.SubtitleSettings.PacVerticalTop.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("PacVerticalCenter", settings.SubtitleSettings.PacVerticalCenter.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("PacVerticalBottom", settings.SubtitleSettings.PacVerticalBottom.ToString(CultureInfo.InvariantCulture));
-                xmlWriter.WriteElementString("DvdStudioProHeader", settings.SubtitleSettings.DvdStudioProHeader.TrimEnd() + Environment.NewLine);
+                xmlWriter.WriteElementString("DvdStudioProHeader", settings.SubtitleSettings.DvdStudioProHeader);
                 xmlWriter.WriteElementString("TmpegEncXmlFontName", settings.SubtitleSettings.TmpegEncXmlFontName.TrimEnd());
+                xmlWriter.WriteElementString("TmpegEncXmlOffsetX", settings.SubtitleSettings.TmpegEncXmlOffsetX.ToString());
+                xmlWriter.WriteElementString("TmpegEncXmlOffsetY", settings.SubtitleSettings.TmpegEncXmlOffsetY.ToString());
+                xmlWriter.WriteElementString("DvbTeletextPage", settings.SubtitleSettings.DvbTeletextPage.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("DvbTeletextLanguage", settings.SubtitleSettings.DvbTeletextLanguage);
+                xmlWriter.WriteElementString("DvbTeletextHearingImpaired", settings.SubtitleSettings.DvbTeletextHearingImpaired.ToString());
+                xmlWriter.WriteElementString("RosettaLanguage", settings.SubtitleSettings.RosettaLanguage.ToString());
+                xmlWriter.WriteElementString("RosettaLineHeight", settings.SubtitleSettings.RosettaLineHeight.ToString());
+                xmlWriter.WriteElementString("RosettaFontSize", settings.SubtitleSettings.RosettaFontSize.ToString());
+                xmlWriter.WriteElementString("TmpegEncXmlBold", settings.SubtitleSettings.TmpegEncXmlBold.ToString());
                 xmlWriter.WriteElementString("TmpegEncXmlFontHeight", settings.SubtitleSettings.TmpegEncXmlFontHeight.TrimEnd());
                 xmlWriter.WriteElementString("TmpegEncXmlPosition", settings.SubtitleSettings.TmpegEncXmlPosition.TrimEnd());
                 xmlWriter.WriteElementString("CheetahCaptionAlwayWriteEndTime", settings.SubtitleSettings.CheetahCaptionAlwayWriteEndTime.ToString(CultureInfo.InvariantCulture));
@@ -9807,6 +10135,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("WebVttUseXTimestampMap", settings.SubtitleSettings.WebVttUseXTimestampMap.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("WebVttUseMultipleXTimestampMap", settings.SubtitleSettings.WebVttUseMultipleXTimestampMap.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("WebVttMergeLinesWithSameText", settings.SubtitleSettings.WebVttMergeLinesWithSameText.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("WebVttMergeCuesWithIdenticalTimeCodes", settings.SubtitleSettings.WebVttMergeCuesWithIdenticalTimeCodes.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("WebVttDoNoMergeTags", settings.SubtitleSettings.WebVttDoNoMergeTags.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteEndElement();
 
@@ -9908,6 +10237,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("WaveformSelectedColor", settings.VideoControls.WaveformSelectedColor.ToArgb().ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("WaveformBackgroundColor", settings.VideoControls.WaveformBackgroundColor.ToArgb().ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("WaveformTextColor", settings.VideoControls.WaveformTextColor.ToArgb().ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("WaveformOriginalTextColor", settings.VideoControls.WaveformOriginalTextColor.ToArgb().ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("WaveformCursorColor", settings.VideoControls.WaveformCursorColor.ToArgb().ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("WaveformChaptersColor", settings.VideoControls.WaveformChaptersColor.ToArgb().ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("WaveformTextSize", settings.VideoControls.WaveformTextSize.ToString(CultureInfo.InvariantCulture));
@@ -9918,6 +10248,8 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("GenerateSpectrogram", settings.VideoControls.GenerateSpectrogram.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("WaveformLabelShowCodec", settings.VideoControls.WaveformLabelShowCodec.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("SpectrogramAppearance", settings.VideoControls.SpectrogramAppearance);
+                xmlWriter.WriteElementString("WaveformDrawStyle", settings.VideoControls.WaveformDrawStyle.ToString());
+                xmlWriter.WriteElementString("UseSkiaWaveformRenderer", settings.VideoControls.UseSkiaWaveformRenderer.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("SpectrogramWaveformOpacity", settings.VideoControls.SpectrogramWaveformOpacity.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("WaveformMinimumSampleRate", settings.VideoControls.WaveformMinimumSampleRate.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("WaveformSeeksSilenceDurationSeconds", settings.VideoControls.WaveformSeeksSilenceDurationSeconds.ToString(CultureInfo.InvariantCulture));
@@ -10023,6 +10355,7 @@ namespace Nikse.SubtitleEdit.Core.Settings
                 xmlWriter.WriteElementString("RemoveTextBeforeColonOnlyOnSeparateLine", settings.RemoveTextForHearingImpaired.RemoveTextBeforeColonOnlyOnSeparateLine.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("RemoveInterjections", settings.RemoveTextForHearingImpaired.RemoveInterjections.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("RemoveInterjectionsOnlyOnSeparateLine", settings.RemoveTextForHearingImpaired.RemoveInterjectionsOnlyOnSeparateLine.ToString(CultureInfo.InvariantCulture));
+                xmlWriter.WriteElementString("RemoveIfAllUppercaseWhitelist", settings.RemoveTextForHearingImpaired.RemoveIfAllUppercaseWhitelist);
                 xmlWriter.WriteElementString("RemoveIfAllUppercase", settings.RemoveTextForHearingImpaired.RemoveIfAllUppercase.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("RemoveIfContains", settings.RemoveTextForHearingImpaired.RemoveIfContains.ToString(CultureInfo.InvariantCulture));
                 xmlWriter.WriteElementString("RemoveIfContainsText", settings.RemoveTextForHearingImpaired.RemoveIfContainsText);

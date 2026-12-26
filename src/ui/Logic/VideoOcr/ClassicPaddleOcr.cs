@@ -1,13 +1,13 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Logic.ClassicCast;
 using Nikse.SubtitleEdit.Logic.SpeechToText;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -17,6 +17,7 @@ namespace Nikse.SubtitleEdit.Logic.VideoOcr
     // protocol. Kept separate from the legacy image OCR engine and its cache.
     public static class ClassicPaddleOcr
     {
+        private static readonly object InstallLock = new object();
         public static string Root => Path.Combine(Configuration.DataDirectory,"ClassicVideoOcr");
         public static string ModelFolder => Path.Combine(Root,"Paddle","3.7.0","models");
         public static string EngineFolder(string variant) => Path.Combine(Root,"Paddle","3.7.0",variant);
@@ -37,14 +38,13 @@ namespace Nikse.SubtitleEdit.Logic.VideoOcr
 
         private static async Task InstallArchiveAsync(string name,string hash,string target,CancellationToken cancel,IProgress<SpeechProgress> progress)
         {
-            var stage=Path.Combine(Path.GetTempPath(),"seocr_"+Guid.NewGuid().ToString("N").Substring(0,12));
-            var archive=Path.Combine(Root,"Downloads",name);
+            var job = Path.Combine(Path.GetTempPath(), "seocr_" + Guid.NewGuid().ToString("N"));
+            var stage = Path.Combine(job, "extracted");
+            var archive = Path.Combine(job, name);
             try
             {
-                if(!ValidArchive(archive,hash))
-                    await ClassicSpeechDownload.DownloadFileAsync("https://github.com/timminator/PaddleOCR-Standalone/releases/download/v3.7.0/"+name,archive,false,cancel,progress).ConfigureAwait(false);
-                using(var input=File.OpenRead(archive)) using(var sha=SHA256.Create())
-                    if(BitConverter.ToString(sha.ComputeHash(input)).Replace("-","").ToLowerInvariant()!=hash) throw new InvalidDataException("Paddle archive checksum mismatch");
+                await ClassicSpeechDownload.DownloadFileAsync("https://github.com/timminator/PaddleOCR-Standalone/releases/download/v3.7.0/" + name, archive, false, cancel, progress).ConfigureAwait(false);
+                await ClassicVoiceAssets.CheckHashAsync(archive, hash, cancel).ConfigureAwait(false);
                 progress?.Report(new SpeechProgress{Message="Extracting "+name});
                 await Task.Run(()=>ClassicSpeechDownload.Extract(archive,stage,cancel),cancel).ConfigureAwait(false);
                 var folders=Directory.GetDirectories(stage);
@@ -54,29 +54,28 @@ namespace Nikse.SubtitleEdit.Logic.VideoOcr
                     throw new InvalidDataException("Paddle model bundle is missing detection/recognition folders");
                 if(target!=ModelFolder && Directory.GetFiles(content,"paddleocr.exe",SearchOption.AllDirectories).Length==0)
                     throw new InvalidDataException("Paddle engine executable was not found");
-                cancel.ThrowIfCancellationRequested();
-                Directory.CreateDirectory(target);
-                foreach(var file in Directory.GetFiles(content,"*",SearchOption.AllDirectories))
+                lock (InstallLock)
                 {
                     cancel.ThrowIfCancellationRequested();
-                    var destination=ClassicSpeechDownload.SafeArchivePath(target,file.Substring(content.Length+1));
-                    Directory.CreateDirectory(Path.GetDirectoryName(destination));
-                    File.Copy(file,destination,true);
+                    var complete = Path.Combine(target, ".complete");
+                    if (File.Exists(complete) && (target == ModelFolder || File.Exists(Executable(Path.GetFileName(target)))))
+                        return;
+
+                    Directory.CreateDirectory(target);
+                    foreach (var file in Directory.GetFiles(content, "*", SearchOption.AllDirectories))
+                    {
+                        cancel.ThrowIfCancellationRequested();
+                        var destination = ClassicSpeechDownload.SafeArchivePath(target, file.Substring(content.Length + 1));
+                        Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                        File.Copy(file, destination, true);
+                    }
+                    File.WriteAllText(complete, hash);
                 }
-                File.WriteAllText(Path.Combine(target,".complete"),hash);
             }
             finally
             {
-                if(Directory.Exists(stage)) Directory.Delete(stage,true);
-                if(File.Exists(archive)) File.Delete(archive);
+                if (Directory.Exists(job)) Directory.Delete(job, true);
             }
-        }
-
-        private static bool ValidArchive(string path,string expected)
-        {
-            if(!File.Exists(path)) return false;
-            using(var input=File.OpenRead(path)) using(var sha=SHA256.Create())
-                return BitConverter.ToString(sha.ComputeHash(input)).Replace("-","").ToLowerInvariant()==expected;
         }
 
         public static string BuildArguments(string inputFolder,string outputFolder,string language,string mode,string variant)

@@ -46,19 +46,18 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         private static string EncodeTimeCode(TimeCode time)
         {
-            return $" #{time.Hours:00}:{time.Minutes:00}:{time.Seconds:00}-{Math.Round(time.Milliseconds / 100.0, 0):0}# ";
+            // The format only allows a single decisecond digit (see RegexTimeCodes,
+            // "^\d\d:\d\d:\d\d-\d$"). Math.Round on 9.5..9.99 returns 10, which
+            // would emit "..-10" — invalid per the regex, so the file fails to
+            // re-parse and those subtitles disappear on reload. Clamp to 9.
+            var ds = Math.Min(9, (int)Math.Round(time.Milliseconds / 100.0));
+            return $" #{time.Hours:00}:{time.Minutes:00}:{time.Seconds:00}-{ds}# ";
         }
 
         public override void LoadSubtitle(Subtitle subtitle, List<string> lines, string fileName)
         {
             _errorCount = 0;
-            var sb = new StringBuilder();
-            foreach (string line in lines)
-            {
-                sb.AppendLine(line);
-            }
-
-            string text = sb.ToString();
+            string text = JoinLines(lines);
             if (text.Contains("{\\rtf") || text.Contains("<transcript>"))
             {
                 return;
@@ -77,17 +76,26 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             {
                 if (RegexTimeCodes.IsMatch(line))
                 {
+                    if (p == null && currentText.Length > 0)
+                    {
+                        // Text before the first time stamp: the stamp is that utterance's END
+                        // time (this used to add the paragraph with 0 -> 0 times and leave the
+                        // text in the buffer, so it was repeated in the following paragraph).
+                        p = new Paragraph();
+                        p.Text = currentText.ToString().Trim().Replace(Environment.NewLine + Environment.NewLine, Environment.NewLine);
+                        p.Text = p.Text.Trim('\n', '\r');
+                        p.EndTime = DecodeTimeCode(line.Split(new[] { ':', '-' }, StringSplitOptions.RemoveEmptyEntries));
+                        subtitle.Paragraphs.Add(p);
+                        p = null;
+                        currentText.Clear();
+                        continue;
+                    }
+
                     if (p == null)
                     {
                         p = new Paragraph();
-                        if (currentText.Length > 0)
-                        {
-                            p.Text = currentText.ToString().Trim().Replace(Environment.NewLine + Environment.NewLine, Environment.NewLine);
-                            p.Text = p.Text.Trim('\n', '\r');
-                            subtitle.Paragraphs.Add(p);
-                            p = new Paragraph();
-                        }
                     }
+
                     if (Math.Abs(p.StartTime.TotalMilliseconds) < 0.01 || currentText.Length == 0)
                     {
                         p.StartTime = DecodeTimeCode(line.Split(new[] { ':', '-' }, StringSplitOptions.RemoveEmptyEntries));

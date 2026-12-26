@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -41,8 +41,11 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                     new SubRip(),
                     new AbcIViewer(),
                     new AdobeAfterEffectsFTME(),
+                    new AudacityLabels(),
+                    new MacCaption10(),
                     new AdobeEncore(),
                     new AdobeEncoreLineTabNewLine(),
+                    new AdobeEncoreLineTabs(),
                     new AdobeEncoreTabs(),
                     new AdobeEncoreWithLineNumbers(),
                     new AdobeEncoreWithLineNumbersNtsc(),
@@ -65,8 +68,8 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                     new Csv3(),
                     new Csv4(),
                     new Csv5(),
-                    new CsvDaVinci(),
                     new CsvNuendo(),
+                    new CsvDaVinci(),
                     new DCinemaInterop(),
                     new DCinemaSmpte2007(),
                     new DCinemaSmpte2010(),
@@ -369,6 +372,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                     new UnknownSubtitle105(),
                     new UnknownSubtitle106(),
                     new UnknownSubtitle107(),
+                    new UnknownSubtitle108(),
                 };
 
                 foreach (var pluginFileName in Configuration.GetPlugins())
@@ -419,19 +423,140 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         public virtual bool IsTimeBased => true;
 
+        protected static bool AnyLineContains(List<string> lines, string value)
+        {
+            foreach (var line in lines)
+            {
+                if (line.Contains(value))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        protected static string ConcatLines(List<string> lines) => string.Concat(lines);
+
+        protected static bool StartsWithRtfHeader(List<string> lines)
+        {
+            foreach (var line in lines)
+            {
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    continue;
+                }
+
+                return line.TrimStart().StartsWith("{\\rtf", StringComparison.Ordinal);
+            }
+
+            return false;
+        }
+
+        private double? _loadFrameRate;
+
+        /// <summary>
+        /// When true, a frame rate a file declares while loading (TTML ttp:frameRate, D-Cinema
+        /// EditRate, EBU STL's header, ...) is kept on this instance only, in
+        /// <see cref="DeclaredFrameRate"/>, and Configuration.Settings.General.CurrentFrameRate is
+        /// never written - so several files can load at the same time
+        /// (<see cref="ConcurrentSubtitleParser"/>). When false (the default) the declared frame rate
+        /// is also written to CurrentFrameRate, as it always was, so File > Open picks it up.
+        /// </summary>
+        public bool KeepDeclaredFrameRateLocal { get; set; }
+
+        /// <summary>
+        /// The frame rate the last loaded file declared (or BatchSourceFrameRate), null if it
+        /// declared none.
+        /// </summary>
+        public double? DeclaredFrameRate => _loadFrameRate;
+
+        /// <summary>
+        /// The frame rate to convert frames with while loading: the one the file declared (see
+        /// <see cref="SetLoadFrameRate"/>), else Configuration.Settings.General.CurrentFrameRate.
+        /// </summary>
+        protected double LoadFrameRate => _loadFrameRate ?? Configuration.Settings.General.CurrentFrameRate;
+
+        /// <summary>
+        /// Call when the file being loaded declares its frame rate - use <see cref="LoadFrameRate"/>
+        /// (not CurrentFrameRate) for the rest of the load.
+        /// </summary>
+        protected void SetLoadFrameRate(double frameRate)
+        {
+            _loadFrameRate = frameRate;
+            if (!KeepDeclaredFrameRateLocal)
+            {
+                Configuration.Settings.General.CurrentFrameRate = frameRate;
+            }
+        }
+
+        /// <summary>
+        /// Call at the start of a load that may call <see cref="SetLoadFrameRate"/>, so a frame
+        /// rate the previous file declared is not used for this one.
+        /// </summary>
+        protected void ResetLoadFrameRate()
+        {
+            _loadFrameRate = null;
+        }
+
+        protected static TimeCode DecodeTimeCodeFramesFourParts(string[] tokens, double frameRate)
+        {
+            if (tokens == null)
+            {
+                return new TimeCode();
+            }
+
+            if (tokens.Length != 4)
+            {
+                throw new InvalidOperationException();
+            }
+
+            if (tokens[0] == "--" && tokens[1] == "--" && tokens[2] == "--" && tokens[3] == "--")
+            {
+                return new TimeCode(TimeCode.MaxTimeTotalMilliseconds);
+            }
+
+            if (tokens[0] == "-" && tokens[1] == "-" && tokens[2] == "-" && tokens[3] == "-")
+            {
+                return new TimeCode(TimeCode.MaxTimeTotalMilliseconds);
+            }
+
+            return new TimeCode(int.Parse(tokens[0], CultureInfo.InvariantCulture), int.Parse(tokens[1], CultureInfo.InvariantCulture), int.Parse(tokens[2], CultureInfo.InvariantCulture), FramesToMillisecondsMax999(int.Parse(tokens[3], CultureInfo.InvariantCulture), frameRate));
+        }
+
+        protected static TimeCode DecodeTimeCodeFrames(string timestamp, char[] splitChars, double frameRate)
+        {
+            return DecodeTimeCodeFramesFourParts(timestamp.Split(splitChars, StringSplitOptions.RemoveEmptyEntries), frameRate);
+        }
+
+        public virtual bool StoresFrameNumbers => IsFrameBased;
+
         public bool IsFrameBased => !IsTimeBased;
 
         public string FriendlyName => $"{Name} ({Extension})";
 
         public int ErrorCount => _errorCount;
 
-        public virtual bool IsMine(List<string> lines, string fileName)
+        public virtual bool IsMine(List<string> lines, string fileName) =>
+            TryLoadAndDetect(new Subtitle(), lines, fileName, keep: false);
+
+        internal virtual bool TryLoadAndDetect(Subtitle subtitle, List<string> lines, string fileName, bool keep)
         {
-            var subtitle = new Subtitle();
             var oldFrameRate = Configuration.Settings.General.CurrentFrameRate;
-            LoadSubtitle(subtitle, lines, fileName);
-            Configuration.Settings.General.CurrentFrameRate = oldFrameRate;
-            return subtitle.Paragraphs.Count > _errorCount;
+            var detected = false;
+            try
+            {
+                LoadSubtitle(subtitle, lines, fileName);
+                detected = subtitle.Paragraphs.Count > _errorCount;
+                return detected;
+            }
+            finally
+            {
+                if (!keep || !detected)
+                {
+                    Configuration.Settings.General.CurrentFrameRate = oldFrameRate;
+                }
+            }
         }
 
         public abstract string ToText(Subtitle subtitle, string title);
@@ -448,6 +573,9 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         protected static string JoinLinesTrimmed(List<string> lines) => JoinLines(lines).Trim();
 
         public virtual SubtitleFormatLimits FormatLimits => null;
+
+        /// <summary>Largest writable clock; extensible text formats override the legacy 99-hour ceiling.</summary>
+        public virtual double MaxTimeCodeTotalMilliseconds => TimeCode.MaxTimeTotalMilliseconds;
 
         public virtual bool HasPositionSupport => false;
 
@@ -572,9 +700,11 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             return (int)Math.Round(frames * (TimeCode.BaseUnit / GetTimeCodeFrameRate(frameRate)), MidpointRounding.AwayFromZero);
         }
 
-        public static int FramesToMillisecondsMax999(double frames)
+        public static int FramesToMillisecondsMax999(double frames) => FramesToMillisecondsMax999(frames, Configuration.Settings.General.CurrentFrameRate);
+
+        public static int FramesToMillisecondsMax999(double frames, double frameRate)
         {
-            var ms = (int)Math.Round(frames * (TimeCode.BaseUnit / GetFrameForCalculation(Configuration.Settings.General.CurrentFrameRate)), MidpointRounding.AwayFromZero);
+            var ms = (int)Math.Round(frames * (TimeCode.BaseUnit / GetFrameForCalculation(frameRate)), MidpointRounding.AwayFromZero);
             return Math.Min(ms, 999);
         }
 
@@ -774,10 +904,8 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 new KaraokeCdgCreatorText(),
                 new VidIcelandic(),
                 new JsonArchtime(),
-                new MacCaption10(),
                 new Rdf1(),
                 new CombinedXml(),
-                new AudacityLabels(),
                 new Fte(),
                 new ClqttJson(),
             };

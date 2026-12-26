@@ -20,6 +20,17 @@ namespace Nikse.SubtitleEdit.Forms
             _mainForm = mainForm;
             Icon = (Icon)mainForm.Icon.Clone();
             _redockKeys = UiUtil.GetKeys(Configuration.Settings.Shortcuts.MainVideoToggleVideoControls);
+            panelContainer.Resize += (_, _) =>
+            {
+                if (panelContainer.Controls.Count != 3) return;
+                var waveform = panelContainer.Controls[0];
+                var buttons = panelContainer.Controls[1];
+                var position = panelContainer.Controls[2];
+                waveform.SetBounds(0, 0, panelContainer.ClientSize.Width, System.Math.Max(0, panelContainer.ClientSize.Height - buttons.Height));
+                buttons.Location = new Point(0, waveform.Bottom);
+                position.SetBounds(buttons.Right + 2, buttons.Top,
+                    System.Math.Max(0, panelContainer.ClientSize.Width - buttons.Right - 2), position.Height);
+            };
         }
 
         public WaveformUndocked()
@@ -30,6 +41,12 @@ namespace Nikse.SubtitleEdit.Forms
         {
             if (e.CloseReason == CloseReason.UserClosing && panelContainer.Controls.Count > 0)
             {
+                if (_mainForm.RequestRedockClassicSinglePanel(this))
+                {
+                    e.Cancel = true;
+                    return;
+                }
+
                 var controlWaveform = panelContainer.Controls[0];
                 var controlButtons = panelContainer.Controls[1];
                 var controlTrackBar = panelContainer.Controls[2];

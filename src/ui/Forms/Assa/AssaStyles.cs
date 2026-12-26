@@ -18,7 +18,7 @@ using MessageBox = Nikse.SubtitleEdit.Forms.SeMsgBox.MessageBox;
 
 namespace Nikse.SubtitleEdit.Forms.Assa
 {
-    public sealed partial class AssaStyles : Form
+    public sealed partial class AssaStyles : PositionAndSizeForm
     {
         public class NameEdit
         {
@@ -107,7 +107,12 @@ namespace Nikse.SubtitleEdit.Forms.Assa
             }
 
             var chooseFont = new LinkLabel { AutoSize = true, Text = Nikse.SubtitleEdit.Logic.AssistedEditing.ClassicAssistedText.L("Выбрать шрифт…", "Choose font…"), Location = labelFontName.Location };
-            chooseFont.LinkClicked += (s,e) => { using(var picker = new ClassicFontPicker(comboBoxFontName.Text)) if(picker.ShowDialog(this)==DialogResult.OK) { if(!comboBoxFontName.Items.Contains(picker.SelectedFont))comboBoxFontName.Items.Add(picker.SelectedFont); comboBoxFontName.SelectedItem=picker.SelectedFont; } };
+            chooseFont.LinkClicked += (s,e) =>
+            {
+                var cue = _subtitle.Paragraphs.FirstOrDefault(p => p.Extra == textBoxStyleName.Text && !string.IsNullOrWhiteSpace(p.Text));
+                var sample = cue == null ? null : HtmlUtil.RemoveHtmlTags(cue.Text, true).Replace("\\N", Environment.NewLine);
+                using(var picker = new ClassicFontPicker(comboBoxFontName.Text, sample)) if(picker.ShowDialog(this)==DialogResult.OK) { if(!comboBoxFontName.Items.Contains(picker.SelectedFont))comboBoxFontName.Items.Add(picker.SelectedFont); comboBoxFontName.SelectedItem=picker.SelectedFont; }
+            };
             labelFontName.Visible=false;groupBoxFont.Controls.Add(chooseFont);chooseFont.BringToFront();
             var collectorMenu=new ContextMenuStrip();
             collectorMenu.Items.Add(Nikse.SubtitleEdit.Logic.AssistedEditing.ClassicAssistedText.L("Собрать шрифты…","Collect fonts…"),null,(s,e)=>{using(var collector=new ClassicFontCollector(_subtitle)){if(collector.ShowDialog(this)==DialogResult.OK)_subtitle.Footer=collector.UpdatedFooter;}});
@@ -1511,6 +1516,7 @@ namespace Nikse.SubtitleEdit.Forms.Assa
                 return;
             }
 
+            var firstRemoved = listViewStyles.SelectedIndices[0];
             foreach (ListViewItem selectedItem in listViewStyles.SelectedItems)
             {
                 var name = selectedItem.Text;
@@ -1523,7 +1529,7 @@ namespace Nikse.SubtitleEdit.Forms.Assa
                 InitializeStylesListView(string.Empty);
             }
 
-            UpdateSelectedIndices(listViewStyles);
+            UpdateSelectedIndices(listViewStyles, firstRemoved);
             UpdateStorageButtonsState();
             CheckDuplicateStyles();
         }

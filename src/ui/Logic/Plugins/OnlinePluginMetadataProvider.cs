@@ -3,7 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
-using System.Windows.Forms;
+using System.Threading.Tasks;
 using System.Xml.Linq;
 
 namespace Nikse.SubtitleEdit.Logic.Plugins
@@ -17,18 +17,15 @@ namespace Nikse.SubtitleEdit.Logic.Plugins
             _githubUrl = githubUrl ?? throw new ArgumentNullException(nameof(githubUrl));
         }
 
-        public IReadOnlyCollection<PluginInfoItem> GetPlugins()
+        public IReadOnlyCollection<PluginInfoItem> GetPlugins() => GetPluginsAsync(CancellationToken.None).GetAwaiter().GetResult();
+
+        public async Task<IReadOnlyCollection<PluginInfoItem>> GetPluginsAsync(CancellationToken cancellationToken)
         {
             XDocument xDocument;
             using (var httpClient = DownloaderFactory.MakeHttpClient())
             using (var downloadStream = new MemoryStream())
             {
-                var downloadTask = httpClient.DownloadAsync(_githubUrl, downloadStream, null, CancellationToken.None);
-                while (!downloadTask.IsCompleted && !downloadTask.IsCanceled)
-                {
-                    Application.DoEvents();
-                }
-
+                await httpClient.DownloadAsync(_githubUrl, downloadStream, cancellationToken: cancellationToken).ConfigureAwait(false);
                 downloadStream.Position = 0;
                 xDocument = XDocument.Load(downloadStream);
             }

@@ -1,69 +1,67 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Xml;
 
-namespace Nikse.SubtitleEdit.Core.NetflixQualityCheck
+namespace Nikse.SubtitleEdit.Core.NetflixQualityCheck;
+
+public class NetflixCheckTimedTextFrameRate : INetflixQualityChecker
 {
-    public class NetflixCheckTimedTextFrameRate : INetflixQualityChecker
+    public void Check(Subtitle subtitle, NetflixQualityController controller)
     {
-        public void Check(Subtitle subtitle, NetflixQualityController controller)
+        var header = subtitle?.Header;
+        if (header == null || !header.Contains("frameRate"))
         {
-            if (subtitle?.Header != null && subtitle.Header.Contains("ttp:frameRate="))
-            {
-                var xml = new XmlDocument { XmlResolver = null };
-                try
-                {
-                    xml.LoadXml(subtitle.Header);
-                }
-                catch
-                {
-                    return;
-                }
-
-                if (xml.DocumentElement == null)
-                {
-                    return;
-                }
-
-                const string ns = "http://www.w3.org/ns/ttml";
-                var nsmgr = new XmlNamespaceManager(xml.NameTable);
-                nsmgr.AddNamespace("ttml", ns);
-
-                var frameRateAttr = xml.DocumentElement.Attributes["ttp:frameRate"];
-                if (frameRateAttr == null)
-                {
-                    return;
-                }
-
-                double fr;
-                if (!double.TryParse(frameRateAttr.Value, out fr))
-                {
-                    controller.AddRecord(null, null, $"Frame rate is invalid: \'{frameRateAttr.Value}\'");
-                }
-
-                var frameRateMultiplier = xml.DocumentElement.Attributes["ttp:frameRateMultiplier"];
-                if (frameRateMultiplier != null)
-                {
-                    var arr = frameRateMultiplier.InnerText.Split();
-                    if (arr.Length == 2 && Utilities.IsInteger(arr[0]) && Utilities.IsInteger(arr[1]) && int.Parse(arr[1]) > 0)
-                    {
-                        fr = double.Parse(arr[0]) * fr / double.Parse(arr[1]);
-                        CheckFrameRate(fr, controller);
-                    }
-                }
-                else
-                {
-                    if (Utilities.IsInteger(frameRateAttr.InnerText))
-                    {
-                        fr = double.Parse(frameRateAttr.InnerText);
-                        CheckFrameRate(fr, controller);
-                    }
-                }
-            }
+            return;
         }
 
-        private static readonly List<double> ValidFrameRates = new List<double>
+        var xml = new XmlDocument { XmlResolver = null };
+        try
+        {
+            xml.LoadXml(header);
+        }
+        catch (XmlException)
+        {
+            return;
+        }
+
+        var root = xml.DocumentElement;
+        const string legacyParameterNamespace = "http://www.w3.org/2006/10/ttaf1#parameter";
+        var frameRate = root?.GetAttributeNode("frameRate", TimedText10.TtmlParameterNamespace) ??
+                        root?.GetAttributeNode("frameRate", legacyParameterNamespace);
+        if (frameRate == null)
+        {
+            return;
+        }
+
+        if (!int.TryParse(frameRate.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rate) || rate <= 0)
+        {
+            controller.AddRecord(null, null, $"Frame rate is invalid: '{frameRate.Value}'");
+            return;
+        }
+
+        var multiplier = root.GetAttributeNode("frameRateMultiplier", frameRate.NamespaceURI);
+        if (multiplier == null)
+        {
+            CheckFrameRate(rate, controller);
+            return;
+        }
+
+        var parts = multiplier.Value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 2 ||
+            !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var numerator) || numerator <= 0 ||
+            !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var denominator) || denominator <= 0)
+        {
+            controller.AddRecord(null, null, "Frame rate is invalid");
+            return;
+        }
+
+        CheckFrameRate((double)rate * numerator / denominator, controller);
+    }
+
+    private static readonly List<double> ValidFrameRates = new List<double>
         {
             23.98,
             24,
@@ -75,16 +73,15 @@ namespace Nikse.SubtitleEdit.Core.NetflixQualityCheck
             60
         };
 
-        private static void CheckFrameRate(double fr, NetflixQualityController controller)
+    private static void CheckFrameRate(double fr, NetflixQualityController controller)
+    {
+        foreach (var validFrameRate in ValidFrameRates)
         {
-            foreach (var validFrameRate in ValidFrameRates)
+            if (Math.Abs(validFrameRate - fr) < 0.01)
             {
-                if (Math.Abs(validFrameRate - fr) < 0.01)
-                {
-                    return;
-                }
+                return;
             }
-            controller.AddRecord(null, null, "Frame rate is invalid");
         }
+        controller.AddRecord(null, null, "Frame rate is invalid");
     }
 }

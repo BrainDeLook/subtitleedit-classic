@@ -1,3 +1,4 @@
+using Nikse.SubtitleEdit.Core.Http;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Settings;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
@@ -31,14 +32,29 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
         /// </summary>
         public static string[] Models => new[]
         {
+            // Auto-updating alias
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
-            "gemini-2.5-flash",
+
+            // Gemini 4
+            "gemini-4-neon",
+            "gemini-4-carbon",
+            "gemini-4-hydrogen",
+
+            // Gemini 3.x
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-pro-preview",
+            "gemini-3.1-flash-lite",
+            "gemini-3-flash-preview",
+
+            // Requires prior Gemini 2.5 usage
             "gemini-2.5-flash-lite",
-            "gemini-2.5-pro",
-            "gemini-2.0-flash",
-            "gemini-2.0-flash-lite",
-            "gemini-1.5-pro",
+
+            // Gemma - open models served via the Gemini API
+            "gemma-4-31b-it",
+            "gemma-4-26b-a4b-it",
         };
 
         public void Initialize()
@@ -85,7 +101,7 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
             for (var attempt = 0; attempt <= retryDelays.Length; attempt++)
             {
                 var content = MakeContent(text, sourceLanguageCode, targetLanguageCode);
-                result = await _httpClient.PostAsync(_baseUrl, content, cancellationToken);
+                result = await ClassicHttpRetry.PostAsync(_httpClient, _baseUrl, content, cancellationToken);
 
                 if (result.StatusCode == System.Net.HttpStatusCode.NotFound && !switchedBaseUrl)
                 {

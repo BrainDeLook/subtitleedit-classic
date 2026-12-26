@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Http;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Plugins;
@@ -8,7 +8,10 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using MessageBox = Nikse.SubtitleEdit.Forms.SeMsgBox.MessageBox;
 
@@ -17,13 +20,14 @@ namespace Nikse.SubtitleEdit.Forms
     public sealed partial class PluginsGet : Form
     {
         private List<PluginInfoItem> _downloadList;
-        private string _downloadedPluginName;
         private readonly LanguageStructure.PluginsGet _language;
-        private List<string> _updateAllListUrls;
-        private bool _updatingAllPlugins;
-        private int _updatingAllPluginsCount;
+        private List<PluginInfoItem> _pluginUpdates;
         private bool _fetchingData;
-        private readonly CancellationTokenSource _cancellationTokenSource;
+        private readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
+        private CancellationTokenSource _downloadCancellation;
+        private bool _closeAfterOperation;
+        private readonly ProgressBar _downloadProgress = new ProgressBar { Name = "pluginDownloadProgress", Visible = false };
+        private readonly Button _cancelDownload = new Button { Name = "cancelPluginDownload", Visible = false, AutoSize = true };
 
         public PluginsGet()
         {
@@ -57,7 +61,20 @@ namespace Nikse.SubtitleEdit.Forms
             buttonSearchClear.Text = LanguageSettings.Current.DvdSubRip.Clear;
 
             buttonUpdateAll.Visible = false;
-            _cancellationTokenSource = new CancellationTokenSource();
+            var progressTitle = ClassicLocalization.Text("Загрузка", "Download");
+            columnHeaderDescription.Width -= 76;
+            columnHeaderInsDescription.Width -= 76;
+            listViewGetPlugins.Columns.Add(progressTitle, 76);
+            listViewInstalledPlugins.Columns.Add(progressTitle, 76);
+            InitializeDownloadProgress();
+            FormClosing += (sender, args) =>
+            {
+                if (!_fetchingData && _downloadCancellation == null) return;
+                _closeAfterOperation = true;
+                _cancellationTokenSource.Cancel();
+                args.Cancel = true;
+            };
+            Disposed += (_, _) => _cancellationTokenSource.Dispose();
         }
 
         public static string PluginXmlFileUrl = "https://raw.github.com/SubtitleEdit/plugins/master/Plugins4.xml";
@@ -82,52 +99,105 @@ namespace Nikse.SubtitleEdit.Forms
             return pluginsFolder;
         }
 
-        private void GetAndShowAllPluginInfo()
+        private async Task GetAndShowAllPluginInfo()
         {
+            if (_fetchingData) return;
+            _fetchingData = true;
+            ChangeControlsState(false);
+            labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait;
             try
             {
-                _fetchingData = true;
-                labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait;
-                Refresh();
                 var installedPlugins = new InstalledPluginMetadataProvider().GetPlugins();
-                ShowInstalledPlugins(installedPlugins);
-                ShowOnlinePlugins(installedPlugins);
-                labelPleaseWait.Text = string.Empty;
+                await ShowOnlinePlugins(installedPlugins);
+            }
+            catch (OperationCanceledException) when (_cancellationTokenSource.IsCancellationRequested)
+            {
             }
             catch (Exception exception)
             {
-                labelPleaseWait.Text = string.Empty;
-                ChangeControlsState(true);
-                MessageBox.Show("Unable to get plugin list!" + Environment.NewLine + Environment.NewLine +
-                                    exception.Message + Environment.NewLine + Environment.NewLine + exception.StackTrace);
+                MessageBox.Show(this, exception.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
-            _fetchingData = false;
+            finally
+            {
+                _fetchingData = false;
+                ChangeControlsState(true);
+                if (_closeAfterOperation) Close();
+            }
         }
 
-        private void ShowOnlinePlugins(IEnumerable<PluginInfoItem> installedPlugins)
+        private async Task ShowOnlinePlugins(IEnumerable<PluginInfoItem> installedPlugins)
         {
-            _downloadList = new List<PluginInfoItem>();
-            listViewGetPlugins.BeginUpdate();
-            _updateAllListUrls = new List<string>();
-            var onlinePluginInfo = new OnlinePluginMetadataProvider(PluginXmlFileUrl);
-            _downloadList = onlinePluginInfo.GetPlugins().ToList();
-            LoadAvailablePlugins(installedPlugins, _downloadList);
-            ShowAvailablePlugins();
-            listViewGetPlugins.EndUpdate();
+            var token = _cancellationTokenSource.Token;
+            var refresh = ClassicPluginCatalog.Refresh(Configuration.PluginsDirectory, token);
+            var legacy = new OnlinePluginMetadataProvider(PluginXmlFileUrl).GetPluginsAsync(token);
+            try
+            {
+                await Task.WhenAll(refresh, legacy);
+            }
+            catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is WebException || ex is System.Xml.XmlException || ex is Newtonsoft.Json.JsonException)
+            {
+                SeLogger.Error(ex, "Refresh plugin catalogs");
+            }
 
-            if (_updateAllListUrls.Count > 0)
+            token.ThrowIfCancellationRequested();
+            var catalog = refresh.Status == TaskStatus.RanToCompletion
+                ? await refresh
+                : ClassicPluginCatalog.Load(Configuration.PluginsDirectory);
+            _downloadList = legacy.Status == TaskStatus.RanToCompletion
+                ? (await legacy).ToList()
+                : new List<PluginInfoItem>();
+            listViewGetPlugins.BeginUpdate();
+            _pluginUpdates = new List<PluginInfoItem>();
+            try
+            {
+                _downloadList.AddRange(catalog.Values.Where(entry => !string.IsNullOrWhiteSpace(entry.WindowsDownload)).Select(entry => new PluginInfoItem
+                {
+                    Name = entry.Name,
+                    Text = entry.DisplayName(entry.Name),
+                    Description = entry.DisplayDescription(entry.Description),
+                    Version = entry.Version ?? string.Empty,
+                    Date = entry.Date,
+                    Url = entry.WindowsDownload,
+                    IsExternal = true,
+                    ExternalCatalogEntry = entry,
+                }));
+
+                var installed = installedPlugins.ToList();
+                foreach (var plugin in installed.Where(plugin => plugin.IsExternal))
+                {
+                    if (catalog.TryGetValue(plugin.Name, out var entry))
+                    {
+                        plugin.Text = entry.DisplayName(plugin.Text);
+                        plugin.Description = entry.DisplayDescription(plugin.Description);
+                    }
+                }
+
+                ShowInstalledPlugins(installed);
+                LoadAvailablePlugins(installed, _downloadList);
+                ShowAvailablePlugins();
+            }
+            finally
+            {
+                listViewGetPlugins.EndUpdate();
+            }
+
+            UpdateAvailability();
+        }
+
+        private void UpdateAvailability()
+        {
+            buttonUpdateAll.Visible = _pluginUpdates.Count > 0;
+            if (buttonUpdateAll.Visible)
             {
                 buttonUpdateAll.BackColor = Configuration.Settings.General.UseDarkTheme ? Color.Green : Color.LightGreen;
                 if (LanguageSettings.Current.PluginsGet.UpdateAllX != null)
                 {
-                    buttonUpdateAll.Text = string.Format(LanguageSettings.Current.PluginsGet.UpdateAllX, _updateAllListUrls.Count);
+                    buttonUpdateAll.Text = string.Format(LanguageSettings.Current.PluginsGet.UpdateAllX, _pluginUpdates.Count);
                 }
                 else
                 {
                     buttonUpdateAll.Text = LanguageSettings.Current.PluginsGet.UpdateAll;
                 }
-
-                buttonUpdateAll.Visible = true;
             }
         }
 
@@ -136,13 +206,13 @@ namespace Nikse.SubtitleEdit.Forms
             var updates = PluginUpdateChecker.GetAvailableUpdates(installedPlugins, onlinePlugins.ToArray());
             foreach (ListViewItem installed in listViewInstalledPlugins.Items)
             {
-                var update = updates.FirstOrDefault(p => p.InstalledPlugin.Name == installed.Text);
+                var update = updates.FirstOrDefault(p => ReferenceEquals(p.InstalledPlugin, installed.Tag));
                 if (update != null)
                 {
                     installed.BackColor = Configuration.Settings.General.UseDarkTheme ? Color.IndianRed : Color.LightPink;
                     installed.SubItems[1].Text = $"{_language.UpdateAvailable} {installed.SubItems[1].Text}";
                     buttonUpdateAll.Visible = true;
-                    _updateAllListUrls.Add(update.OnlinePlugin.Url);
+                    _pluginUpdates.Add(update.OnlinePlugin);
                 }
             }
         }
@@ -166,13 +236,15 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 if (!search ||
                     plugin.Name.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
+                    plugin.Text.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
                     plugin.Description.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
                     plugin.Version.ToString(CultureInfo.InvariantCulture).Contains(searchText, StringComparison.OrdinalIgnoreCase))
                 {
-                    var item = new ListViewItem(plugin.Name) { Tag = plugin };
+                    var item = new ListViewItem(plugin.Text) { Tag = plugin };
                     item.SubItems.Add(plugin.Description);
                     item.SubItems.Add(plugin.Version.ToString(CultureInfo.InvariantCulture));
                     item.SubItems.Add(plugin.Date);
+                    item.SubItems.Add(string.Empty);
                     listViewGetPlugins.Items.Add(item);
                 }
             }
@@ -186,133 +258,199 @@ namespace Nikse.SubtitleEdit.Forms
             listViewInstalledPlugins.Items.Clear();
             foreach (var pluginInfo in installedPlugins)
             {
-                var item = new ListViewItem(pluginInfo.Name) { Tag = pluginInfo };
+                var item = new ListViewItem(pluginInfo.IsExternal ? pluginInfo.Text : pluginInfo.Name) { Tag = pluginInfo };
                 item.SubItems.Add(pluginInfo.Description);
                 item.SubItems.Add(pluginInfo.Version.ToString(CultureInfo.InvariantCulture));
                 item.SubItems.Add(pluginInfo.ActionType);
+                item.SubItems.Add(string.Empty);
                 listViewInstalledPlugins.Items.Add(item);
             }
             listViewInstalledPlugins.EndUpdate();
         }
 
-        private void buttonDownload_Click(object sender, EventArgs e)
+        private void InitializeDownloadProgress()
         {
-            if (listViewGetPlugins.SelectedItems.Count == 0)
+            SuspendLayout();
+            tabControlPlugins.Height -= 44;
+            const AnchorStyles footer = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+            labelPleaseWait.Parent = this;
+            labelPleaseWait.AutoSize = false;
+            labelPleaseWait.AutoEllipsis = true;
+            labelPleaseWait.Anchor = footer;
+            labelPleaseWait.SetBounds(tabControlPlugins.Left, tabControlPlugins.Bottom + 5, ClientSize.Width - 155, 18);
+            _downloadProgress.Anchor = footer;
+            _downloadProgress.SetBounds(labelPleaseWait.Left, labelPleaseWait.Bottom + 2, labelPleaseWait.Width, 10);
+            _cancelDownload.Anchor = AnchorStyles.Right | AnchorStyles.Bottom;
+            _cancelDownload.Text = LanguageSettings.Current.General.Cancel;
+            _cancelDownload.MinimumSize = new Size(buttonOK.Width, 0);
+            _cancelDownload.Location = new Point(buttonOK.Right - _cancelDownload.GetPreferredSize(Size.Empty).Width, labelPleaseWait.Top);
+            _cancelDownload.Click += (_, _) => _downloadCancellation?.Cancel();
+            Controls.Add(_downloadProgress);
+            Controls.Add(_cancelDownload);
+            ResumeLayout();
+        }
+
+        private async void buttonDownload_Click(object sender, EventArgs e)
+        {
+            if (listViewGetPlugins.SelectedItems.Count != 0)
             {
-                return;
-            }
-
-            _updatingAllPlugins = false;
-            var plugin = (PluginInfoItem)listViewGetPlugins.SelectedItems[0].Tag;
-            _downloadedPluginName = plugin.Name;
-            var url = plugin.Url;
-            try
-            {
-                labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait;
-                ChangeControlsState(false);
-                Refresh();
-                Cursor = Cursors.WaitCursor;
-
-                using (var httpClient = DownloaderFactory.MakeHttpClient())
-                using (var downloadStream = new MemoryStream())
-                {
-                    var downloadTask = httpClient.DownloadAsync(url, downloadStream, new Progress<float>((progress) =>
-                    {
-                        var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
-                        labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + "  " + pct + "%";
-                    }), _cancellationTokenSource.Token);
-
-                    while (!downloadTask.IsCompleted && !downloadTask.IsCanceled)
-                    {
-                        Application.DoEvents();
-                    }
-
-                    if (downloadTask.IsCanceled)
-                    {
-                        DialogResult = DialogResult.Cancel;
-                        labelPleaseWait.Refresh();
-                        return;
-                    }
-
-                    DownloadDataCompleted(downloadStream);
-                }
-            }
-            catch (Exception exception)
-            {
-                ChangeControlsState(true);
-                Cursor = Cursors.Default;
-                MessageBox.Show($"Unable to download {url}!" + Environment.NewLine + Environment.NewLine +
-                                exception.Message + Environment.NewLine + Environment.NewLine + exception.StackTrace);
+                await DownloadPlugins(new[] { (PluginInfoItem)listViewGetPlugins.SelectedItems[0].Tag }, false);
             }
         }
 
-        private void DownloadDataCompleted(MemoryStream downloadStream)
+        private async Task DownloadPlugins(IReadOnlyList<PluginInfoItem> plugins, bool updateAll)
         {
-            labelPleaseWait.Text = string.Empty;
-            if (downloadStream.Length == 0)
+            if (_downloadCancellation != null || _fetchingData || plugins.Count == 0) return;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_cancellationTokenSource.Token);
+            _downloadCancellation = cancellation;
+            var token = cancellation.Token;
+            ChangeControlsState(false);
+            _downloadProgress.Visible = _cancelDownload.Visible = true;
+            _downloadProgress.Value = 0;
+            var failures = new List<string>();
+            var updated = 0;
+            try
             {
-                throw new Exception("No content downloaded - missing file or no internet connection!");
-            }
-
-            var pluginsFolder = GetPluginFolder();
-            downloadStream.Position = 0;
-            using (var zip = ZipExtractor.Open(downloadStream))
-            {
-                var dir = zip.ReadCentralDir();
-
-                // Extract dic/aff files in dictionary folder
-                foreach (ZipExtractor.ZipFileEntry entry in dir)
+                for (var index = 0; index < plugins.Count; index++)
                 {
-                    var fileName = Path.GetFileName(entry.FilenameInZip);
-                    var fullPath = Path.Combine(pluginsFolder, fileName);
-                    if (File.Exists(fullPath))
+                    token.ThrowIfCancellationRequested();
+                    var plugin = plugins[index];
+                    var position = index;
+                    var rows = listViewGetPlugins.Items.Cast<ListViewItem>()
+                        .Concat(listViewInstalledPlugins.Items.Cast<ListViewItem>())
+                        .Where(row =>
+                        {
+                            var shown = (PluginInfoItem)row.Tag;
+                            return ReferenceEquals(shown, plugin) ||
+                                !string.IsNullOrEmpty(plugin.Name) && string.Equals(shown.Name, plugin.Name, StringComparison.OrdinalIgnoreCase);
+                        })
+                        .ToArray();
+                    var reporting = true;
+                    var completedFraction = 0f;
+                    void Report(float fraction)
                     {
-                        try
+                        if (!reporting || !ReferenceEquals(_downloadCancellation, cancellation)) return;
+                        completedFraction = Math.Max(completedFraction, Math.Min(1, fraction));
+                        var percent = (int)Math.Round(completedFraction * 100);
+                        foreach (var row in rows)
                         {
-                            File.Delete(fullPath);
+                            row.SubItems[4].Text = percent.ToString(CultureInfo.CurrentCulture) + "%";
                         }
-                        catch
+                        _downloadProgress.Value = (int)Math.Round((position + completedFraction) * 100 / plugins.Count);
+                        labelPleaseWait.Text = updateAll ? $"{position + 1}/{plugins.Count} · {plugin.Text} · {percent}%" : $"{plugin.Text} · {percent}%";
+                    }
+
+                    Report(0);
+                    try
+                    {
+                        if (!Uri.TryCreate(plugin.Url, UriKind.Absolute, out var downloadUri) ||
+                            downloadUri.Scheme != Uri.UriSchemeHttps)
                         {
-                            MessageBox.Show($"{fullPath} already exists - unable to overwrite it");
-                            Cursor = Cursors.Default;
-                            ChangeControlsState(true);
-                            return;
+                            throw new InvalidDataException(ClassicLocalization.Text("Для загрузки плагина нужен адрес HTTPS.", "The plugin download requires an HTTPS URL."));
+                        }
+
+                        using var httpClient = DownloaderFactory.MakeHttpClient();
+                        var package = Path.Combine(Path.GetTempPath(), "se-plugin-" + Guid.NewGuid().ToString("N") + ".zip");
+                        using var download = new FileStream(package, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+                        await httpClient.DownloadAsync(downloadUri.AbsoluteUri, download, new Progress<float>(Report), token);
+                        token.ThrowIfCancellationRequested();
+                        Report(1);
+                        await InstallPlugin(download, plugin, token);
+                        updated++;
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is WebException || ex is InvalidOperationException || ex is ArgumentException || ex is UnauthorizedAccessException || ex is Newtonsoft.Json.JsonException)
+                    {
+                        failures.Add(plugin.Text + " · " + ex.Message);
+                        SeLogger.Error(ex, "Install plugin");
+                    }
+                    finally
+                    {
+                        reporting = false;
+                        foreach (var row in rows)
+                        {
+                            row.SubItems[4].Text = string.Empty;
                         }
                     }
-                    zip.ExtractFile(entry, fullPath);
                 }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+            }
+            finally
+            {
+                _downloadCancellation = null;
+                _downloadProgress.Visible = _cancelDownload.Visible = false;
+                ChangeControlsState(true);
             }
 
-            Cursor = Cursors.Default;
-            if (_updatingAllPlugins)
+            if (_closeAfterOperation)
             {
-                _updatingAllPluginsCount++;
-                if (_updatingAllPluginsCount == _updateAllListUrls.Count)
+                Close();
+                return;
+            }
+
+            if (updated > 0)
+            {
+                var installed = new InstalledPluginMetadataProvider().GetPlugins().ToList();
+                ShowInstalledPlugins(installed);
+                _pluginUpdates.Clear();
+                buttonUpdateAll.Visible = false;
+                LoadAvailablePlugins(installed, _downloadList);
+                UpdateAvailability();
+            }
+
+            labelPleaseWait.Text = token.IsCancellationRequested
+                ? ClassicLocalization.Text("Загрузка отменена", "Download cancelled")
+                : updateAll ? string.Format(_language.XPluginsUpdated, updated)
+                : updated > 0 ? string.Format(_language.PluginXDownloaded, plugins[0].Text) : string.Empty;
+            if (failures.Count > 0)
+            {
+                MessageBox.Show(this, string.Join(Environment.NewLine, failures), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private Task InstallPlugin(Stream download, PluginInfoItem plugin, CancellationToken token)
+        {
+            if (download.Length == 0)
+                throw new InvalidDataException(ClassicLocalization.Text("Загружен пустой файл", "The downloaded file is empty"));
+
+            var folder = GetPluginFolder();
+            if (folder == null) return Task.FromException(new IOException("Unable to open the plugins folder."));
+            download.Position = 0;
+            return Task.Run(() =>
+            {
+                if (plugin.IsExternal)
                 {
-                    ChangeControlsState(true);
-                    MessageBox.Show(string.Format(_language.XPluginsUpdated, _updatingAllPluginsCount));
-                    var installedPlugins = new InstalledPluginMetadataProvider().GetPlugins();
-                    ShowInstalledPlugins(installedPlugins);
+                    ClassicPluginCatalog.Install(folder, download, plugin.ExternalCatalogEntry, token);
+                    return;
                 }
-            }
-            else
-            {
-                ChangeControlsState(true);
-                MessageBox.Show(string.Format(_language.PluginXDownloaded, _downloadedPluginName));
-                var installedPlugins = new InstalledPluginMetadataProvider().GetPlugins();
-                ShowInstalledPlugins(installedPlugins);
-            }
+
+                using var zip = ZipExtractor.Open(download);
+                foreach (var entry in zip.ReadCentralDir())
+                {
+                    token.ThrowIfCancellationRequested();
+                    var destination = ClassicPluginPaths.ResolveInside(folder, Path.GetFileName(entry.FilenameInZip));
+                    if (destination == null) throw new InvalidDataException("Invalid legacy plugin file name.");
+                    var staged = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    try
+                    {
+                        if (!zip.ExtractFile(entry, staged)) throw new InvalidDataException("Unable to extract a legacy plugin file.");
+                        if (File.Exists(destination)) File.Replace(staged, destination, null);
+                        else File.Move(staged, destination);
+                    }
+                    finally
+                    {
+                        File.Delete(staged);
+                    }
+                }
+            }, token);
         }
 
         private void ChangeControlsState(bool enable)
         {
-            if (enable)
-            {
-                labelPleaseWait.Text = string.Empty;
-            }
-            buttonOK.Enabled = enable;
-            buttonDownload.Enabled = enable;
-            listViewGetPlugins.Enabled = enable;
+            if (enable) labelPleaseWait.Text = string.Empty;
+            buttonOK.Enabled = buttonDownload.Enabled = buttonRemove.Enabled = buttonUpdateAll.Enabled = enable;
+            listViewGetPlugins.Enabled = listViewInstalledPlugins.Enabled = textBoxSearch.Enabled = enable;
         }
 
         private void linkLabelOpenDictionaryFolder_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
@@ -320,20 +458,22 @@ namespace Nikse.SubtitleEdit.Forms
             UiUtil.OpenFolder(GetPluginFolder());
         }
 
-        private void PluginsGet_KeyDown(object sender, KeyEventArgs e)
+        private async void PluginsGet_KeyDown(object sender, KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Escape)
             {
-                DialogResult = DialogResult.Cancel;
+                if (_downloadCancellation == null) DialogResult = DialogResult.Cancel;
+                else _downloadCancellation.Cancel();
+                e.SuppressKeyPress = true;
             }
             else if (e.KeyData == UiUtil.HelpKeys)
             {
                 UiUtil.ShowHelp("#plugins");
                 e.SuppressKeyPress = true;
             }
-            else if (e.KeyCode == Keys.F5 && !_fetchingData)
+            else if (e.KeyCode == Keys.F5 && !_fetchingData && _downloadCancellation == null)
             {
-                GetAndShowAllPluginInfo();
+                await GetAndShowAllPluginInfo();
             }
         }
 
@@ -343,19 +483,19 @@ namespace Nikse.SubtitleEdit.Forms
             listViewInstalledPlugins.AutoSizeLastColumn();
         }
 
-        private void PluginsGet_Shown(object sender, EventArgs e)
+        private async void PluginsGet_Shown(object sender, EventArgs e)
         {
-            GetAndShowAllPluginInfo();
+            await GetAndShowAllPluginInfo();
+            if (IsDisposed || _closeAfterOperation) return;
             PluginsGet_ResizeEnd(sender, e);
 
             if (UpdateAll)
             {
-                buttonUpdateAll.Visible = false;
-                buttonUpdateAll_Click(sender, e);
+                await DownloadPlugins(_pluginUpdates?.ToArray() ?? Array.Empty<PluginInfoItem>(), true);
             }
         }
 
-        private void buttonRemove_Click(object sender, EventArgs e)
+        private async void buttonRemove_Click(object sender, EventArgs e)
         {
             if (listViewInstalledPlugins.SelectedItems.Count < 1)
             {
@@ -369,7 +509,8 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 try
                 {
-                    File.Delete(fileName);
+                    if (pluginInfo.IsExternal) ClassicPluginCatalog.Remove(Configuration.PluginsDirectory, fileName);
+                    else File.Delete(fileName);
                 }
                 catch (Exception exception)
                 {
@@ -389,57 +530,12 @@ namespace Nikse.SubtitleEdit.Forms
                 listViewInstalledPlugins.Items[index].Focused = true;
             }
             buttonUpdateAll.Visible = false;
-            GetAndShowAllPluginInfo();
+            await GetAndShowAllPluginInfo();
         }
 
-        private void buttonUpdateAll_Click(object sender, EventArgs e)
+        private async void buttonUpdateAll_Click(object sender, EventArgs e)
         {
-            buttonUpdateAll.Enabled = false;
-            buttonUpdateAll.BackColor = DefaultBackColor;
-            try
-            {
-                labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait;
-                ChangeControlsState(false);
-                Refresh();
-                Cursor = Cursors.WaitCursor;
-
-                _updatingAllPluginsCount = 0;
-                _updatingAllPlugins = true;
-                using (var httpClient = DownloaderFactory.MakeHttpClient())
-                {
-                    foreach (var url in _updateAllListUrls)
-                    {
-                        using (var downloadStream = new MemoryStream())
-                        {
-                            var downloadTask = httpClient.DownloadAsync(url, downloadStream, new Progress<float>((progress) =>
-                            {
-                                var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
-                                labelPleaseWait.Text = LanguageSettings.Current.General.PleaseWait + "  " + pct + "%";
-                            }), _cancellationTokenSource.Token);
-
-                            while (!downloadTask.IsCompleted && !downloadTask.IsCanceled)
-                            {
-                                Application.DoEvents();
-                            }
-
-                            if (downloadTask.IsCanceled)
-                            {
-                                DialogResult = DialogResult.Cancel;
-                                labelPleaseWait.Refresh();
-                                return;
-                            }
-
-                            DownloadDataCompleted(downloadStream);
-                        }
-                    }
-                }
-            }
-            catch (Exception exception)
-            {
-                ChangeControlsState(true);
-                Cursor = Cursors.Default;
-                MessageBox.Show(exception.Message + Environment.NewLine + Environment.NewLine + exception.StackTrace);
-            }
+            await DownloadPlugins(_pluginUpdates?.ToArray() ?? Array.Empty<PluginInfoItem>(), true);
         }
 
         private void buttonSearchClear_Click(object sender, EventArgs e)

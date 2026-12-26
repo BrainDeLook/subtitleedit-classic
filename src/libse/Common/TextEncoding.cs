@@ -15,8 +15,11 @@ namespace Nikse.SubtitleEdit.Core.Common
 
         public string DisplayName { get; }
 
-        public TextEncoding(Encoding encoding, string utf8DisplayName)
+        private readonly string _caption;
+
+        public TextEncoding(Encoding encoding, string utf8DisplayName, string caption = null)
         {
+            _caption = caption;
             if (utf8DisplayName != null)
             {
                 Encoding = Encoding.UTF8;
@@ -34,7 +37,7 @@ namespace Nikse.SubtitleEdit.Core.Common
 
         public override string ToString()
         {
-            return DisplayName;
+            return _caption ?? DisplayName;
         }
 
         public bool Equals(string other)

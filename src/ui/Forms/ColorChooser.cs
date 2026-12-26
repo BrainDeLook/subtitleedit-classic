@@ -200,6 +200,7 @@ namespace Nikse.SubtitleEdit.Forms
             // brightness area, and the position of the selected color.
             _myColorWheel = new ColorWheel(colorRectangle, brightnessRectangle, selectedColorRectangle);
             _myColorWheel.ColorChanged += MyColorWheelColorChanged;
+            Paint += ColorChooserPaint;
 
             // Set the RGB and HSV values
             // of the NumericUpDown controls.
@@ -885,7 +886,6 @@ namespace Nikse.SubtitleEdit.Forms
             this.Text = "Select color";
             this.Load += new System.EventHandler(this.ColorChooserLoad);
             this.Shown += new System.EventHandler(this.ColorChooser_Shown);
-            this.Paint += new System.Windows.Forms.PaintEventHandler(this.ColorChooserPaint);
             this.KeyDown += new System.Windows.Forms.KeyEventHandler(this.ColorChooser_KeyDown);
             this.MouseDown += new System.Windows.Forms.MouseEventHandler(this.HandleMouse);
             this.MouseMove += new System.Windows.Forms.MouseEventHandler(this.HandleMouse);

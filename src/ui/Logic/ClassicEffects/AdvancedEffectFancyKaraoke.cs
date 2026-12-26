@@ -1,6 +1,8 @@
 using System.Drawing;
 using Nikse.SubtitleEdit.Core.Common;
-using Nikse.SubtitleEdit.Core.Common;
+
+
+
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -280,7 +282,7 @@ public class AdvancedEffectFancyKaraoke : IAdvancedEffectDisplay
         return result;
     }
 
-    private static (string Before, string Active, string After)? ParseActiveWord(string text)
+    internal static (string Before, string Active, string After)? ParseActiveWord(string text)
     {
         if (string.IsNullOrEmpty(text))
         {

@@ -103,7 +103,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             CosyVoice3,
             VoxCpm2,
             Chatterbox,
-            FishAudio, IndexTts25, HiggsAudio, FireRedTts3, KugelAudio, BreezeTts,
+            FishAudio, IndexTts25, HiggsAudio, FireRedTts3, KugelAudio, BreezeTts, IrodoriCrisp,
             KokoroLocal, F5Crisp, PocketCrisp, VibeCrisp, IndexCrisp, DotsCrisp, ConfuciusCrisp, MossCrisp, OmniCrisp, OmniStandalone,
         }
 
@@ -154,6 +154,8 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             labelVoice.Text = LanguageSettings.Current.TextToSpeech.Voice;
             labelApiKey.Text = LanguageSettings.Current.VobSubOcr.ApiKey;
             buttonTestVoice.Text = LanguageSettings.Current.TextToSpeech.TestVoice;
+            columnHeaderActor.Text = CL("Актёр", "Actor");
+            columnHeaderVoice.Text = CL("Голос", "Voice");
             labelActors.Text = QwenRussian ? "Озвучить отмеченных (ПКМ — выбор голоса)" : "Dub checked actors (right-click to assign voice)";
             InitializeSpeechActors();
             checkBoxAddToVideoFile.Text = LanguageSettings.Current.TextToSpeech.AddAudioToVideo;
@@ -179,35 +181,36 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             _engines = new List<TextToSpeechEngine>();
             _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.Piper, "Piper (fast/good)", _engines.Count));
             _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.EdgeTts, "Edge TTS (online)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.MistralSpeech, "Mistral Speech (API)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.GoogleSpeech, "Google Cloud Speech (API)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.ZonosCrisp, "Zonos TTS (CrispASR / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.Qwen3Crisp, "Qwen3 TTS (CrispASR / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.SupertonicCrisp, "Supertonic-3 (CrispASR / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.CosyVoice3, "CosyVoice 3 (CrispASR / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.VoxCpm2, "VoxCPM 2 (CrispASR / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.Chatterbox, "Chatterbox (CrispASR / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.FishAudio, "Fish Audio S2 Pro (audio.cpp / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.IndexTts25, "IndexTTS 2.5 (audio.cpp / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.HiggsAudio, "Higgs Audio v3 (audio.cpp / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.FireRedTts3, "FireRedTTS3 (audio.cpp / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.KugelAudio, "KugelAudio (audio.cpp / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.BreezeTts, "Breeze TTS 2 (audio.cpp / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.F5Crisp, "F5-TTS (CrispASR / experimental)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.PocketCrisp, "Pocket TTS (CrispASR / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.VibeCrisp, "VibeVoice (CrispASR / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.IndexCrisp, "IndexTTS 1.5 (CrispASR / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.DotsCrisp, "Dots-TTS SOAR (CrispASR / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.ConfuciusCrisp, "Confucius4-TTS (CrispASR / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.MossCrisp, "MOSS-TTS (CrispASR / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.OmniCrisp, "OmniVoice (CrispASR / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.KokoroLocal, "Kokoro TTS (local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.OmniStandalone, "OmniVoice (standalone / local)", _engines.Count));
-            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.OpenAiCompatible, "OpenAI-compatible (API)", _engines.Count));
             _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.AllTalk, "All Talk TTS (Coqui based)", _engines.Count));
             _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.ElevenLabs, "ElevenLabs TTS (online/pay/good)", _engines.Count));
             _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.AzureTextToSpeech, "Microsoft Azure TTS (online/pay/good)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.MistralSpeech, "Mistral Speech (API)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.OpenAiCompatible, "OpenAI-compatible (API)", _engines.Count));
             _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.Murf, "Murf (online/pay/good)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.GoogleSpeech, "Google Cloud Speech (API)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.KokoroLocal, "Kokoro TTS (local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.SupertonicCrisp, "Supertonic-3 (CrispASR / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.ZonosCrisp, "ZONOS3-Mini (CrispASR / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.FireRedTts3, "FireRedTTS3 (audio.cpp / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.MossCrisp, "MOSS-TTS (CrispASR / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.OmniCrisp, "OmniVoice (CrispASR / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.OmniStandalone, "OmniVoice (standalone / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.IndexTts25, "IndexTTS 2.5 (audio.cpp / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.HiggsAudio, "Higgs Audio v3 (audio.cpp / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.Qwen3Crisp, "Qwen3 TTS (CrispASR / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.Chatterbox, "Chatterbox (CrispASR / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.FishAudio, "Fish Audio S2 Pro (audio.cpp / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.KugelAudio, "KugelAudio (audio.cpp / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.VoxCpm2, "VoxCPM 2 (CrispASR / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.CosyVoice3, "CosyVoice 3 (CrispASR / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.PocketCrisp, "Pocket TTS (CrispASR / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.VibeCrisp, "VibeVoice (CrispASR / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.DotsCrisp, "Dots-TTS SOAR (CrispASR / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.ConfuciusCrisp, "Confucius4-TTS (CrispASR / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.BreezeTts, "Breeze TTS 2 (audio.cpp / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.IrodoriCrisp, "Irodori TTS v3 (CrispASR / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.IndexCrisp, "IndexTTS 1.5 (CrispASR / local)", _engines.Count));
+            _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.F5Crisp, "F5-TTS (CrispASR / experimental)", _engines.Count));
             _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.Tortoise, "Tortoise TTS (slow/good)", _engines.Count));
             _engines.Add(new TextToSpeechEngine(TextToSpeechEngineId.Coqui, "Coqui AI TTS (only one voice)", _engines.Count));
             if (Configuration.IsRunningOnWindows)
@@ -221,16 +224,11 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             foreach (var engine in _engines)
             {
                 nikseComboBoxEngine.Items.Add(engine.Name);
-                if (Configuration.Settings.Tools.TextToSpeechEngine == engine.Id.ToString())
-                {
-                    nikseComboBoxEngine.SelectedIndex = nikseComboBoxEngine.Items.Count - 1;
-                }
             }
 
-            if (nikseComboBoxEngine.SelectedIndex < 0)
-            {
-                nikseComboBoxEngine.SelectedIndex = 0;
-            }
+            var savedEngine = Configuration.Settings.Tools.TextToSpeechEngine;
+            nikseComboBoxEngine.SelectedIndex = (_engines.FirstOrDefault(engine => engine.Id.ToString() == savedEngine) ??
+                _engines.First(engine => engine.Id == TextToSpeechEngineId.FireRedTts3)).Index;
 
             labelActors.Visible = false;
             listViewActors.Visible = false;
@@ -332,7 +330,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                 else {
                     var generateOk = await GenerateParagraphAudioAsync(_subtitle, true, null);
                     if (_abort || !generateOk) { HandleAbort(); return; }
-                    fileNameAndSpeedFactors = FixParagraphAudioSpeed(_subtitle, null);
+                    fileNameAndSpeedFactors = await FixParagraphAudioSpeedAsync(_subtitle, null);
                 }
 
                 if (_abort) { HandleAbort(); return; }
@@ -444,9 +442,9 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             buttonOK.Enabled = true;
         }
 
-        private async Task<bool> GenerateParagraphAudioAsync(Subtitle subtitle, bool showProgressBar, string overrideFileName)
+        private async Task<bool> GenerateParagraphAudioAsync(Subtitle subtitle, bool showProgressBar, string overrideFileName, ISet<string> onlyCueIds = null)
         {
-            subtitle = SpeakingSubtitle(subtitle, showProgressBar);
+            subtitle = SpeakingSubtitle(subtitle, showProgressBar, onlyCueIds);
             if(HasClassicCast(subtitle)) return await GenerateClassicCastAsync(subtitle,overrideFileName);
             return await GenerateDefaultAudioAsync(subtitle, showProgressBar, overrideFileName);
         }
@@ -586,7 +584,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             }
         }
 
-        private List<FileNameAndSpeedFactor> FixParagraphAudioSpeed(Subtitle subtitle, string overrideFileName)
+        private async Task<List<FileNameAndSpeedFactor>> FixParagraphAudioSpeedAsync(Subtitle subtitle, string overrideFileName)
         {
             var fileNames = new List<FileNameAndSpeedFactor>(subtitle.Paragraphs.Count);
 
@@ -598,6 +596,8 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             progressBar1.Maximum = subtitle.Paragraphs.Count;
             progressBar1.Visible = true;
             const string ext = ".wav";
+            var rubberband = Configuration.Settings.Tools.TextToSpeechHighQualityStretch &&
+                             await VideoPreviewGenerator.IsRubberbandAvailableAsync();
 
             for (var index = 0; index < subtitle.Paragraphs.Count; index++)
             {
@@ -622,7 +622,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                     pFileName = Path.Combine(_waveFolder, index + ".mp3");
                 }
 
-                if (!File.Exists(pFileName) || string.IsNullOrWhiteSpace(p.Text))
+                if (!File.Exists(pFileName) || string.IsNullOrWhiteSpace(SpokenTextOverride(p) ?? p.Text))
                 {
                     fileNames.Add(new FileNameAndSpeedFactor { Filename = pFileName, Factor = 1 });
                     continue;
@@ -693,22 +693,45 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                     outputFileName2 = Path.Combine(_waveFolder, $"{Path.GetFileNameWithoutExtension(overrideFileName)}_{Guid.NewGuid()}{ext}");
                 }
 
-                fileNames.Add(new FileNameAndSpeedFactor { Filename = outputFileName2, Factor = factor });
-                var mergeProcess = VideoPreviewGenerator.ChangeSpeed(outputFileName1, outputFileName2, (float)factor);
-                mergeProcess.Start();
-
-                SafeFileDelete(pFileName);
-
-                while (!mergeProcess.HasExited)
+                bool SpeedChanged(bool useRubberband)
                 {
-                    Application.DoEvents();
-                    if (_abort)
+                    using var process = VideoPreviewGenerator.ChangeSpeed(outputFileName1, outputFileName2, (float)factor, rubberband: useRubberband);
+                    process.Start();
+                    while (!process.WaitForExit(25))
                     {
-                        return new List<FileNameAndSpeedFactor>();
+                        Application.DoEvents();
+                        if (_abort)
+                        {
+                            process.Kill();
+                            process.WaitForExit();
+                            return false;
+                        }
                     }
+
+                    return process.ExitCode == 0 && File.Exists(outputFileName2);
                 }
 
-                SafeFileDelete(outputFileName1);
+                var adjusted = SpeedChanged(rubberband);
+                if (!adjusted && rubberband && !_abort)
+                {
+                    SafeFileDelete(outputFileName2);
+                    rubberband = false;
+                    adjusted = SpeedChanged(false);
+                }
+
+                if (_abort) return new List<FileNameAndSpeedFactor>();
+
+                SafeFileDelete(pFileName);
+                if (adjusted)
+                {
+                    fileNames.Add(new FileNameAndSpeedFactor { Filename = outputFileName2, Factor = factor });
+                    SafeFileDelete(outputFileName1);
+                }
+                else
+                {
+                    SafeFileDelete(outputFileName2);
+                    fileNames.Add(new FileNameAndSpeedFactor { Filename = outputFileName1, Factor = 1 });
+                }
             }
 
             return fileNames;
@@ -729,76 +752,67 @@ namespace Nikse.SubtitleEdit.Forms.Tts
         private string MergeAudioParagraphs(List<FileNameAndSpeedFactor> fileNames)
         {
             labelProgress.Text = string.Empty;
-            labelProgress.Refresh();
-            Application.DoEvents();
-            var silenceFileName = Path.Combine(_waveFolder, "silence.wav");
-
-            var durationInSeconds = 10f;
-            if (_videoInfo != null)
-            {
-                durationInSeconds = (float)_videoInfo.TotalSeconds;
-            }
-            else if (_subtitle.Paragraphs.Count > 0)
-            {
-                durationInSeconds = (float)_subtitle.Paragraphs.Max(p => p.EndTime.TotalSeconds);
-            }
-
-            var silenceProcess = VideoPreviewGenerator.GenerateEmptyAudio(silenceFileName, durationInSeconds);
-            silenceProcess.Start();
-            silenceProcess.WaitForExit();
-
+            var duration = _videoInfo != null ? _videoInfo.TotalSeconds :
+                _subtitle.Paragraphs.Count > 0 ? _subtitle.Paragraphs.Max(p => p.EndTime.TotalSeconds) : 10;
+            var forceStereo = Configuration.Settings.Tools.TextToSpeechCustomAudioStereo && checkBoxAudioEncoding.Checked;
+            var channels = forceStereo ? 2 : 1;
+            var outputFile = Path.Combine(_waveFolder, "merged-" + Guid.NewGuid().ToString("N") + ".wav");
+            var rawFile = Path.Combine(_waveFolder, "merge-segment.raw");
             progressBar1.Value = 0;
-            progressBar1.Maximum = _subtitle.Paragraphs.Count;
+            progressBar1.Maximum = fileNames.Count;
             progressBar1.Visible = true;
-            var inputFileName = silenceFileName;
-            var outputFileName = string.Empty;
-            for (var index = 0; index < fileNames.Count; index++)
+            var completed = false;
+            using (var mixer = new PcmWaveMixer(outputFile, 44100, channels, duration))
             {
-                progressBar1.Value = index + 1;
-                labelProgress.Text = string.Format(LanguageSettings.Current.TextToSpeech.MergingAudioTrackXOfY, index + 1, _subtitle.Paragraphs.Count);
-                var p = _subtitle.Paragraphs[index];
-                if (!SpeechActorIncluded(p) || _silentSpeechRows.Contains(ClassicTtsPreparation.Key(p)))
-                    continue;
-                var pFileName = fileNames[index];
-                if (pFileName == null || !File.Exists(pFileName.Filename))
+                try
                 {
-                    SeLogger.Error($"TextToSpeech: File not found (skipping): {pFileName?.Filename}");
-                    continue;
-                }
-
-                outputFileName = Path.Combine(_waveFolder, $"silence{index}.wav");
-                var forceStereo = Configuration.Settings.Tools.TextToSpeechCustomAudioStereo && checkBoxAudioEncoding.Checked;
-
-                var mergeProcess = VideoPreviewGenerator.MergeAudioTracks(
-                    inputFileName,
-                    pFileName.Filename,
-                    outputFileName,
-                    (float)p.StartTime.TotalSeconds,
-                    forceStereo);
-
-                var deleteTempFileName = inputFileName;
-                inputFileName = outputFileName;
-                mergeProcess.Start();
-
-                while (!mergeProcess.HasExited)
-                {
-                    Application.DoEvents();
-                    if (_abort)
+                    for (var index = 0; index < fileNames.Count; index++)
                     {
-                        mergeProcess.Kill();
-                        mergeProcess.WaitForExit();
-                        mergeProcess.Dispose();
-                        return string.Empty;
+                        progressBar1.Value = index + 1;
+                        labelProgress.Text = string.Format(LanguageSettings.Current.TextToSpeech.MergingAudioTrackXOfY, index + 1, fileNames.Count);
+                        Application.DoEvents();
+                        if (_abort) return string.Empty;
+                        var paragraph = _subtitle.Paragraphs[index];
+                        if (!SpeechActorIncluded(paragraph) || _silentSpeechRows.Contains(ClassicTtsPreparation.Key(paragraph))) continue;
+                        var file = fileNames[index];
+                        if (file == null || !File.Exists(file.Filename))
+                        {
+                            SeLogger.Error($"TextToSpeech: File not found (skipping): {file?.Filename}");
+                            continue;
+                        }
+
+                        using (var process = VideoPreviewGenerator.DecodeToRawPcm(file.Filename, rawFile, 44100, channels))
+                        {
+                            process.Start();
+                            while (!process.WaitForExit(30))
+                            {
+                                Application.DoEvents();
+                                if (_abort)
+                                {
+                                    process.Kill();
+                                    process.WaitForExit();
+                                    return string.Empty;
+                                }
+                            }
+                            if (process.ExitCode != 0 || !File.Exists(rawFile) || new FileInfo(rawFile).Length == 0)
+                                throw new InvalidDataException("Unable to decode speech segment " + (index + 1));
+                        }
+                        mixer.Mix(paragraph.StartTime.TotalSeconds, File.ReadAllBytes(rawFile));
+                        File.Delete(rawFile);
                     }
+                    mixer.Complete();
+                    completed = true;
+                    return outputFile;
                 }
-
-                SafeFileDelete(deleteTempFileName);
+                finally
+                {
+                    mixer.Dispose();
+                    SafeFileDelete(rawFile);
+                    if (!completed) SafeFileDelete(outputFile);
+                    progressBar1.Visible = false;
+                    labelProgress.Text = string.Empty;
+                }
             }
-
-            progressBar1.Visible = false;
-            labelProgress.Text = string.Empty;
-
-            return inputFileName;
         }
 
         private void GenerateParagraphAudioMs(Subtitle subtitle, bool showProgressBar, string overrideFileName)
@@ -876,34 +890,21 @@ namespace Nikse.SubtitleEdit.Forms.Tts
 
         private bool GenerateParagraphAudioPiperTts(Subtitle subtitle, bool showProgressBar, string overrideFileName)
         {
-            var ttsPath = Path.Combine(Configuration.DataDirectory, "TextToSpeech");
-            if (!Directory.Exists(ttsPath))
-            {
-                Directory.CreateDirectory(ttsPath);
-            }
-
-            var piperPath = Path.Combine(ttsPath, "Piper");
-            if (!Directory.Exists(piperPath))
-            {
-                Directory.CreateDirectory(piperPath);
-            }
-
-            var piperExe = Path.Combine(piperPath, "piper.exe");
+            var piperPath = ClassicPiperVoices.Folder;
+            Directory.CreateDirectory(piperPath);
+            var currentRuntime = ClassicPiperRuntime.CurrentVersionInstalled(piperPath);
+            var piperExe = ClassicPiperRuntime.Executable(piperPath);
 
             if (Configuration.IsRunningOnWindows && !File.Exists(piperExe))
             {
-                if (MessageBox.Show(string.Format(LanguageSettings.Current.Settings.DownloadX, "Piper Text To Speech"), "Subtitle Edit", MessageBoxButtons.YesNoCancel) != DialogResult.Yes)
+                if (MessageBox.Show(string.Format(LanguageSettings.Current.Settings.DownloadX, "Piper " + ClassicPiperRuntime.Version),
+                    Text, MessageBoxButtons.YesNo) != DialogResult.Yes || !DownloadCurrentPiper())
                 {
                     return false;
                 }
 
-                using (var form = new PiperDownload("Piper TextToSpeech") { AutoClose = true, PiperPath = piperPath })
-                {
-                    if (form.ShowDialog(this) != DialogResult.OK)
-                    {
-                        return false;
-                    }
-                }
+                piperExe = ClassicPiperRuntime.Executable(piperPath);
+                currentRuntime = true;
             }
 
             progressBar1.Value = 0;
@@ -938,6 +939,20 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                     {
                         voice = _piperVoices[f.VoiceIndex];
                     }
+                }
+
+                if (Configuration.IsRunningOnWindows && !currentRuntime && voice.Language == "Urdu")
+                {
+                    var update = MessageBox.Show(this, CL("Для озвучки на урду нужен Piper 1.8.0. Скачать сейчас?",
+                        "Urdu voices need Piper 1.8.0. Download it now?"), Text, MessageBoxButtons.YesNo);
+                    if (update != DialogResult.Yes || !DownloadCurrentPiper())
+                    {
+                        _abort = true;
+                        return false;
+                    }
+
+                    piperExe = ClassicPiperRuntime.Executable(piperPath);
+                    currentRuntime = true;
                 }
 
                 var modelFileName = Path.Combine(piperPath, voice.ModelShort);
@@ -1680,7 +1695,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             {
                 if (_piperVoices.Count == 0)
                 {
-                    _piperVoices.AddRange(GetPiperVoices(true));
+                    _piperVoices.AddRange(ClassicPiperVoices.Load());
                 }
 
                 foreach (var voice in _piperVoices)
@@ -2268,106 +2283,6 @@ namespace Nikse.SubtitleEdit.Forms.Tts
             nikseComboBoxVoice.SelectedIndex = 0;
         }
 
-        private List<PiperModel> GetPiperVoices(bool useCache)
-        {
-            var ttsPath = Path.Combine(Configuration.DataDirectory, "TextToSpeech");
-            if (!Directory.Exists(ttsPath))
-            {
-                Directory.CreateDirectory(ttsPath);
-            }
-
-            var piperPath = Path.Combine(ttsPath, "Piper");
-            if (!Directory.Exists(piperPath))
-            {
-                Directory.CreateDirectory(piperPath);
-            }
-
-            var result = new List<PiperModel>();
-
-            var jsonFileName = Path.Combine(piperPath, "voices.json");
-
-            if (!File.Exists(jsonFileName))
-            {
-                var asm = System.Reflection.Assembly.GetExecutingAssembly();
-                var stream = asm.GetManifestResourceStream("Nikse.SubtitleEdit.Resources.PiperVoices.zip");
-                if (stream != null)
-                {
-                    using (var zip = ZipExtractor.Open(stream))
-                    {
-                        var dir = zip.ReadCentralDir();
-                        foreach (var entry in dir)
-                        {
-                            var fileName = Path.GetFileName(entry.FilenameInZip);
-                            if (!string.IsNullOrEmpty(fileName))
-                            {
-                                var name = entry.FilenameInZip;
-                                var path = Path.Combine(piperPath, name.Replace('/', Path.DirectorySeparatorChar));
-                                zip.ExtractFile(entry, path);
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (!useCache)
-            {
-                using (var httpClient = new HttpClient())
-                {
-                    httpClient.DefaultRequestHeaders.TryAddWithoutValidation("Content-Type", "application/json");
-                    httpClient.DefaultRequestHeaders.TryAddWithoutValidation("accept", "application/json");
-                    var url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/voices.json?download=true";
-                    var res = httpClient.GetAsync(new Uri(url), CancellationToken.None).Result;
-                    var bytes = res.Content.ReadAsByteArrayAsync().Result;
-
-                    if (!res.IsSuccessStatusCode)
-                    {
-                        var error = Encoding.UTF8.GetString(bytes).Trim();
-                        SeLogger.Error($"Failed getting voices form Piper via url \"{url}\" : Status code={res.StatusCode} {error}");
-                        MessageBox.Show(this, "Calling url: " + url + Environment.NewLine + "Got error: " + error + " " + result);
-                        return result;
-                    }
-
-                    File.WriteAllBytes(jsonFileName, bytes);
-                }
-            }
-
-            if (File.Exists(jsonFileName))
-            {
-                var json = File.ReadAllText(jsonFileName);
-                var parser = new SeJsonParser();
-                var arr = parser.GetRootElements(json);
-
-                foreach (var element in arr)
-                {
-                    var elements = parser.GetRootElements(element.Json);
-                    var name = elements.FirstOrDefault(p => p.Name == "name");
-                    var quality = elements.FirstOrDefault(p => p.Name == "quality");
-                    var language = elements.FirstOrDefault(p => p.Name == "language");
-                    var files = elements.FirstOrDefault(p => p.Name == "files");
-
-                    if (name != null && quality != null && language != null && files != null)
-                    {
-                        var languageDisplay = parser.GetFirstObject(language.Json, "name_english");
-                        var languageFamily = parser.GetFirstObject(language.Json, "family");
-                        var languageCode = parser.GetFirstObject(language.Json, "code");
-
-                        var filesElements = parser.GetRootElements(files.Json);
-                        var model = filesElements.FirstOrDefault(p => p.Name.EndsWith(".onnx"));
-                        var config = filesElements.FirstOrDefault(p => p.Name.EndsWith("onnx.json"));
-                        if (model != null && config != null)
-                        {
-                            var modelUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/" + model.Name;
-                            var configUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/" + config.Name;
-                            result.Add(new PiperModel(name.Json, languageDisplay, quality.Json, modelUrl, configUrl));
-                        }
-                    }
-                }
-            }
-
-            ClassicPiperVoices.AddCustom(result);
-            return result;
-        }
-
         private List<ElevenLabModel> GetElevenLabVoices(bool useCache)
         {
             var ttsPath = Path.Combine(Configuration.DataDirectory, "TextToSpeech");
@@ -2652,7 +2567,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
 
         public async Task<FileNameAndSpeedFactor> ReGenerateAudioAsync(Paragraph p, Paragraph next, string voice)
         {
-            nikseComboBoxVoice.Text = voice;
+            if (voice != CloneFromVideoVoiceId) nikseComboBoxVoice.Text = voice;
             // The review list may contain only selected actors; preserve the original next-cue boundary.
             var sourceIndex = _subtitle.GetIndex(p);
             if (sourceIndex >= 0) next = _subtitle.GetParagraphOrDefault(sourceIndex + 1);
@@ -2675,7 +2590,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                 return null;
             }
 
-            var fileNameAndSpeedFactors = FixParagraphAudioSpeed(sub, waveFileNameOnly);
+            var fileNameAndSpeedFactors = await FixParagraphAudioSpeedAsync(sub, waveFileNameOnly);
 
             var result = fileNameAndSpeedFactors.First();
             RememberRegeneratedSessionRow(p, voice, result);
@@ -2841,8 +2756,9 @@ namespace Nikse.SubtitleEdit.Forms.Tts
 
         public string GetParagraphAudio(Paragraph paragraph)
         {
+            if (_speechSessionRows.TryGetValue(paragraph.Id, out var saved) && saved.PerLineVoice) return new CloneFromVideoVoice().ToString();
             var cast=SpeechCastRow(paragraph);
-            if(cast!=null && !string.IsNullOrEmpty(cast.Voice))return ClassicQwenReference.List().FirstOrDefault(v=>v.Id==cast.Voice)?.Name ?? cast.Voice;
+            if(cast!=null && !string.IsNullOrEmpty(cast.Voice))return ClassicQwenReference.List(false).FirstOrDefault(v=>v.Id==cast.Voice)?.Name ?? cast.Voice;
             if (_actorsOn && _actorAndVoices.Count > 0 && !string.IsNullOrEmpty(paragraph.Actor))
             {
                 var f = _actorAndVoices.FirstOrDefault(x => x.Actor == paragraph.Actor);

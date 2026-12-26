@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Controls;
+using Nikse.SubtitleEdit.Controls;
 using Nikse.SubtitleEdit.Core.AutoTranslate;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Enums;
@@ -24,6 +24,9 @@ namespace Nikse.SubtitleEdit.Forms.Options
     public sealed partial class Settings : PositionAndSizeForm
     {
         private Main _main;
+        private readonly CheckBox _showToolbarEncoding = new CheckBox { AutoSize = true };
+        private readonly List<(CheckBox Check, Action<bool> Save)> _optionalButtons = new List<(CheckBox, Action<bool>)>();
+        private readonly CheckBox _showToolbarFormat = new CheckBox { AutoSize = true };
         private readonly List<CheckBox> _classicQuickToolbarChecks = new List<CheckBox>();
         private const int GeneralSection = 0;
         private const int SubtitleFormatsSection = 1;
@@ -50,7 +53,8 @@ namespace Nikse.SubtitleEdit.Forms.Options
         private string _defaultLanguages;
 
 
-        private string[] spectrogramAppearances = { "OneColorGradient", "Classic", "Heat", "Cyan to orange" };
+        private readonly string[] spectrogramAppearances = { "OneColorGradient", "Classic", "Heat", "Cyan to orange",
+            WavePeakGenerator.SpectrogramDrawer.HarmonicTraces, WavePeakGenerator.SpectrogramDrawer.MelBands };
 
         private int getSpectrogramAppearanceIndex(string name)
         { 
@@ -62,7 +66,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
                 }
             }
 
-            return -1;
+            return 0;
         }
 
         private static IEnumerable<string> GetSubtitleFormats() => SubtitleFormat.AllSubtitleFormats.Where(format => !format.IsVobSubIndexFile).Select(format => format.FriendlyName);
@@ -124,6 +128,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
         }
 
         private readonly string _oldSettings;
+        private readonly CheckBox _brownForest = new CheckBox { Name = "checkBoxBrownForestTheme", AutoSize = true };
 
         public Settings(Main main)
         {
@@ -131,6 +136,11 @@ namespace Nikse.SubtitleEdit.Forms.Options
             _main = main;
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            _brownForest.Text = "Brown Forest";
+            _brownForest.Location = new Point(checkBoxDarkThemeEnabled.Left, buttonDarkThemeBackColor.Top + 4);
+            _brownForest.TabIndex = 42;
+            _brownForest.CheckedChanged += (sender, args) => UpdateDarkThemeColorsAvailability();
+            groupBoxDarkTheme.Controls.Add(_brownForest);
             UiUtil.FixFonts(this);
             UiUtil.FixLargeFonts(this, buttonOK);
 
@@ -155,33 +165,47 @@ namespace Nikse.SubtitleEdit.Forms.Options
             groupBox2.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             panelToolBar.AutoScroll = true;
             var quickIndex = 0;
-            var russian = Configuration.Settings.General.Language.StartsWith("ru", StringComparison.OrdinalIgnoreCase);
-            var quickLabels = russian
-                ? new[] { "OCR вшитых", "Аудио в текст", "Текст в речь", "Автоперевод", "Тайминги по речи", "ASS Draw", "Пакетный режим" }
-                : new[] { "Burned-in OCR", "Audio to text", "Text to speech", "Auto-translate", "Speech timing", "ASS Draw", "Batch convert" };
-            foreach (var entry in _main.ClassicQuickToolbarSettings)
+            void AddToolbarOption(ToolStripButton button, string caption, bool visible, Action<bool> save)
             {
                 var left = 10 + (quickIndex % 4) * 200;
                 var top = 350 + (quickIndex / 4) * 95;
-                var label = new Label { AutoSize = true, Location = new Point(left, top), Text = quickLabels[quickIndex] };
-                var image = new PictureBox { Location = new Point(left + 12, top + 18), Size = new Size(32, 32), SizeMode = PictureBoxSizeMode.Zoom, Image = (Image)entry.Button.Image.Clone() };
+                var label = new Label { AutoSize = true, Location = new Point(left, top), Text = caption };
+                var image = new PictureBox { Location = new Point(left + 12, top + 18), Size = new Size(32, 32), SizeMode = PictureBoxSizeMode.Zoom, Image = (Image)button.Image.Clone() };
                 image.Disposed += (sender, args) => image.Image.Dispose();
-                var check = new CheckBox { AutoSize = true, Location = new Point(left + 12, top + 57), Text = LanguageSettings.Current.General.Visible, Checked = entry.Visible, Name = entry.Button.Name + "Settings" };
+                var check = new CheckBox { AutoSize = true, Location = new Point(left + 12, top + 57), Text = LanguageSettings.Current.General.Visible, Checked = visible, Name = button.Name + "Settings" };
                 groupBoxShowToolBarButtons.Controls.Add(label);
                 groupBoxShowToolBarButtons.Controls.Add(image);
                 groupBoxShowToolBarButtons.Controls.Add(check);
-                _classicQuickToolbarChecks.Add(check);
+                if (save == null) _classicQuickToolbarChecks.Add(check);
+                else _optionalButtons.Add((check, save));
                 quickIndex++;
             }
+            foreach (var entry in _main.ClassicQuickToolbarSettings)
+                AddToolbarOption(entry.Button, entry.Label, entry.Visible, null);
+            foreach (var entry in _main.ClassicOptionalButtons())
+                AddToolbarOption(entry.Button, entry.Label, entry.Visible, entry.Save);
+            _showToolbarFormat.Text = ClassicLocalization.Text("Формат субтитров", "Subtitle format");
+            _showToolbarFormat.Location = new Point(10 + (quickIndex % 4) * 200, 350 + (quickIndex / 4) * 95);
+            _showToolbarFormat.Checked = Configuration.Settings.General.ShowToolbarFormat;
+            groupBoxShowToolBarButtons.Controls.Add(_showToolbarFormat);
+            quickIndex++;
+            _showToolbarEncoding.Text = ClassicLocalization.Text("Кодировка", "Encoding");
+            _showToolbarEncoding.Location = new Point(10 + (quickIndex % 4) * 200, 350 + (quickIndex / 4) * 95);
+            _showToolbarEncoding.Checked = Configuration.Settings.General.ShowToolbarEncoding;
+            groupBoxShowToolBarButtons.Controls.Add(_showToolbarEncoding);
+            quickIndex++;
+            var previewTop = 360 + (quickIndex + 3) / 4 * 95;
             foreach (var preview in new[] { pictureBoxAssStyleManager, pictureBoxAssProperties, pictureBoxAssAttachments,
                 pictureBoxAssaDraw, pictureBoxToggleWaveform, pictureBoxToggleVideo, pictureBoxIttProperties,
                 pictureBoxWebVttStyle, pictureBoxWebVttProperties, pictureBoxEbuProperties })
-                preview.Top = 550;
-            groupBoxShowToolBarButtons.Height = 590;
+                preview.Top = previewTop;
+            groupBoxShowToolBarButtons.Height = previewTop + 40;
             groupBox2.Top = groupBoxShowToolBarButtons.Bottom + 2;
             _loading = false;
 
             _oldSettings = Core.Settings.Settings.CustomSerialize(Configuration.Settings);
+            InitializeClassic55Settings();
+            InitializeBeta9PickerUi();
         }
 
         public void Init()
@@ -191,7 +215,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
             _rulesProfiles = new List<RulesProfile>(Configuration.Settings.General.Profiles);
             var gs = Configuration.Settings.General;
 
-            listBoxSection.SelectedIndex = GeneralSection;
+            listBoxSection.SelectedIndex = _lastOpenedSection;
 
             checkBoxToolbarNew.Checked = gs.ShowToolbarNew;
             checkBoxTBOpen.Checked = gs.ShowToolbarOpen;
@@ -229,7 +253,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
             checkBoxShowFrameRate.Checked = gs.ShowFrameRate;
             comboBoxFrameRate.Text = gs.DefaultFrameRate.ToString(CultureInfo.CurrentCulture);
 
-            UiUtil.InitializeTextEncodingComboBox(comboBoxEncoding);
+            UiUtil.InitializeTextEncodingComboBox(comboBoxEncoding, localizeUtf8: true);
 
             checkBoxAutoDetectAnsiEncoding.Checked = gs.AutoGuessAnsiEncoding;
             comboBoxSubtitleFontSize.Text = gs.SubtitleTextBoxFontSize.ToString(CultureInfo.InvariantCulture);
@@ -241,6 +265,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
             panelDarkThemeBackColor.BackColor = gs.DarkThemeBackColor;
             panelDarkThemeColor.BackColor = gs.DarkThemeForeColor;
             checkBoxDarkThemeEnabled.Checked = gs.UseDarkTheme;
+            _brownForest.Checked = gs.UseBrownForestTheme;
             checkBoxDarkThemeShowListViewGridLines.Checked = gs.DarkThemeShowListViewGridLines;
             checkBoxSubtitleListViewFontBold.Checked = gs.SubtitleListViewFontBold;
             checkBoxSubtitleCenter.Checked = gs.CenterSubtitleInTextBox;
@@ -263,11 +288,26 @@ namespace Nikse.SubtitleEdit.Forms.Options
             numericUpDownDurationMin.Value = gs.SubtitleMinimumDisplayMilliseconds;
             numericUpDownDurationMax.Value = gs.SubtitleMaximumDisplayMilliseconds;
 
-            if (gs.MinimumMillisecondsBetweenLines >= numericUpDownMinGapMs.Minimum &&
-                gs.MinimumMillisecondsBetweenLines <= numericUpDownMinGapMs.Maximum)
+            if (gs.ConfiguredMinimumGapMilliseconds >= numericUpDownMinGapMs.Minimum &&
+                gs.ConfiguredMinimumGapMilliseconds <= numericUpDownMinGapMs.Maximum)
             {
-                numericUpDownMinGapMs.Value = gs.MinimumMillisecondsBetweenLines;
+                numericUpDownMinGapMs.Value = gs.ConfiguredMinimumGapMilliseconds;
             }
+
+            var framesLabel = new Label { AutoSize = true,
+                Text = ClassicLocalization.Text("кадры", "frames") };
+            framesLabel.Location = new Point(buttonGapChoose.Right + 5, labelMinGapMs.Top);
+            _minimumGapFrames.Location = new Point(framesLabel.Right + 3, numericUpDownMinGapMs.Top);
+            _minimumGapFrames.Width = 46; _minimumGapFrames.AccessibleName = framesLabel.Text;
+            _minimumGapFrames.Value = Math.Min(_minimumGapFrames.Maximum, gs.MinimumFramesBetweenLines ??
+                SubtitleFormat.MillisecondsToFrames(gs.ConfiguredMinimumGapMilliseconds, gs.CurrentFrameRate));
+            numericUpDownMinGapMs.Parent.Controls.AddRange(new Control[] { framesLabel, _minimumGapFrames });
+            _minimumGapFrames.ValueChanged += ProfileUiValueChanged;
+            Load += (_, _) =>
+            {
+                framesLabel.Left = buttonGapChoose.Right + 5;
+                _minimumGapFrames.Left = framesLabel.Right + 3;
+            };
 
             if (gs.VideoPlayer.Trim().Equals("VLC", StringComparison.OrdinalIgnoreCase) && LibVlcDynamic.IsInstalled)
             {
@@ -774,6 +814,13 @@ namespace Nikse.SubtitleEdit.Forms.Options
             buttonMpvBackColor.Text = LanguageSettings.Current.SubStationAlphaStyles.Shadow;
             labelMarginVertical.Text = language.PreviewVerticalMargin;
             numericUpDownMarginVertical.Left = labelMarginVertical.Right + 5;
+            _previewMarginHorizontalLabel.Text = ClassicLocalization.Text("Отступ по горизонтали", "Horizontal margin");
+            _previewMarginHorizontalLabel.Location = new Point(numericUpDownMarginVertical.Right + 12, labelMarginVertical.Top);
+            _previewMarginHorizontal.Location = new Point(_previewMarginHorizontalLabel.Right + 5, numericUpDownMarginVertical.Top);
+            _previewMarginHorizontal.AccessibleName = _previewMarginHorizontalLabel.Text;
+            _previewMarginHorizontal.Value = Math.Min(1000, Math.Max(0, Configuration.Settings.General.MpvPreviewTextMarginHorizontal));
+            _previewMarginHorizontalLabel.Visible = _previewMarginHorizontal.Visible = labelMarginVertical.Visible;
+            groupBoxVideoPlayerDefault.Controls.AddRange(new Control[] { _previewMarginHorizontalLabel, _previewMarginHorizontal });
 
             checkBoxVideoPlayerPreviewFontBold.Text = language.SubtitleBold;
             var left = labelVideoPlayerPreviewFontName.Left + 5 +
@@ -823,6 +870,8 @@ namespace Nikse.SubtitleEdit.Forms.Options
             comboBoxSpectrogramAppearance.Items.Add(language.SpectrogramClassic);
             comboBoxSpectrogramAppearance.Items.Add(language.SpectrogramHeat);
             comboBoxSpectrogramAppearance.Items.Add(language.SpectrogramCyanToOrange);
+            comboBoxSpectrogramAppearance.Items.Add(ClassicLocalization.Text("Гармонические линии", "Harmonic Traces"));
+            comboBoxSpectrogramAppearance.Items.Add(ClassicLocalization.Text("Мел-полосы", "Mel Bands"));
             labelSpectrogramOpacity.Text = language.SpectrogramWaveformOpacity;
             labelWaveformTextSize.Text = language.WaveformTextFontSize;
             comboBoxWaveformTextSize.Left = labelWaveformTextSize.Left + labelWaveformTextSize.Width + 5;
@@ -1216,7 +1265,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
             nikseTextBoxChatGptUrl.Text = Configuration.Settings.Tools.ChatGptUrl;
             nikseTextBoxChatGptApiKey.Text = Configuration.Settings.Tools.ChatGptApiKey;
 
-            nikseComboBoxChatGptModel.Text = Configuration.Settings.Tools.ChatGptModel;
+            nikseComboBoxChatGptModel.Text = ChatGptTranslate.ConfiguredModel;
             if (string.IsNullOrEmpty(nikseComboBoxChatGptModel.Text))
             {
                 nikseComboBoxChatGptModel.Text = "gpt-3.5-turbo";
@@ -2112,51 +2161,13 @@ namespace Nikse.SubtitleEdit.Forms.Options
 
         private void InitializeWaveformsAndSpectrogramsFolderEmpty(LanguageStructure.Settings language)
         {
-            string waveformsFolder = Configuration.WaveformsDirectory.TrimEnd(Path.DirectorySeparatorChar);
-            string spectrogramsFolder = Configuration.SpectrogramsDirectory.TrimEnd(Path.DirectorySeparatorChar);
             long bytes = 0;
-            int count = 0;
-
-            if (Directory.Exists(waveformsFolder))
+            var count = 0;
+            foreach (var file in EnumerateClassicWaveformCacheFiles(Configuration.WaveformsDirectory, Configuration.SpectrogramsDirectory))
             {
-                var di = new DirectoryInfo(waveformsFolder);
-
-                // waveform data
-                bytes = 0;
-                count = 0;
-                foreach (FileInfo fi in di.GetFiles("*.wav"))
-                {
-                    bytes += fi.Length;
-                    count++;
-                }
-            }
-
-            if (Directory.Exists(spectrogramsFolder))
-            {
-                var di = new DirectoryInfo(spectrogramsFolder);
-
-                // spectrogram data
-                foreach (var dir in di.GetDirectories())
-                {
-                    var spectrogramDir = new DirectoryInfo(dir.FullName);
-                    foreach (var fi in spectrogramDir.GetFiles("*.gif"))
-                    {
-                        bytes += fi.Length;
-                        count++;
-                    }
-                    foreach (var fi in spectrogramDir.GetFiles("*.db"))
-                    {
-                        bytes += fi.Length;
-                        count++;
-                    }
-                    string xmlFileName = Path.Combine(dir.FullName, "Info.xml");
-                    if (File.Exists(xmlFileName))
-                    {
-                        var fi = new FileInfo(xmlFileName);
-                        bytes += fi.Length;
-                        count++;
-                    }
-                }
+                if (!file.Exists) continue;
+                bytes += file.Length;
+                count++;
             }
 
             if (count > 0)
@@ -2218,13 +2229,17 @@ namespace Nikse.SubtitleEdit.Forms.Options
             gs.ShowToolbarBeautifyTimeCodes = checkBoxTBBeautifyTimeCodes.Checked;
             gs.ShowToolbarHelp = checkBoxTBHelp.Checked;
 
+            gs.ShowToolbarEncoding = _showToolbarEncoding.Checked;
+            gs.ShowToolbarFormat = _showToolbarFormat.Checked;
+            foreach (var option in _optionalButtons)
+                option.Save(option.Check.Checked);
             gs.ShowFrameRate = checkBoxShowFrameRate.Checked;
             if (double.TryParse(comboBoxFrameRate.Text.Replace(',', '.').Replace(CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator, "."), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var outFrameRate))
             {
                 gs.DefaultFrameRate = outFrameRate;
             }
 
-            gs.DefaultEncoding = ((TextEncoding)comboBoxEncoding.Items[comboBoxEncoding.SelectedIndex]).ToString();
+            gs.DefaultEncoding = ((TextEncoding)comboBoxEncoding.Items[comboBoxEncoding.SelectedIndex]).DisplayName;
 
             gs.AutoGuessAnsiEncoding = checkBoxAutoDetectAnsiEncoding.Checked;
             gs.SubtitleTextBoxFontSize = int.Parse(comboBoxSubtitleFontSize.Text);
@@ -2236,6 +2251,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
             gs.DarkThemeBackColor = panelDarkThemeBackColor.BackColor;
             gs.DarkThemeForeColor = panelDarkThemeColor.BackColor;
             gs.UseDarkTheme = checkBoxDarkThemeEnabled.Checked;
+            gs.UseBrownForestTheme = _brownForest.Checked;
             gs.DarkThemeShowListViewGridLines = checkBoxDarkThemeShowListViewGridLines.Checked;
             gs.SubtitleListViewFontBold = checkBoxSubtitleListViewFontBold.Checked;
             gs.CenterSubtitleInTextBox = checkBoxSubtitleCenter.Checked;
@@ -2266,10 +2282,12 @@ namespace Nikse.SubtitleEdit.Forms.Options
             gs.TranslationAutoSuffixes = string.Join(";", suffixes);
 
             gs.SaveAsUseFileNameFrom = comboBoxSaveAsFileNameFrom.SelectedIndex == 0 ? "video" : "file";
+            gs.SaveAsAppendLanguageCode = (SaveAsLanguageAppendType)_saveAsLanguageCode.SelectedIndex;
 
             gs.SubtitleMinimumDisplayMilliseconds = (int)numericUpDownDurationMin.Value;
             gs.SubtitleMaximumDisplayMilliseconds = (int)numericUpDownDurationMax.Value;
             gs.MinimumMillisecondsBetweenLines = (int)numericUpDownMinGapMs.Value;
+            gs.MinimumFramesBetweenLines = (int)_minimumGapFrames.Value;
             gs.CurrentProfile = comboBoxRulesProfileName.Text;
 
             if (comboBoxAutoBackup.SelectedIndex == 1)
@@ -2296,8 +2314,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
 
             if (comboBoxTimeCodeMode.Visible)
             {
-                gs.UseTimeFormatHHMMSSFF = comboBoxTimeCodeMode.SelectedIndex == 1;
-                gs.UseAbsoluteFrameNumbers = comboBoxTimeCodeMode.SelectedIndex == 2;
+                gs.SetTimeCodeDisplayMode(comboBoxTimeCodeMode.SelectedIndex);
             }
 
             gs.SplitBehavior = comboBoxSplitBehavior.SelectedIndex;
@@ -2334,6 +2351,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
             gs.VideoPlayerPreviewFontName = comboBoxVideoPlayerPreviewFontName.SelectedItem.ToString();
             gs.VideoPlayerPreviewFontSize = int.Parse(comboBoxlVideoPlayerPreviewFontSize.Items[0].ToString()) + comboBoxlVideoPlayerPreviewFontSize.SelectedIndex;
             gs.MpvPreviewTextMarginVertical = (int)numericUpDownMarginVertical.Value;
+            gs.MpvPreviewTextMarginHorizontal = (int)_previewMarginHorizontal.Value;
             gs.VideoPlayerPreviewFontBold = checkBoxVideoPlayerPreviewFontBold.Checked;
             gs.MpvPreviewTextPrimaryColor = panelMpvPrimaryColor.BackColor;
             gs.MpvPreviewTextOutlineColor = panelMpvOutlineColor.BackColor;
@@ -2516,9 +2534,12 @@ namespace Nikse.SubtitleEdit.Forms.Options
             Configuration.Settings.VideoControls.WaveformColor = panelWaveformColor.BackColor;
             Configuration.Settings.VideoControls.WaveformBackgroundColor = panelWaveformBackgroundColor.BackColor;
             Configuration.Settings.VideoControls.WaveformTextColor = panelWaveformTextColor.BackColor;
+            Configuration.Settings.VideoControls.WaveformOriginalTextColor = _waveformOriginalTextColor.BackColor;
+            Configuration.Settings.Tools.AutoTranslateShowDictionary = _showTranslationDictionary.Checked;
             Configuration.Settings.VideoControls.WaveformCursorColor = panelWaveformCursorColor.BackColor;
             Configuration.Settings.VideoControls.GenerateSpectrogram = checkBoxGenerateSpectrogram.Checked;
-            Configuration.Settings.VideoControls.SpectrogramAppearance = spectrogramAppearances[comboBoxSpectrogramAppearance.SelectedIndex];
+            var newSpectrogramAppearance = spectrogramAppearances[comboBoxSpectrogramAppearance.SelectedIndex];
+            Configuration.Settings.VideoControls.SpectrogramAppearance = newSpectrogramAppearance;
             Configuration.Settings.VideoControls.SpectrogramWaveformOpacity = trackBarSpectrogramOpacity.Value;
             Configuration.Settings.VideoControls.WaveformTextSize = int.Parse(comboBoxWaveformTextSize.Text);
             Configuration.Settings.VideoControls.WaveformTextBold = checkBoxWaveformTextBold.Checked;
@@ -2549,7 +2570,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
             }
 
             var quickToolbarChanged = _main.SaveClassicQuickToolbarSettings(_classicQuickToolbarChecks.Select(check => check.Checked).ToArray());
-            if (!quickToolbarChanged && _oldSettings == Core.Settings.Settings.CustomSerialize(Configuration.Settings))
+            if (!quickToolbarChanged && _oldSettings == Core.Settings.Settings.CustomSerialize(Configuration.Settings) && !Classic55SettingsChanged())
             {
                 DialogResult = DialogResult.Cancel;
                 return;
@@ -2576,6 +2597,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
             }
         }
 
+        private static int _lastOpenedSection = GeneralSection;
         private int _lastSelectionIndex = -1;
         private void ListBoxSectionSelectedIndexChanged(object sender, EventArgs e)
         {
@@ -2655,6 +2677,10 @@ namespace Nikse.SubtitleEdit.Forms.Options
             section.Visible = true;
 
             _lastSelectionIndex = listBoxSection.SelectedIndex;
+            if (_lastSelectionIndex >= 0)
+            {
+                _lastOpenedSection = _lastSelectionIndex;
+            }
         }
 
         private void LoadPluginsShortcuts()
@@ -2822,55 +2848,55 @@ namespace Nikse.SubtitleEdit.Forms.Options
             }
         }
 
-        private void buttonWaveformsFolderEmpty_Click(object sender, EventArgs e)
+        internal static IEnumerable<FileInfo> EnumerateClassicWaveformCacheFiles(string waveformFolder, string spectrogramFolder)
         {
-            string waveformsFolder = Configuration.WaveformsDirectory.TrimEnd(Path.DirectorySeparatorChar);
-            if (Directory.Exists(waveformsFolder))
+            var waveforms = new DirectoryInfo(waveformFolder);
+            if (waveforms.Exists && !waveforms.Attributes.HasFlag(FileAttributes.ReparsePoint))
             {
-                var di = new DirectoryInfo(waveformsFolder);
-
-                foreach (var fileName in di.GetFiles("*.wav"))
+                foreach (var file in waveforms.EnumerateFiles())
                 {
-                    try
+                    if (file.Name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ||
+                        file.Name.EndsWith(".wav.tmp", StringComparison.OrdinalIgnoreCase))
                     {
-                        File.Delete(fileName.FullName);
-                    }
-                    catch (Exception exception)
-                    {
-                        MessageBox.Show(exception.Message);
+                        yield return file;
                     }
                 }
             }
 
-            string spectrogramsFolder = Configuration.SpectrogramsDirectory.TrimEnd(Path.DirectorySeparatorChar);
-            if (Directory.Exists(spectrogramsFolder))
+            var spectrograms = new DirectoryInfo(spectrogramFolder);
+            if (!spectrograms.Exists || spectrograms.Attributes.HasFlag(FileAttributes.ReparsePoint)) yield break;
+            foreach (var folder in spectrograms.EnumerateDirectories())
             {
-                var di = new DirectoryInfo(spectrogramsFolder);
-
-                foreach (var dir in di.GetDirectories())
+                if (folder.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                foreach (var file in folder.EnumerateFiles())
                 {
-                    var spectrogramDir = new DirectoryInfo(dir.FullName);
-                    foreach (var fileName in spectrogramDir.GetFiles("*.gif"))
+                    var name = file.Name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
+                        ? Path.GetFileNameWithoutExtension(file.Name) : file.Name;
+                    var numberedTile = name.EndsWith(".gif", StringComparison.OrdinalIgnoreCase) &&
+                        int.TryParse(Path.GetFileNameWithoutExtension(name), NumberStyles.None, CultureInfo.InvariantCulture, out _);
+                    if (numberedTile || name.Equals("Info.xml", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("Images.db", StringComparison.OrdinalIgnoreCase))
                     {
-                        File.Delete(fileName.FullName);
+                        yield return file;
                     }
-                    string imageDbFileName = Path.Combine(dir.FullName, "Images.db");
-                    if (File.Exists(imageDbFileName))
-                    {
-                        File.Delete(imageDbFileName);
-                    }
-
-                    string xmlFileName = Path.Combine(dir.FullName, "Info.xml");
-                    if (File.Exists(xmlFileName))
-                    {
-                        File.Delete(xmlFileName);
-                    }
-
-                    Directory.Delete(dir.FullName);
                 }
             }
+        }
 
-            InitializeWaveformsAndSpectrogramsFolderEmpty(LanguageSettings.Current.Settings);
+        private async void buttonWaveformsFolderEmpty_Click(object sender, EventArgs e)
+        {
+            buttonWaveformsFolderEmpty.Enabled = false;
+            await System.Threading.Tasks.Task.Run(() =>
+            {
+                foreach (var file in EnumerateClassicWaveformCacheFiles(Configuration.WaveformsDirectory, Configuration.SpectrogramsDirectory))
+                {
+                    try { file.Delete(); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            });
+
+            if (!IsDisposed) InitializeWaveformsAndSpectrogramsFolderEmpty(LanguageSettings.Current.Settings);
         }
 
         private void checkBoxRememberRecentFiles_CheckedChanged(object sender, EventArgs e)
@@ -3270,8 +3296,8 @@ namespace Nikse.SubtitleEdit.Forms.Options
             panelMpvOutlineColor.Visible = radioButtonVideoPlayerMPV.Checked && checkBoxMpvHandlesPreviewText.Checked;
             buttonMpvBackColor.Visible = radioButtonVideoPlayerMPV.Checked && checkBoxMpvHandlesPreviewText.Checked;
             panelMpvBackColor.Visible = radioButtonVideoPlayerMPV.Checked && checkBoxMpvHandlesPreviewText.Checked;
-            labelMarginVertical.Visible = radioButtonVideoPlayerMPV.Checked && checkBoxMpvHandlesPreviewText.Checked;
-            numericUpDownMarginVertical.Visible = radioButtonVideoPlayerMPV.Checked && checkBoxMpvHandlesPreviewText.Checked;
+            labelMarginVertical.Visible = numericUpDownMarginVertical.Visible = true;
+            _previewMarginHorizontal.Visible = _previewMarginHorizontalLabel.Visible = true;
         }
 
         private void checkBoxMpvHandlesPreviewText_CheckedChanged(object sender, EventArgs e)
@@ -3284,8 +3310,8 @@ namespace Nikse.SubtitleEdit.Forms.Options
             panelMpvOutlineColor.Visible = radioButtonVideoPlayerMPV.Checked && checkBoxMpvHandlesPreviewText.Checked;
             buttonMpvBackColor.Visible = radioButtonVideoPlayerMPV.Checked && checkBoxMpvHandlesPreviewText.Checked;
             panelMpvBackColor.Visible = radioButtonVideoPlayerMPV.Checked && checkBoxMpvHandlesPreviewText.Checked;
-            labelMarginVertical.Visible = radioButtonVideoPlayerMPV.Checked && checkBoxMpvHandlesPreviewText.Checked;
-            numericUpDownMarginVertical.Visible = radioButtonVideoPlayerMPV.Checked && checkBoxMpvHandlesPreviewText.Checked;
+            labelMarginVertical.Visible = numericUpDownMarginVertical.Visible = true;
+            _previewMarginHorizontal.Visible = _previewMarginHorizontalLabel.Visible = true;
         }
 
         private void buttonClearShortcut_Click(object sender, EventArgs e)
@@ -3363,6 +3389,9 @@ namespace Nikse.SubtitleEdit.Forms.Options
         }
 
         private bool _editProfileOn;
+        private readonly NumericUpDown _minimumGapFrames = new NumericUpDown { Name = "minimumGapFrames", Maximum = 1000, Width = 58 };
+        private readonly NumericUpDown _previewMarginHorizontal = new NumericUpDown { Name = "previewMarginHorizontal", Maximum = 1000, Width = 58 };
+        private readonly Label _previewMarginHorizontalLabel = new Label { AutoSize = true };
         private void comboBoxRulesProfileName_SelectedIndexChanged(object sender, EventArgs e)
         {
             _editProfileOn = true;
@@ -3378,6 +3407,8 @@ namespace Nikse.SubtitleEdit.Forms.Options
             {
                 numericUpDownMinGapMs.Value = profile.MinimumMillisecondsBetweenLines;
             }
+            _minimumGapFrames.Value = Math.Min(_minimumGapFrames.Maximum, profile.MinimumFramesBetweenLines ??
+                SubtitleFormat.MillisecondsToFrames(profile.MinimumMillisecondsBetweenLines));
             if (profile.MaxNumberOfLines >= numericUpDownMaxNumberOfLines.Minimum &&
                 profile.MaxNumberOfLines <= numericUpDownMaxNumberOfLines.Maximum)
             {
@@ -3417,6 +3448,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
             _rulesProfiles[idx].SubtitleMinimumDisplayMilliseconds = (int)numericUpDownDurationMin.Value;
             _rulesProfiles[idx].SubtitleMaximumDisplayMilliseconds = (int)numericUpDownDurationMax.Value;
             _rulesProfiles[idx].MinimumMillisecondsBetweenLines = (int)numericUpDownMinGapMs.Value;
+            _rulesProfiles[idx].MinimumFramesBetweenLines = (int)_minimumGapFrames.Value;
             _rulesProfiles[idx].MaxNumberOfLines = (int)numericUpDownMaxNumberOfLines.Value;
             _rulesProfiles[idx].SubtitleMaximumWordsPerMinute = (int)numericUpDownMaxWordsMin.Value;
             _rulesProfiles[idx].CpsLineLengthStrategy = (comboBoxCpsLineLenCalc.SelectedItem as CpsLineLength)?.Code;
@@ -3619,14 +3651,18 @@ namespace Nikse.SubtitleEdit.Forms.Options
 
         private void checkBoxDarkThemeEnabled_CheckedChanged(object sender, EventArgs e)
         {
-            var enabled = checkBoxDarkThemeEnabled.Checked;
-            buttonDarkThemeColor.Enabled = enabled;
-            panelDarkThemeColor.Enabled = enabled;
-            buttonDarkThemeBackColor.Enabled = enabled;
-            panelDarkThemeBackColor.Enabled = enabled;
-            checkBoxDarkThemeShowListViewGridLines.Enabled = enabled;
-
+            UpdateDarkThemeColorsAvailability();
             comboBoxToolbarIconTheme_SelectedIndexChanged(null, null);
+        }
+
+        private void UpdateDarkThemeColorsAvailability()
+        {
+            var enabled = checkBoxDarkThemeEnabled.Checked;
+            var customColors = enabled && !_brownForest.Checked;
+            _brownForest.Enabled = enabled;
+            buttonDarkThemeColor.Enabled = panelDarkThemeColor.Enabled = customColors;
+            buttonDarkThemeBackColor.Enabled = panelDarkThemeBackColor.Enabled = customColors;
+            checkBoxDarkThemeShowListViewGridLines.Enabled = enabled;
         }
 
         private void listBoxFavoriteSubtitleFormats_SelectedIndexChanged(object sender, EventArgs e)

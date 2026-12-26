@@ -14,6 +14,7 @@ namespace Nikse.SubtitleEdit.Logic
         private StringBuilder Log { get; set; }
 
         private StringBuilder _timeCodes;
+        private MediaTimeline _timeline;
         public string GetTimeCodesString()
         {
             lock (TimeCodesLock)
@@ -35,6 +36,7 @@ namespace Nikse.SubtitleEdit.Logic
 
         public Process GetProcess(string videoFileName, decimal threshold)
         {
+            _timeline = MediaTimeline.ForFile(videoFileName);
             Log = new StringBuilder();
             lock (TimeCodesLock)
             {
@@ -82,9 +84,9 @@ namespace Nikse.SubtitleEdit.Logic
                 {
                     lock (TimeCodesLock)
                     {
-                        _timeCodes.AppendLine(TimeCode.FromSeconds(seconds).ToShortString());
+                        _timeCodes.AppendLine(TimeCode.FromSeconds(_timeline.ToPlayer(seconds)).ToShortString());
                     }
-                    LastSeconds = seconds;
+                    LastSeconds = _timeline.ToPlayer(seconds);
                 }
             }
         }

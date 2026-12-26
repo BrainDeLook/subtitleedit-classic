@@ -1,6 +1,7 @@
-// Adapted from Subtitle Edit stable v5.2.0 (GPL-3.0).
+﻿// Adapted from Subtitle Edit stable v5.2.0 (GPL-3.0).
 // WinForms/net48 platform adapters preserve the upstream OCR decisions.
 
+using Nikse.SubtitleEdit.Core.Common;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -26,6 +27,7 @@ public static class VideoOcrTimingRefiner
 
     public sealed class Context
     {
+        public MediaTimeline Timeline { get; set; }
         public double SourceOffsetMs { get; set; }
         public string VideoFileName { get; set; } = string.Empty;
 
@@ -89,10 +91,10 @@ public static class VideoOcrTimingRefiner
 
         // Start: the subtitle was first seen on the coarse frame at StartMs, so the true
         // appearance lies within the coarse step before it.
-        var startReference = LoadCoarseMask(context, (int)Math.Round(line.StartMs * context.CoarseFps / 1000.0));
+        var startReference = LoadCoarseMask(context, (int)Math.Round((line.StartMs-context.SourceOffsetMs) * context.CoarseFps / 1000.0));
         if (startReference != null)
         {
-            var windowStart = Math.Max(0, line.StartMs - coarseStepMs);
+            var windowStart = Math.Max(context.SourceOffsetMs, line.StartMs - coarseStepMs);
             var frames = await ExtractWindowAsync(context, windowStart, line.StartMs - windowStart + 60, cancellationToken);
             var refined = PickTransition(GetSimilarities(frames, startReference, context), findStart: true, FallbackStepMs);
             CleanUp(frames);
@@ -104,10 +106,10 @@ public static class VideoOcrTimingRefiner
 
         // End: the subtitle was last seen on the coarse frame before EndMs, so the true
         // disappearance lies within the final coarse step.
-        var endReference = LoadCoarseMask(context, (int)Math.Round(line.EndMs * context.CoarseFps / 1000.0) - 1);
+        var endReference = LoadCoarseMask(context, (int)Math.Round((line.EndMs-context.SourceOffsetMs) * context.CoarseFps / 1000.0) - 1);
         if (endReference != null)
         {
-            var windowStart = Math.Max(0, line.EndMs - coarseStepMs);
+            var windowStart = Math.Max(context.SourceOffsetMs, line.EndMs - coarseStepMs);
             var frames = await ExtractWindowAsync(context, windowStart, line.EndMs - windowStart + 60, cancellationToken);
             var refined = PickTransition(GetSimilarities(frames, endReference, context), findStart: false, FallbackStepMs);
             CleanUp(frames);
@@ -200,13 +202,16 @@ public static class VideoOcrTimingRefiner
     private static async Task<List<(string FileName, double TimeMs)>> ExtractWindowAsync(
         Context context, double windowStartMs, double lengthMs, CancellationToken cancellationToken)
     {
+        var range = context.Timeline.ToFfmpegRange(windowStartMs / 1000.0, lengthMs / 1000.0);
+        if (range.DurationSeconds <= 0) return new List<(string, double)>();
+        var baseMs = context.Timeline.ToPlayer(range.StartSeconds) * 1000.0;
         var folder = Path.Combine(context.FramesFolder, "refine_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
 
         var arguments = "-nostdin -y " +
-                        $"-ss {((windowStartMs + context.SourceOffsetMs) / 1000.0).ToString("0.###", CultureInfo.InvariantCulture)} " +
+                        $"-ss {range.StartSeconds.ToString("0.###", CultureInfo.InvariantCulture)} " +
                         $"-i \"{context.VideoFileName}\" " +
-                        $"-t {(lengthMs / 1000.0).ToString("0.###", CultureInfo.InvariantCulture)} " +
+                        $"-t {range.DurationSeconds.ToString("0.###", CultureInfo.InvariantCulture)} " +
                         $"-vf \"showinfo,{context.CropAndScaleFilter}\" " +
                         $"-q:v 2 \"{Path.Combine(folder, "f%03d.jpg")}\"";
 
@@ -220,7 +225,7 @@ public static class VideoOcrTimingRefiner
                 var match = ShowInfoRegex.Match(line);
                 if (match.Success && int.TryParse(match.Groups[1].Value, out var number) &&
                     double.TryParse(match.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds))
-                    lock (frameTimes) frameTimes[number] = windowStartMs + Math.Max(0, seconds) * 1000.0;
+                    lock (frameTimes) frameTimes[number] = baseMs + Math.Max(0, seconds) * 1000.0;
             }).ConfigureAwait(false);
         }
         catch
@@ -254,7 +259,7 @@ public static class VideoOcrTimingRefiner
             double time;
             lock (frameTimes)
             {
-                time = frameTimes.TryGetValue(i, out var t) ? t : windowStartMs + i * FallbackStepMs;
+                time = frameTimes.TryGetValue(i, out var t) ? t : baseMs + i * FallbackStepMs;
             }
 
             result.Add((files[i], time));

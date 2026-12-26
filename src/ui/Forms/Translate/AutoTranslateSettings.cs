@@ -1,8 +1,10 @@
-﻿using Nikse.SubtitleEdit.Core.AutoTranslate;
+using Nikse.SubtitleEdit.Core.AutoTranslate;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Settings;
 using Nikse.SubtitleEdit.Logic;
 using System;
+using System.Linq;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace Nikse.SubtitleEdit.Forms.Translate
@@ -12,6 +14,9 @@ namespace Nikse.SubtitleEdit.Forms.Translate
         private readonly Type _engineType;
         private readonly TextBox _microsoftRegion = new TextBox();
         private readonly CheckBox _keepMusic = new CheckBox();
+        private TextBox _localUrl, _localKey, _localModel;
+        private CancellationTokenSource _modelRefresh;
+        private bool _closeAfterModelRefresh;
 
         public AutoTranslateSettings(Type engineType, string engineName)
         {
@@ -19,6 +24,16 @@ namespace Nikse.SubtitleEdit.Forms.Translate
             InitializeComponent();
             UiUtil.FixFonts(this);
 
+            Load += (_, _) =>
+            {
+                var available = Screen.FromControl(this).WorkingArea;
+                MaximumSize = available.Size;
+                if (Right > available.Right || Bottom > available.Bottom)
+                {
+                    Location = new System.Drawing.Point(Math.Max(available.Left, available.Right - Width),
+                        Math.Max(available.Top, available.Bottom - Height));
+                }
+            };
             _engineType = engineType;
             var oldHeight=ClientSize.Height;ClientSize=new System.Drawing.Size(ClientSize.Width,oldHeight+30);
             nikseTextBoxPrompt.Height-=30;
@@ -26,6 +41,55 @@ namespace Nikse.SubtitleEdit.Forms.Translate
             _keepMusic.Name="classicKeepMusicLines";_keepMusic.AutoSize=true;_keepMusic.Left=12;_keepMusic.Top=buttonOk.Top-27;_keepMusic.Anchor=AnchorStyles.Left|AnchorStyles.Bottom;
             _keepMusic.Checked=Configuration.Settings.Tools.AutoTranslateKeepMusicLines;Controls.Add(_keepMusic);_keepMusic.BringToFront();
 
+            if (engineType == typeof(OllamaTranslate) || engineType == typeof(LmStudioTranslate) || engineType == typeof(KoboldCppTranslate) ||
+                engineType == typeof(LibreTranslate) || engineType == typeof(NoLanguageLeftBehindServe) || engineType == typeof(NoLanguageLeftBehindApi) || engineType == typeof(DeepLTranslate))
+            {
+                var tools = Configuration.Settings.Tools;
+                var isOllama = engineType == typeof(OllamaTranslate); var isStudio = engineType == typeof(LmStudioTranslate);
+                var isKobold = engineType == typeof(KoboldCppTranslate);
+                var isLibre = engineType == typeof(LibreTranslate);
+                var isServe = engineType == typeof(NoLanguageLeftBehindServe);
+                var isNllb = isServe || engineType == typeof(NoLanguageLeftBehindApi);
+                var url = isOllama ? tools.OllamaApiUrl : isStudio ? tools.LmStudioApiUrl : isKobold ? tools.KoboldCppUrl :
+                    isLibre ? tools.AutoTranslateLibreUrl : isServe ? tools.AutoTranslateNllbServeUrl : isNllb ? tools.AutoTranslateNllbApiUrl : tools.AutoTranslateDeepLUrl;
+                var key = isOllama ? tools.OllamaApiKey : isStudio ? tools.LmStudioApiKey : isKobold ? tools.KoboldCppApiKey : isLibre ? tools.AutoTranslateLibreApiKey : isNllb ? "" : tools.AutoTranslateDeepLApiKey;
+                var top = nikseTextBoxPrompt.Top; const int extra = 90;
+                nikseTextBoxPrompt.Top += extra; nikseTextBoxPrompt.Height -= extra;
+                _localUrl = new TextBox { Name = "classicLocalTranslateUrl", Text = url, Left = nikseTextBoxPrompt.Left + 70, Top = top, Width = nikseTextBoxPrompt.Width - 70, Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right };
+                _localKey = new TextBox { Name = "classicLocalTranslateKey", Text = key, UseSystemPasswordChar = true, Left = _localUrl.Left, Top = top + 28, Width = _localUrl.Width, Visible = !isNllb, Anchor = _localUrl.Anchor };
+                _localModel = new TextBox { Name = "classicLocalTranslateModel", Text = isOllama ? tools.OllamaModel : isStudio ? tools.LmStudioModel : "", Left = _localUrl.Left, Top = top + 56, Width = _localUrl.Width, Visible = isOllama || isStudio, Anchor = _localUrl.Anchor };
+                Controls.AddRange(new Control[] { _localUrl, _localKey, _localModel,
+                    new Label { Text = "URL", AutoSize = true, Left = nikseTextBoxPrompt.Left, Top = top + 4 },
+                    new Label { Text = "API key", AutoSize = true, Left = nikseTextBoxPrompt.Left, Top = top + 32, Visible = !isNllb },
+                    new Label { Text = "Model", AutoSize = true, Left = nikseTextBoxPrompt.Left, Top = top + 60, Visible = isOllama || isStudio } });
+                if (isStudio || isOllama)
+                {
+                    var browse = new Button { Name = "classicLocalTranslateBrowse", Text = Nikse.SubtitleEdit.Forms.AudioToText.ClassicSpeechSettings.L("Обзор…", "Browse…"), Width = 90, Height = _localModel.Height + 2, Left = _localModel.Right - 90, Top = _localModel.Top - 1, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+                    _localModel.Width -= browse.Width + 5;
+                    Controls.Add(browse);
+                    browse.Click += async (sender, e) =>
+                    {
+                        if (_modelRefresh != null) return;
+                        _modelRefresh = new CancellationTokenSource(); browse.Enabled = false;
+                        try
+                        {
+                            var api = new Nikse.SubtitleEdit.Logic.SpeechToText.ClassicCompatibleAsrSettings { Url = _localUrl.Text.Trim(), ApiKey = _localKey.Text.Trim(), TimeoutSeconds = 60 };
+                            using (var client = new ClassicAiClient(api))
+                            {
+                                var models = await client.GetModelsAsync(_modelRefresh.Token);
+                                var menu = new ContextMenuStrip();
+                                foreach (var model in models) menu.Items.Add(model, null, (item, args) => _localModel.Text = model);
+                                menu.Closed += (item, args) => menu.Dispose();
+                                menu.Show(browse, 0, browse.Height);
+                            }
+                        }
+                        catch (OperationCanceledException) { }
+                        catch (Exception error) { MessageBox.Show(this, error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); }
+                        finally { _modelRefresh.Dispose(); _modelRefresh = null; browse.Enabled = true; if (_closeAfterModelRefresh) Close(); }
+                    };
+                    FormClosing += (sender, e) => { if (_modelRefresh != null) { _closeAfterModelRefresh = true; _modelRefresh.Cancel(); e.Cancel = true; } };
+                }
+            }
             Text = LanguageSettings.Current.General.Advanced;
             labelDelay.Text = LanguageSettings.Current.GoogleTranslate.Delay;
             labelMaxBytes.Text = LanguageSettings.Current.GoogleTranslate.MaxBytes;
@@ -177,6 +241,21 @@ namespace Nikse.SubtitleEdit.Forms.Translate
 
         private void buttonOk_Click(object sender, EventArgs e)
         {
+            if (_localUrl != null)
+            {
+                // An empty URL keeps the stored endpoint; an empty optional key/model clears it.
+                var url = _localUrl.Text.Trim();
+                if (url.Length > 0 && (!Uri.TryCreate(url, UriKind.Absolute, out var endpoint) || endpoint.Scheme != "http" && endpoint.Scheme != "https" || endpoint.UserInfo.Length > 0 || endpoint.Query.Length > 0 || endpoint.Fragment.Length > 0)) { MessageBox.Show(this, "Enter an HTTP(S) server URL without credentials, query or fragment.", Text); return; }
+                var tools = Configuration.Settings.Tools;
+                if (_engineType == typeof(OllamaTranslate)) { if (url.Length > 0) tools.OllamaApiUrl = url; tools.OllamaApiKey = _localKey.Text.Trim(); tools.OllamaModel = _localModel.Text.Trim(); }
+                else if (_engineType == typeof(LmStudioTranslate)) { if (url.Length > 0) tools.LmStudioApiUrl = url; tools.LmStudioApiKey = _localKey.Text.Trim(); tools.LmStudioModel = _localModel.Text.Trim(); }
+                else if (_engineType == typeof(KoboldCppTranslate)) { if (url.Length > 0) tools.KoboldCppUrl = url; tools.KoboldCppApiKey = _localKey.Text.Trim(); }
+                else if (_engineType == typeof(LibreTranslate)) { if (url.Length > 0) tools.AutoTranslateLibreUrl = url; tools.AutoTranslateLibreApiKey = _localKey.Text.Trim(); }
+                else if (_engineType == typeof(NoLanguageLeftBehindServe)) { if (url.Length > 0) tools.AutoTranslateNllbServeUrl = url; }
+                else if (_engineType == typeof(NoLanguageLeftBehindApi)) { if (url.Length > 0) tools.AutoTranslateNllbApiUrl = url; }
+                else if (_engineType == typeof(DeepLTranslate)) { if (url.Length > 0) tools.AutoTranslateDeepLUrl = url; tools.AutoTranslateDeepLApiKey = _localKey.Text.Trim(); }
+            }
+
             Configuration.Settings.Tools.AutoTranslateKeepMusicLines = _keepMusic.Checked;
             if (_engineType == typeof(MicrosoftTranslator))
             {

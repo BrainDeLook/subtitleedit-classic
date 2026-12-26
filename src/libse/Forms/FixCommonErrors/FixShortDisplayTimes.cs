@@ -1,4 +1,6 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+﻿using System;
+using System.Globalization;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Interfaces;
 
 namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
@@ -10,6 +12,8 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
             public static string FixShortDisplayTime { get; set; } = "Fix short display time";
             public static string FixShortDisplayTimes { get; set; } = "Fix short display times";
             public static string UnableToFixTextXY { get; set; } = "Unable to fix text number {0}: {1}";
+            public static string StillTooShortNoRoomXYZW { get; set; } = "Text number {0} is still too short - no more room before the next subtitle: {1} ms (min {2} ms): {3}";
+            public static string StillTooFastNoRoomXYZW { get; set; } = "Text number {0} is still too fast - no more room before the next subtitle: {1} chars/sec (max {2}): {3}";
         }
 
         private IFixCallbacks _callbacks;
@@ -30,16 +34,15 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
                     Paragraph prev = subtitle.GetParagraphOrDefault(i - 1);
                     if (next == null || (p.StartTime.TotalMilliseconds + Configuration.Settings.General.SubtitleMinimumDisplayMilliseconds + Configuration.Settings.General.MinimumMillisecondsBetweenLines) < next.StartTime.TotalMilliseconds)
                     {
-                        var temp = new Paragraph(p) { EndTime = { TotalMilliseconds = p.StartTime.TotalMilliseconds + Configuration.Settings.General.SubtitleMinimumDisplayMilliseconds } };
-                        if (temp.GetCharactersPerSecond() <= Configuration.Settings.General.SubtitleMaximumCharactersPerSeconds)
+                        // Extending only ever lowers chars/sec, so no cps gate here - if the
+                        // line is still too fast at the minimum duration, the cps pass below
+                        // extends it further.
+                        if (callbacks.AllowFix(p, fixAction))
                         {
-                            if (callbacks.AllowFix(p, fixAction))
-                            {
-                                string oldCurrent = p.ToString();
-                                p.EndTime.TotalMilliseconds = p.StartTime.TotalMilliseconds + Configuration.Settings.General.SubtitleMinimumDisplayMilliseconds;
-                                noOfShortDisplayTimes++;
-                                callbacks.AddFixToListView(p, fixAction, oldCurrent, p.ToString());
-                            }
+                            string oldCurrent = p.ToString();
+                            p.EndTime.TotalMilliseconds = p.StartTime.TotalMilliseconds + Configuration.Settings.General.SubtitleMinimumDisplayMilliseconds;
+                            noOfShortDisplayTimes++;
+                            callbacks.AddFixToListView(p, fixAction, oldCurrent, p.ToString());
                         }
                     }
                     else if (Configuration.Settings.Tools.FixShortDisplayTimesAllowMoveStartTime && p.StartTime.TotalMilliseconds > Configuration.Settings.General.SubtitleMinimumDisplayMilliseconds &&
@@ -60,7 +63,24 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
                     }
                     else
                     {
-                        callbacks.LogStatus(Language.FixShortDisplayTimes, string.Format(Language.UnableToFixTextXY, i + 1, p));
+                        // Not enough room for the full minimum - still take what the
+                        // gap to the next line allows, a shorter shortfall is better
+                        // than none (back-to-back speech-to-text output hits this a lot).
+                        var improvedEndMs = next.StartTime.TotalMilliseconds - Configuration.Settings.General.MinimumMillisecondsBetweenLines;
+                        if (improvedEndMs > p.EndTime.TotalMilliseconds && callbacks.AllowFix(p, fixAction))
+                        {
+                            string oldCurrent = p.ToString();
+                            p.EndTime.TotalMilliseconds = improvedEndMs;
+                            noOfShortDisplayTimes++;
+                            callbacks.AddFixToListView(p, fixAction, oldCurrent, p.ToString());
+                        }
+
+                        // The line may have been extended above - say what is still wrong, with the
+                        // current (possibly extended) times, so the log does not read as "nothing was
+                        // done" next to a fix that was applied.
+                        callbacks.LogStatus(Language.FixShortDisplayTimes, string.Format(Language.StillTooShortNoRoomXYZW, i + 1,
+                            Math.Round(p.DurationTotalMilliseconds).ToString(CultureInfo.CurrentCulture),
+                            Configuration.Settings.General.SubtitleMinimumDisplayMilliseconds.ToString(CultureInfo.CurrentCulture), p));
                         callbacks.AddToTotalErrors(1);
                         skip = true;
                     }
@@ -73,7 +93,13 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
                     if (temp.GetCharactersPerSecond() > Configuration.Settings.General.SubtitleMaximumCharactersPerSeconds)
                     {
                         var numberOfCharacters = (double)p.Text.CountCharacters(true);
-                        var maxDurationMilliseconds = numberOfCharacters / Configuration.Settings.General.SubtitleMaximumCharactersPerSeconds * 1000.0;
+                        // Round up to a whole millisecond so the resulting cps ends up at or below
+                        // the maximum and the extension is a real, whole-millisecond change.
+                        // Targeting the exact limit gives a sub-millisecond extension that
+                        // ToString() renders identically to the original (a phantom "fix" that
+                        // changes nothing) and that a whole-ms save discards, so the error
+                        // reappears on the next scan (#13617).
+                        var maxDurationMilliseconds = Math.Ceiling(numberOfCharacters / Configuration.Settings.General.SubtitleMaximumCharactersPerSeconds * 1000.0);
                         temp.EndTime.TotalMilliseconds = p.StartTime.TotalMilliseconds + maxDurationMilliseconds;
                     }
                     Paragraph next = subtitle.GetParagraphOrDefault(i + 1);
@@ -165,7 +191,11 @@ namespace Nikse.SubtitleEdit.Core.Forms.FixCommonErrors
                             }
                         }
 
-                        callbacks.LogStatus(Language.FixShortDisplayTimes, string.Format(Language.UnableToFixTextXY, i + 1, p));
+                        // As above: "move some" may have extended the line, so report the chars/sec it
+                        // still has rather than "Unable to fix".
+                        callbacks.LogStatus(Language.FixShortDisplayTimes, string.Format(Language.StillTooFastNoRoomXYZW, i + 1,
+                            p.GetCharactersPerSecond().ToString("0.0", CultureInfo.CurrentCulture),
+                            Configuration.Settings.General.SubtitleMaximumCharactersPerSeconds.ToString("0.##", CultureInfo.CurrentCulture), p));
                         callbacks.AddToTotalErrors(1);
                     }
                 }

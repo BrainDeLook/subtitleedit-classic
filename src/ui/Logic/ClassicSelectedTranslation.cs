@@ -19,13 +19,16 @@ namespace Nikse.SubtitleEdit.Logic
    if(translator is ClassicNewTranslator advanced && advanced.IsAdvanced)
    {
     var selected=new HashSet<int>(indices);
-    for(int offset=0;offset<indices.Length;offset+=advanced.AdvancedBatchSize)
+    var cueSequence = indices.Select(index => source.Paragraphs[index]).ToArray();
+    for (var offset = 0; offset < indices.Length;)
     {
-     cancel.ThrowIfCancellationRequested();var batch=indices.Skip(offset).Take(advanced.AdvancedBatchSize).ToArray();
+     cancel.ThrowIfCancellationRequested();
+     var count = TranslationBatchBoundary.ChooseCount(cueSequence, offset, advanced.AdvancedBatchSize);
+     var batch = indices.Skip(offset).Take(count).ToArray();
      var nearby=batch.SelectMany(i=>Enumerable.Range(Math.Max(0,i-2),Math.Min(source.Paragraphs.Count-1,i+2)-Math.Max(0,i-2)+1)).Distinct().OrderBy(i=>i).Where(i=>!selected.Contains(i)).Take(32).Select(i=>source.Paragraphs[i].Text).ToArray();
-     var output=await advanced.TranslateBatchAsync(batch.Select(i=>source.Paragraphs[i].Text).ToArray(),from,to,cancel,nearby).ConfigureAwait(false);
+     var output=await advanced.TranslateDocumentBatchAsync(source,result,batch,from,to,cancel,nearby).ConfigureAwait(false);
      for(int i=0;i<batch.Length;i++)result.Paragraphs[batch[i]].Text=output[i].Replace("\n",Environment.NewLine);
-     done+=batch.Length;progress?.Report(done);
+     offset += count;done+=count;progress?.Report(done);
     }
    }
    else foreach(var index in indices)
@@ -33,7 +36,9 @@ namespace Nikse.SubtitleEdit.Logic
     cancel.ThrowIfCancellationRequested();var original=source.Paragraphs[index].Text;if(TranslationMusic.IsKeptUntranslated(original)){result.Paragraphs[index].Text=original;progress?.Report(++done);continue;}var formatting=new Formatting();var input=formatting.SetTagsAndReturnTrimmed(original,from);
     var translated=await translator.Translate(input,from,to,cancel).ConfigureAwait(false);translated=translated.Replace("<br />",Environment.NewLine).Replace("<br/>",Environment.NewLine);var text=formatting.ReAddFormatting(translated);
     if(text.StartsWith("- ",StringComparison.Ordinal) && !original.Contains('-'))text=text.TrimStart('-').Trim();
-    result.Paragraphs[index].Text=translator is ClassicNewTranslator classic && classic.KeepLineBreaks ? text : Utilities.AutoBreakLine(text);progress?.Report(++done);
+    result.Paragraphs[index].Text=translator is ClassicNewTranslator classic && classic.KeepLineBreaks
+      ? TranslationLineBreaks.PreserveDialogue(original, text)
+      : TranslationLineBreaks.BreakTranslation(original, text, TranslationLineBreaks.LanguageCode(to));progress?.Report(++done);
    }
    cancel.ThrowIfCancellationRequested();return result;
   }

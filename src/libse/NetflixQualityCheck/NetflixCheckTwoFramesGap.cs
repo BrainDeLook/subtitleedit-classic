@@ -21,9 +21,14 @@ namespace Nikse.SubtitleEdit.Core.NetflixQualityCheck
             {
                 Paragraph p = subtitle.Paragraphs[index];
                 var next = subtitle.GetParagraphOrDefault(index + 1);
-                if (next != null && SubtitleFormat.MillisecondsToFrames(next.StartTime.TotalMilliseconds - p.EndTime.TotalMilliseconds) < 2 && !p.StartTime.IsMaxTime)
+                if (next != null &&
+                    SubtitleFormat.MillisecondsToFrames(next.StartTime.TotalMilliseconds - p.EndTime.TotalMilliseconds, controller.FrameRate) < 2 &&
+                    !p.StartTime.IsMaxTime)
                 {
-                    var fixedParagraph = new Paragraph(p, false) { EndTime = { TotalMilliseconds = next.StartTime.TotalMilliseconds - twoFramesGap } };
+                    var newEnd = next.StartTime.TotalMilliseconds - twoFramesGap;
+                    var fixedParagraph = newEnd > p.StartTime.TotalMilliseconds
+                        ? new Paragraph(p, false) { EndTime = { TotalMilliseconds = newEnd } }
+                        : null;
                     string comment;
 
                     if (p.EndTime.TotalMilliseconds > next.StartTime.TotalMilliseconds)

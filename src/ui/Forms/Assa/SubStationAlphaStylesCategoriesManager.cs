@@ -283,13 +283,15 @@ namespace Nikse.SubtitleEdit.Forms.Assa
 
         private void ButtonSetDefaultCategory_Click(object sender, EventArgs e)
         {
-            var oldDefaultCategory = _assaCategories.Single(category => category.IsDefault);
-            var oldDefaultCategoryListViewItem = listViewCategories.Items[_assaCategories.IndexOf(oldDefaultCategory)];
-            oldDefaultCategory.IsDefault = false;
-            oldDefaultCategoryListViewItem.SubItems[columnHeaderForDefault.Index].Text = oldDefaultCategory.IsDefault.ToString();
-            SetDefaultSubItemColor(oldDefaultCategoryListViewItem, oldDefaultCategory.IsDefault);
-
             var newDefault = SelectedCategory;
+            foreach (var category in _assaCategories.Where(category => category.IsDefault))
+            {
+                var oldItem = listViewCategories.Items[_assaCategories.IndexOf(category)];
+                category.IsDefault = false;
+                oldItem.SubItems[columnHeaderForDefault.Index].Text = bool.FalseString;
+                SetDefaultSubItemColor(oldItem, false);
+            }
+
             var newDefaultCategoryListViewItem = listViewCategories.Items[_assaCategories.IndexOf(newDefault)];
             newDefault.IsDefault = true;
             if (newDefault.Styles.Count == 0)

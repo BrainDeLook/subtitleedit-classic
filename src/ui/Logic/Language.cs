@@ -734,7 +734,7 @@ namespace Nikse.SubtitleEdit.Logic
                 Enabled = "Enabled",
                 Name = "Name",
                 LinesFoundX = "Lines found: {0}",
-                ExtraNames = "Add extra names (separate by comma, one-time use only)",
+                ExtraNames = "Extra names, comma-separated (saved on OK)",
             };
 
             ChangeFrameRate = new LanguageStructure.ChangeFrameRate

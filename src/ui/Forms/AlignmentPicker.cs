@@ -102,42 +102,15 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void AlignmentPicker_Shown(object sender, EventArgs e)
         {
-            if (_text.StartsWith("{\\an7}", StringComparison.Ordinal))
-            {
-                button1.Focus();
-            }
-            else if (_text.StartsWith("{\\an8}", StringComparison.Ordinal))
-            {
-                button2.Focus();
-            }
-            else if (_text.StartsWith("{\\an9}", StringComparison.Ordinal))
-            {
-                button3.Focus();
-            }
-            else if (_text.StartsWith("{\\an4}", StringComparison.Ordinal))
-            {
-                button4.Focus();
-            }
-            else if (_text.StartsWith("{\\an5}", StringComparison.Ordinal))
-            {
-                button5.Focus();
-            }
-            else if (_text.StartsWith("{\\an6}", StringComparison.Ordinal))
-            {
-                button6.Focus();
-            }
-            else if (_text.StartsWith("{\\an1}", StringComparison.Ordinal))
-            {
-                button7.Focus();
-            }
-            else if (_text.StartsWith("{\\an3}", StringComparison.Ordinal))
-            {
-                button9.Focus();
-            }
-            else
-            {
-                button8.Focus();
-            }
+            var match = System.Text.RegularExpressions.Regex.Match(_text, @"^\{[^}]*\\an([1-9])(?!\d)");
+            var number = match.Success ? match.Groups[1].Value[0] - '0' : 2;
+            var buttons = new[] { button7, button8, button9, button4, button5, button6, button1, button2, button3 };
+            var selected = buttons[number - 1];
+            selected.UseVisualStyleBackColor = false;
+            selected.BackColor = SystemColors.Highlight;
+            selected.ForeColor = SystemColors.HighlightText;
+            selected.AccessibleDescription = selected.Text;
+            selected.Focus();
         }
     }
 }

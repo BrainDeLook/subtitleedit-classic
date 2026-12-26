@@ -53,6 +53,7 @@ namespace Nikse.SubtitleEdit.Logic.ColorChooser
         // contains 6 sections, and each section displays
         // 256 colors. Seems like a reasonable compromise.
         private const int ColorCount = 6 * 256;
+        private static readonly Color[] WheelPalette = GetColors();
         private readonly int _brightnessMax;
         private readonly int _brightnessMin;
 
@@ -456,7 +457,7 @@ namespace Nikse.SubtitleEdit.Logic.ColorChooser
                 // that created the gradient.
                 pgb.CenterColor = Color.White;
                 pgb.CenterPoint = new PointF(_radius, _radius);
-                pgb.SurroundColors = GetColors();
+                pgb.SurroundColors = WheelPalette;
 
                 // Create a new bitmap containing
                 // the color wheel gradient, so the

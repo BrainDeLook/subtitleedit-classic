@@ -5,6 +5,7 @@ namespace Nikse.SubtitleEdit.Logic
     public class VideoPreviewGeneratorSub
     {
         public string Name { get; set; }
+        public int SourceSubtitleIndex { get; set; }
         public bool IsNew { get; set; }
         public string FileName { get; set; }
         public Subtitle Subtitle { get; set; }

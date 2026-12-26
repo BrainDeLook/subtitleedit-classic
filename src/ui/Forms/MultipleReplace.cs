@@ -1,10 +1,12 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+﻿using System.IO;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Logic;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using System.Xml;
@@ -30,10 +32,13 @@ namespace Nikse.SubtitleEdit.Forms
 
         private readonly List<MultipleSearchAndReplaceGroup> _oldMultipleSearchAndReplaceGroups = new List<MultipleSearchAndReplaceGroup>();
         private readonly Dictionary<string, Regex> _compiledRegExList = new Dictionary<string, Regex>();
+        private readonly ToolStripMenuItem _mergeGroups = new ToolStripMenuItem();
+        private readonly ToolStripMenuItem _removeDuplicateRules = new ToolStripMenuItem();
         private Subtitle _subtitle;
         private IReloadSubtitle _reloadSubtitle;
         private Subtitle _original;
         private bool _sortAscending;
+        private bool _togglingChecks;
         public Subtitle FixedSubtitle { get; private set; }
         public int FixCount { get; private set; }
         public List<int> DeleteIndices { get; }
@@ -42,7 +47,7 @@ namespace Nikse.SubtitleEdit.Forms
         {
             foreach (ListViewItem item in listViewFixes.Items)
             {
-                if (item.Checked && item.SubItems[3].Text == string.Empty)
+                if (item.Checked && string.IsNullOrWhiteSpace(item.SubItems[3].Text))
                 {
                     var index = _subtitle.GetIndex(item.Tag as Paragraph);
                     if (!DeleteIndices.Contains(index))
@@ -59,6 +64,11 @@ namespace Nikse.SubtitleEdit.Forms
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            listViewRules.MouseDoubleClick += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Left && listViewRules.GetItemAt(e.X, e.Y) != null)
+                    textBoxFind.Focus();
+            };
             UiUtil.FixFonts(this);
 
             DeleteIndices = new List<int>();
@@ -119,6 +129,12 @@ namespace Nikse.SubtitleEdit.Forms
             moveToBottomToolStripMenuItem.Text = LanguageSettings.Current.MultipleReplace.MoveToBottom;
             toolStripMenuItemRename.Text = LanguageSettings.Current.MultipleReplace.RenameGroup;
             deleteToolStripMenuItem1.Text = LanguageSettings.Current.MultipleReplace.Remove;
+            _mergeGroups.Text = ClassicEditor55Settings.L("Объединить с группой", "Merge into group");
+            _removeDuplicateRules.Text = ClassicEditor55Settings.L("Удалить дубли правил", "Remove duplicate rules");
+            _removeDuplicateRules.Click += RemoveDuplicateRulesClick;
+            var deleteGroupIndex = contextMenuStripGroups.Items.IndexOf(deleteToolStripMenuItem1);
+            contextMenuStripGroups.Items.Insert(deleteGroupIndex, _mergeGroups);
+            contextMenuStripGroups.Items.Insert(deleteGroupIndex + 1, _removeDuplicateRules);
             selectAllToolStripMenuItem.Text = LanguageSettings.Current.Main.Menu.ContextMenu.SelectAll;
             inverseSelectionToolStripMenuItem.Text = LanguageSettings.Current.Main.Menu.Edit.InverseSelection;
             toolStripMenuItemGroupsSelectAll.Text = LanguageSettings.Current.Main.Menu.ContextMenu.SelectAll;
@@ -126,6 +142,21 @@ namespace Nikse.SubtitleEdit.Forms
 
             radioButtonCaseSensitive.Left = radioButtonNormal.Left + radioButtonNormal.Width + 40;
             radioButtonRegEx.Left = radioButtonCaseSensitive.Left + radioButtonCaseSensitive.Width + 40;
+            listViewGroups.AccessibleName = groupBoxGroups.Text;
+            listViewRules.AccessibleName = ClassicEditor55Settings.L("Правила замены", "Replacement rules");
+            listViewFixes.AccessibleName = ClassicEditor55Settings.L("Предпросмотр замен", "Replacement preview");
+            textBoxFind.AccessibleName = labelFindWhat.Text;
+            textBoxReplace.AccessibleName = labelReplaceWith.Text;
+            textBoxDescription.AccessibleName = labelDescription.Text;
+            listViewGroups.HideSelection = listViewRules.HideSelection = listViewFixes.HideSelection = false;
+            textBoxFind.TabIndex = 1;
+            textBoxReplace.TabIndex = 2;
+            textBoxDescription.TabIndex = 3;
+            radioButtonNormal.TabIndex = 4;
+            radioButtonCaseSensitive.TabIndex = 5;
+            radioButtonRegEx.TabIndex = 6;
+            buttonAdd.TabIndex = 7;
+            buttonUpdate.TabIndex = 8;
         }
 
         public void Initialize(Subtitle subtitle, IReloadSubtitle reloadSubtitle)
@@ -204,6 +235,163 @@ namespace Nikse.SubtitleEdit.Forms
             else if (e.KeyData == UiUtil.HelpKeys)
             {
                 UiUtil.ShowHelp("#multiple_replace");
+            }
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            switch (keyData)
+            {
+                case Keys.Control | Keys.Enter:
+                    buttonApply.PerformClick();
+                    return true;
+                case Keys.Control | Keys.D1:
+                case Keys.Control | Keys.NumPad1:
+                    listViewGroups.Focus();
+                    return true;
+                case Keys.Control | Keys.D2:
+                case Keys.Control | Keys.NumPad2:
+                    listViewRules.Focus();
+                    return true;
+                case Keys.Control | Keys.D3:
+                case Keys.Control | Keys.NumPad3:
+                    listViewFixes.Focus();
+                    return true;
+                case Keys.Control | Keys.N:
+                case Keys.Control | Keys.Shift | Keys.N:
+                case Keys.Insert when !(UiUtil.FindFocusedControl(this) is TextBoxBase):
+                    listViewRules.SelectedItems.Clear();
+                    textBoxFind.Clear();
+                    textBoxReplace.Clear();
+                    textBoxDescription.Clear();
+                    textBoxFind.Focus();
+                    return true;
+                case Keys.Control | Keys.E:
+                case Keys.Control | Keys.F:
+                    FindClassicReplacementRule(keyData == (Keys.Control | Keys.E));
+                    return true;
+                case Keys.Control | Keys.D when listViewRules.Focused && _currentGroup != null && listViewRules.SelectedItems.Count == 1:
+                    var source = (MultipleSearchAndReplaceSetting)listViewRules.SelectedItems[0].Tag;
+                    var copy = new MultipleSearchAndReplaceSetting
+                    {
+                        Enabled = source.Enabled, FindWhat = source.FindWhat, ReplaceWith = source.ReplaceWith,
+                        SearchType = source.SearchType, Description = source.Description,
+                    };
+                    _currentGroup.Rules.Insert(_currentGroup.Rules.IndexOf(source) + 1, copy);
+                    listViewGroups_SelectedIndexChanged(this, EventArgs.Empty);
+                    var inserted = listViewRules.Items.Cast<ListViewItem>().First(item => ReferenceEquals(item.Tag, copy));
+                    listViewRules.SelectedItems.Clear();
+                    inserted.Selected = inserted.Focused = true;
+                    inserted.EnsureVisible();
+                    GeneratePreview();
+                    return true;
+                case Keys.F2 when listViewGroups.Focused:
+                    ToolStripMenuItemRenameClick(this, EventArgs.Empty);
+                    return true;
+                case Keys.F2 when listViewRules.Focused && listViewRules.SelectedItems.Count == 1:
+                    textBoxFind.Focus();
+                    textBoxFind.SelectAll();
+                    return true;
+                case Keys.F3:
+                case Keys.Shift | Keys.F3:
+                    if (listViewFixes.Items.Count > 0)
+                    {
+                        var previous = (keyData & Keys.Shift) != 0;
+                        var current = listViewFixes.SelectedIndices.Count > 0 ? listViewFixes.SelectedIndices[0] : previous ? 0 : -1;
+                        var index = (current + (previous ? -1 : 1) + listViewFixes.Items.Count) % listViewFixes.Items.Count;
+                        listViewFixes.SelectedItems.Clear();
+                        listViewFixes.Items[index].Selected = listViewFixes.Items[index].Focused = true;
+                        listViewFixes.EnsureVisible(index);
+                        listViewFixes.Focus();
+                    }
+                    return true;
+                case Keys.Space:
+                case Keys.Shift | Keys.Space:
+                    var list = UiUtil.FindFocusedControl(this) as ListView;
+                    if (list?.FocusedItem == null || list != listViewGroups && list != listViewRules && list != listViewFixes) break;
+                    var focused = list.FocusedItem;
+                    if (keyData == Keys.Space)
+                    {
+                        focused.Checked = !focused.Checked;
+                    }
+                    else
+                    {
+                        _togglingChecks = true;
+                        foreach (ListViewItem item in list.Items) item.Checked = item == focused;
+                        _togglingChecks = false;
+                        if (list != listViewFixes) GeneratePreview();
+                    }
+                    return true;
+            }
+
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private static void ActivateMatchingRule(object sender, MouseEventArgs mouse)
+        {
+            var matches = (ListBox)sender;
+            int row = matches.IndexFromPoint(mouse.Location);
+            if (mouse.Button != MouseButtons.Left || row < 0) return;
+            matches.SelectedIndex = row;
+            matches.FindForm().DialogResult = DialogResult.OK;
+        }
+
+        private void FindClassicReplacementRule(bool currentGroupOnly)
+        {
+            var title = ClassicEditor55Settings.L("Найти правило замены", "Find replacement rule");
+            using var dialog = new Form { Text = title, ClientSize = new Size(600, 370), MinimumSize = new Size(400, 240),
+                StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false, MinimizeBox = false };
+            UiUtil.PreInitialize(dialog);
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), RowCount = 3, ColumnCount = 1 };
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var search = new TextBox { Dock = DockStyle.Fill, AccessibleName = title };
+            var matches = new ListBox { Dock = DockStyle.Fill, HorizontalScrollbar = true, AccessibleName = ClassicEditor55Settings.L("Найденные правила", "Matching rules") };
+            var ok = new Button { Text = LanguageSettings.Current.General.Ok, DialogResult = DialogResult.OK, AutoSize = true };
+            var cancel = new Button { Text = LanguageSettings.Current.General.Cancel, DialogResult = DialogResult.Cancel, AutoSize = true };
+            var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft };
+            buttons.Controls.AddRange(new Control[] { cancel, ok });
+            root.Controls.Add(search, 0, 0);
+            root.Controls.Add(matches, 0, 1);
+            root.Controls.Add(buttons, 0, 2);
+            dialog.Controls.Add(root);
+            dialog.AcceptButton = ok;
+            dialog.CancelButton = cancel;
+
+            var choices = Configuration.Settings.MultipleSearchAndReplaceGroups.Where(group => !currentGroupOnly || group == _currentGroup)
+                .SelectMany(group => group.Rules.Select(rule => new { Group = group, Rule = rule, Label = $"{group.Name} · {rule.FindWhat} → {rule.ReplaceWith}   {rule.Description}" })).ToList();
+            matches.DisplayMember = "Label";
+            void RefreshMatches()
+            {
+                var words = SearchQuery.Tokenize(search.Text);
+                var found = choices.Where(choice => SearchQuery.Matches(choice.Label, words)).ToArray();
+                matches.Items.Clear();
+                matches.Items.AddRange(found);
+                if (found.Length > 0) matches.SelectedIndex = 0;
+                ok.Enabled = found.Length > 0;
+            }
+            search.TextChanged += (_, _) => RefreshMatches();
+            matches.MouseDoubleClick += ActivateMatchingRule;
+            RefreshMatches();
+            if (dialog.ShowDialog(this) != DialogResult.OK || matches.SelectedIndex < 0) return;
+            var selected = choices.First(choice => ReferenceEquals(choice, matches.SelectedItem));
+            foreach (ListViewItem item in listViewGroups.Items)
+            {
+                if (!ReferenceEquals(item.Tag, selected.Group)) continue;
+                listViewGroups.SelectedItems.Clear();
+                item.Selected = true;
+                item.EnsureVisible();
+                break;
+            }
+            foreach (ListViewItem item in listViewRules.Items)
+            {
+                if (!ReferenceEquals(item.Tag, selected.Rule)) continue;
+                listViewRules.SelectedItems.Clear();
+                item.Selected = item.Focused = true;
+                item.EnsureVisible();
+                listViewRules.Focus();
+                break;
             }
         }
 
@@ -312,7 +500,7 @@ namespace Nikse.SubtitleEdit.Forms
                     else if (item.SearchType == ReplaceExpression.SearchRegEx)
                     {
                         Regex r = _compiledRegExList[item.FindWhat];
-                        if (r.IsMatch(newText))
+                        if (RegexUtils.IsMatchNewLineSafe(r, newText))
                         {
                             hit = true;
                             ruleInfo = string.IsNullOrEmpty(ruleInfo) ? item.RuleInfo : $"{ruleInfo} + {item.RuleInfo}";
@@ -326,11 +514,15 @@ namespace Nikse.SubtitleEdit.Forms
                         {
                             hit = true;
                             ruleInfo = string.IsNullOrEmpty(ruleInfo) ? item.RuleInfo : $"{ruleInfo} + {item.RuleInfo}";
+                            var result = new StringBuilder(newText.Length);
+                            var next = 0;
                             do
                             {
-                                newText = newText.Remove(index, item.FindWhat.Length).Insert(index, item.ReplaceWith);
-                                index = newText.IndexOf(item.FindWhat, index + item.ReplaceWith.Length, StringComparison.OrdinalIgnoreCase);
+                                result.Append(newText, next, index - next).Append(item.ReplaceWith);
+                                next = index + item.FindWhat.Length;
+                                index = newText.IndexOf(item.FindWhat, next, StringComparison.OrdinalIgnoreCase);
                             } while (index >= 0);
+                            newText = result.Append(newText, next, newText.Length - next).ToString();
                         }
                     }
                 }
@@ -468,6 +660,12 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ListViewRulesKeyDown(object sender, KeyEventArgs e)
         {
+            if (e.KeyData == Keys.Enter && listViewRules.SelectedItems.Count == 1)
+            {
+                e.SuppressKeyPress = true;
+                textBoxFind.Focus();
+                return;
+            }
             if (e.KeyCode == Keys.A && e.Modifiers == Keys.Control)
             {
                 listViewRules.SelectAll();
@@ -761,6 +959,13 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
+            if (Path.GetExtension(fileName).Equals(".csv", StringComparison.OrdinalIgnoreCase))
+            {
+                AppendUniqueRules(_currentGroup.Rules, ImportCsvGroups(fileName).SelectMany(group => group.Rules));
+                listViewGroups_SelectedIndexChanged(null, EventArgs.Empty);
+                return;
+            }
+
             var doc = new XmlDocument { XmlResolver = null, PreserveWhitespace = true };
             doc.Load(fileName);
 
@@ -770,16 +975,14 @@ namespace Nikse.SubtitleEdit.Forms
                 return;
             }
 
-            foreach (XmlNode listNode in replaceNodes)
-            {
-                var item = MakeMultipleSearchAndReplaceSetting(listNode);
-                AddToRulesListView(item);
-                _currentGroup.Rules.Add(item);
-            }
+            AppendUniqueRules(_currentGroup.Rules, replaceNodes.Cast<XmlNode>().Select(MakeMultipleSearchAndReplaceSetting));
+            listViewGroups_SelectedIndexChanged(null, EventArgs.Empty);
         }
 
         private List<MultipleSearchAndReplaceGroup> ImportGroupsFile(string fileName)
         {
+            if (Path.GetExtension(fileName).Equals(".csv", StringComparison.OrdinalIgnoreCase)) return ImportCsvGroups(fileName);
+
             var list = new List<MultipleSearchAndReplaceGroup>();
             var doc = new XmlDocument { XmlResolver = null, PreserveWhitespace = true };
             doc.Load(fileName);
@@ -835,6 +1038,69 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             return list;
+        }
+
+        internal static List<MultipleSearchAndReplaceGroup> ImportCsvGroups(string fileName)
+        {
+            var rows = CsvUtil.CsvSplitLinesLazy(File.ReadLines(fileName), ',')
+                .Where(row => row.Any(value => value.Length > 0)).ToList();
+            var groups = new Dictionary<string, MultipleSearchAndReplaceGroup>(StringComparer.OrdinalIgnoreCase);
+            var order = new List<MultipleSearchAndReplaceGroup>();
+            if (rows.Count == 0) return order;
+
+            var header = rows[0].Select(value => value.Trim()).ToList();
+            var fields = new[] { "Category", "Find", "ReplaceWith", "Description", "Active", "Type", "WholeWord" };
+            var headerNames = new HashSet<string>(header, StringComparer.OrdinalIgnoreCase);
+            var hasHeader = headerNames.Contains("Find") && headerNames.Overlaps(fields.Where(field => field != "Find"));
+            var indexes = hasHeader ? fields.Select(field => header.FindIndex(value => value.Equals(field, StringComparison.OrdinalIgnoreCase))).ToArray()
+                : Enumerable.Range(0, fields.Length).ToArray();
+            foreach (var row in rows.Skip(hasHeader ? 1 : 0))
+            {
+                string Value(int field) => indexes[field] >= 0 && indexes[field] < row.Count ? row[indexes[field]] : string.Empty;
+                var find = Value(1);
+                if (find.Length == 0) continue;
+
+                var name = Value(0).Trim();
+                if (name.Length == 0) name = "Default";
+                if (!groups.TryGetValue(name, out var group))
+                {
+                    group = new MultipleSearchAndReplaceGroup { Name = name, Enabled = true, Rules = new List<MultipleSearchAndReplaceSetting>() };
+                    groups.Add(name, group);
+                    order.Add(group);
+                }
+
+                var type = Value(5).Trim();
+                var replace = Value(2);
+                var isRegex = type.Equals("RegularExpression", StringComparison.OrdinalIgnoreCase) || type.Equals("RegEx", StringComparison.OrdinalIgnoreCase);
+                var isCaseSensitive = type.Equals("CaseSensitive", StringComparison.OrdinalIgnoreCase);
+                if (CsvTrue(Value(6)))
+                {
+                    if (!isRegex)
+                    {
+                        find = System.Text.RegularExpressions.Regex.Escape(find);
+                        if (!isCaseSensitive) find = "(?i)" + find;
+                        replace = replace.Replace("$", "$$");
+                    }
+
+                    find = @"(?<!\w)(?:" + find + @")(?!\w)";
+                    isRegex = true;
+                }
+
+                group.Rules.Add(new MultipleSearchAndReplaceSetting
+                {
+                    Enabled = indexes[4] < 0 || Value(4).Length == 0 || CsvTrue(Value(4)),
+                    FindWhat = find, ReplaceWith = replace, Description = Value(3),
+                    SearchType = isRegex ? ReplaceExpression.SearchTypeRegularExpression : isCaseSensitive ? ReplaceExpression.SearchTypeCaseSensitive : ReplaceExpression.SearchTypeNormal,
+                });
+            }
+
+            return order;
+        }
+
+        private static bool CsvTrue(string value)
+        {
+            value = value.Trim();
+            return value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase) || value.Equals("yes", StringComparison.OrdinalIgnoreCase);
         }
 
         private static MultipleSearchAndReplaceSetting MakeMultipleSearchAndReplaceSetting(XmlNode listNode)
@@ -1079,7 +1345,7 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             group.Enabled = e.Item.Checked;
-            GeneratePreview();
+            if (!_togglingChecks) GeneratePreview();
         }
 
         private void ListViewRulesItemChecked(object sender, ItemCheckedEventArgs e)
@@ -1090,7 +1356,7 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             rule.Enabled = e.Item.Checked;
-            GeneratePreview();
+            if (!_togglingChecks) GeneratePreview();
         }
 
         private void toolStripMenuItem2_Click(object sender, EventArgs e)
@@ -1148,7 +1414,7 @@ namespace Nikse.SubtitleEdit.Forms
             }
 
             openFileDialog1.Title = LanguageSettings.Current.MultipleReplace.ImportRulesTitle;
-            openFileDialog1.Filter = LanguageSettings.Current.MultipleReplace.Rules + TemplateFilterExtension;
+            openFileDialog1.Filter = LanguageSettings.Current.MultipleReplace.Rules + TemplateFilterExtension + "|CSV (*.csv)|*.csv";
             if (openFileDialog1.ShowDialog(this) == DialogResult.OK)
             {
                 try
@@ -1321,6 +1587,104 @@ namespace Nikse.SubtitleEdit.Forms
                     item.Visible = listViewGroups.Items.Count > 0;
                 }
             }
+
+            while (_mergeGroups.DropDownItems.Count > 0)
+            {
+                _mergeGroups.DropDownItems[0].Dispose();
+            }
+
+            if (listViewGroups.SelectedItems.Count == 1)
+            {
+                var source = (MultipleSearchAndReplaceGroup)listViewGroups.SelectedItems[0].Tag;
+                foreach (var target in Configuration.Settings.MultipleSearchAndReplaceGroups.Where(group => group != source))
+                {
+                    var targetItem = new ToolStripMenuItem(target.Name.Replace("&", "&&")) { Tag = (source, target) };
+                    targetItem.Click += MergeGroupsClick;
+                    _mergeGroups.DropDownItems.Add(targetItem);
+                }
+            }
+
+            _mergeGroups.Enabled = _mergeGroups.DropDownItems.Count > 0;
+            _removeDuplicateRules.Enabled = listViewGroups.SelectedItems.Count == 1;
+        }
+
+        private void MergeGroupsClick(object sender, EventArgs e)
+        {
+            var (source, target) = ((MultipleSearchAndReplaceGroup, MultipleSearchAndReplaceGroup))((ToolStripMenuItem)sender).Tag;
+            var confirmation = string.Format(ClassicEditor55Settings.L("Перенести правила из группы «{0}» в «{1}» и удалить группу «{0}»?",
+                "Move the rules from “{0}” into “{1}” and remove the “{0}” group?"), source.Name, target.Name);
+            if (MessageBox.Show(this, confirmation, _mergeGroups.Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            {
+                return;
+            }
+
+            var groups = Configuration.Settings.MultipleSearchAndReplaceGroups;
+            var counts = AppendUniqueRules(target.Rules, source.Rules);
+            groups.Remove(source);
+            UpdateViewFromModel(groups, target);
+            GeneratePreview();
+            ShowMergeResult(counts.Added, counts.Skipped);
+        }
+
+        private void RemoveDuplicateRulesClick(object sender, EventArgs e)
+        {
+            var group = (MultipleSearchAndReplaceGroup)listViewGroups.SelectedItems[0].Tag;
+            var removed = RemoveDuplicateRules(group.Rules);
+            if (removed > 0)
+            {
+                listViewGroups_SelectedIndexChanged(null, EventArgs.Empty);
+                GeneratePreview();
+            }
+
+            var message = removed == 0
+                ? ClassicEditor55Settings.L("Дубли не найдены.", "No duplicate rules found.")
+                : string.Format(ClassicEditor55Settings.L("Удалено дублей правил: {0}.", "Duplicate rules removed: {0}."), removed);
+            MessageBox.Show(this, message, _removeDuplicateRules.Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void ShowMergeResult(int added, int skipped)
+        {
+            if (skipped > 0)
+            {
+                var message = string.Format(ClassicEditor55Settings.L("Добавлено правил: {0}. Пропущено дублей: {1}.",
+                    "Rules added: {0}. Duplicates skipped: {1}."), added, skipped);
+                MessageBox.Show(this, message, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+
+        private static (string SearchType, string Find, string Replace) RuleKey(MultipleSearchAndReplaceSetting rule)
+        {
+            var searchType = rule.SearchType is ReplaceExpression.SearchTypeRegularExpression or ReplaceExpression.SearchTypeCaseSensitive
+                ? rule.SearchType
+                : ReplaceExpression.SearchTypeNormal;
+            return (searchType, rule.FindWhat ?? string.Empty, rule.ReplaceWith ?? string.Empty);
+        }
+
+        internal static int RemoveDuplicateRules(List<MultipleSearchAndReplaceSetting> rules)
+        {
+            var seen = new HashSet<(string, string, string)>();
+            return rules.RemoveAll(rule => !seen.Add(RuleKey(rule)));
+        }
+
+        internal static (int Added, int Skipped) AppendUniqueRules(List<MultipleSearchAndReplaceSetting> target, IEnumerable<MultipleSearchAndReplaceSetting> rules)
+        {
+            var seen = new HashSet<(string, string, string)>(target.Select(RuleKey));
+            var added = 0;
+            var skipped = 0;
+            foreach (var rule in rules)
+            {
+                if (seen.Add(RuleKey(rule)))
+                {
+                    target.Add(rule);
+                    added++;
+                }
+                else
+                {
+                    skipped++;
+                }
+            }
+
+            return (added, skipped);
         }
 
         private void buttonApply_Click(object sender, EventArgs e)
@@ -1349,7 +1713,7 @@ namespace Nikse.SubtitleEdit.Forms
         private void importToolStripMenuItem_Click(object sender, EventArgs e)
         {
             openFileDialog1.Title = LanguageSettings.Current.MultipleReplace.ImportRulesTitle;
-            openFileDialog1.Filter = LanguageSettings.Current.MultipleReplace.Rules + TemplateFilterExtension;
+            openFileDialog1.Filter = LanguageSettings.Current.MultipleReplace.Rules + TemplateFilterExtension + "|CSV (*.csv)|*.csv";
             if (openFileDialog1.ShowDialog(this) == DialogResult.OK)
             {
                 try
@@ -1366,16 +1730,32 @@ namespace Nikse.SubtitleEdit.Forms
                         if (form.ShowDialog(this) == DialogResult.OK)
                         {
                             var oldGroupsSelectedIndex = listViewGroups.SelectedIndices.Count == 0 ? -1 : listViewGroups.SelectedIndices[0];
+                            var groups = Configuration.Settings.MultipleSearchAndReplaceGroups;
+                            var added = 0;
+                            var skipped = 0;
                             foreach (var importGroup in importGroups.Where(g => form.ChosenGroups.Contains(g.Name)))
                             {
-                                importGroup.Name = FixDuplicateName(importGroup.Name, Configuration.Settings.MultipleSearchAndReplaceGroups);
-                                Configuration.Settings.MultipleSearchAndReplaceGroups.Add(importGroup);
+                                var existing = groups.FirstOrDefault(group =>
+                                    string.Equals(group.Name.Trim(), importGroup.Name.Trim(), StringComparison.OrdinalIgnoreCase));
+                                if (existing == null)
+                                {
+                                    groups.Add(importGroup);
+                                    added += importGroup.Rules.Count;
+                                    continue;
+                                }
+
+                                var counts = AppendUniqueRules(existing.Rules, importGroup.Rules);
+                                added += counts.Added;
+                                skipped += counts.Skipped;
                             }
-                            UpdateViewFromModel(Configuration.Settings.MultipleSearchAndReplaceGroups, _currentGroup);
+
+                            UpdateViewFromModel(groups, _currentGroup);
                             if (oldGroupsSelectedIndex == -1 && listViewGroups.Items.Count > 0)
                             {
                                 listViewGroups.Items[0].Selected = true;
                             }
+
+                            ShowMergeResult(added, skipped);
                         }
                     }
                 }
@@ -1386,25 +1766,6 @@ namespace Nikse.SubtitleEdit.Forms
                 }
                 GeneratePreview();
             }
-        }
-
-        private static string FixDuplicateName(string newGroupName, List<MultipleSearchAndReplaceGroup> existingGroups)
-        {
-            if (existingGroups.All(p => p.Name != newGroupName))
-            {
-                return newGroupName;
-            }
-
-            for (int i = 1; i < int.MaxValue; i++)
-            {
-                var name = $"{newGroupName}_{i}";
-                if (existingGroups.All(p => p.Name != name))
-                {
-                    return name;
-                }
-            }
-
-            return Guid.NewGuid().ToString();
         }
 
         private void buttonImportGroups_Click(object sender, EventArgs e)

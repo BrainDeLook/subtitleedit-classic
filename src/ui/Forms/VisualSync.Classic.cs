@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -55,6 +55,8 @@ namespace Nikse.SubtitleEdit.Forms
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (keyData == UiUtil.HelpKeys) { UiUtil.OpenUrl("https://github.com/SubtitleEdit/subtitleedit/blob/v5.3.0/docs/features/visual-sync.md"); return true; }
+            if (comboBoxStartTexts.DroppedDown || comboBoxEndTexts.DroppedDown)
+                return base.ProcessCmdKey(ref msg, keyData);
             var step = ClassicSyncKeys.SeekSeconds(keyData);
             if (step.HasValue)
             {
@@ -84,9 +86,9 @@ namespace Nikse.SubtitleEdit.Forms
         private bool ApplyClassicManual(double factor, double seconds)
         {
             if (_paragraphs == null || factor <= 0 || double.IsNaN(factor) || double.IsInfinity(factor) || double.IsNaN(seconds) || double.IsInfinity(seconds)) return false;
-            if (_inputSubtitle.Paragraphs.Any(p => p.StartTime.TotalMilliseconds * factor + seconds * 1000 < 0 || p.EndTime.TotalMilliseconds * factor + seconds * 1000 > TimeCode.MaxTimeTotalMilliseconds)) return false;
+            if (_inputSubtitle.Paragraphs.Any(p => p.StartTime.TotalMilliseconds * factor + seconds * 1000 < 0 || p.EndTime.TotalMilliseconds * factor + seconds * 1000 > TimeCode.MaxSupportedTotalMilliseconds)) return false;
             var current = new Subtitle(_inputSubtitle, false); foreach (var p in current.Paragraphs) p.Adjust(factor, seconds);
-            if (current.Paragraphs.Any(p => p.StartTime.TotalMilliseconds < 0 || p.EndTime.TotalMilliseconds > TimeCode.MaxTimeTotalMilliseconds || p.EndTime.TotalMilliseconds < p.StartTime.TotalMilliseconds)) return false;
+            if (current.Paragraphs.Any(p => p.StartTime.TotalMilliseconds < 0 || p.EndTime.TotalMilliseconds > TimeCode.MaxSupportedTotalMilliseconds || p.EndTime.TotalMilliseconds < p.StartTime.TotalMilliseconds)) return false;
             _paragraphs = current.Paragraphs;
             if (_inputOriginalSubtitle != null) { var original = new Subtitle(_inputOriginalSubtitle, false); foreach (var p in original.Paragraphs) p.Adjust(factor, seconds); _paragraphsOriginal = original.Paragraphs; }
             var start = comboBoxStartTexts.SelectedIndex; var end = comboBoxEndTexts.SelectedIndex; FillStartAndEndTexts();

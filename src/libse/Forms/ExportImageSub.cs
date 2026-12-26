@@ -31,6 +31,7 @@ namespace Nikse.SubtitleEdit.Core.Forms
         public string ImagePrefix { get; set; }
         public string UseFullFrame { get; set; }
         public string FullFrameBackColor { get; set; }
+        public string TextLayout { get; set; }
 
         public bool Save(string fileName)
         {
@@ -80,10 +81,11 @@ namespace Nikse.SubtitleEdit.Core.Forms
             sb.AppendLine("  \"shadowColor\": \"" + Json.EncodeJsonText(ShadowColor) + "\",");
             sb.AppendLine("  \"shadowWidth\": \"" + Json.EncodeJsonText(ShadowWidth) + "\",");
             sb.AppendLine("  \"shadowAlpha\": \"" + Json.EncodeJsonText(ShadowAlpha) + "\",");
-            sb.AppendLine("  \"lineHeight\": \"" + Json.EncodeJsonText(LineHeight) + "\"");
-            sb.AppendLine("  \"imagePrefix\": \"" + Json.EncodeJsonText(ImagePrefix) + "\"");
-            sb.AppendLine("  \"useFullFrame\": \"" + Json.EncodeJsonText(UseFullFrame) + "\"");
-            sb.AppendLine("  \"fullFrameBackColor\": \"" + Json.EncodeJsonText(FullFrameBackColor) + "\"");
+            sb.AppendLine("  \"lineHeight\": \"" + Json.EncodeJsonText(LineHeight) + "\",");
+            sb.AppendLine("  \"imagePrefix\": \"" + Json.EncodeJsonText(ImagePrefix) + "\",");
+            sb.AppendLine("  \"useFullFrame\": \"" + Json.EncodeJsonText(UseFullFrame) + "\",");
+            sb.AppendLine("  \"fullFrameBackColor\": \"" + Json.EncodeJsonText(FullFrameBackColor) + "\",");
+            sb.AppendLine("  \"textLayout\": \"" + Json.EncodeJsonText(TextLayout ?? string.Empty) + "\"");
             sb.AppendLine("}");
             return sb.ToString();
         }
@@ -123,6 +125,7 @@ namespace Nikse.SubtitleEdit.Core.Forms
                 ImagePrefix = jp.GetFirstObject(json, "imagePrefix");
                 UseFullFrame = jp.GetFirstObject(json, "useFullFrame");
                 FullFrameBackColor = jp.GetFirstObject(json, "fullFrameBackColor");
+                TextLayout = Json.DecodeJsonText(jp.GetFirstObject(json, "textLayout"));
             }
             catch
             {

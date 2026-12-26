@@ -320,7 +320,7 @@ namespace Nikse.SubtitleEdit.Core.Common
         private static readonly Regex RegexIsEpisodeNumber = new Regex("^\\d+x\\d+$", RegexOptions.Compiled);
         private static readonly Regex RegexNumberSpacePeriod = new Regex(@"(\d) (\.)", RegexOptions.Compiled);
 
-        public static string[] VideoFileExtensions { get; } = { ".avi", ".mkv", ".wmv", ".mpg", ".mpeg", ".divx", ".mp4", ".asf", ".flv", ".mov", ".m4v", ".vob", ".ogv", ".webm", ".ts", ".tts", ".m2ts", ".mts", ".avs", ".mxf" };
+        public static string[] VideoFileExtensions { get; } = { ".avi", ".mkv", ".wmv", ".mpg", ".mpeg", ".divx", ".mp4", ".asf", ".flv", ".mov", ".m4v", ".vob", ".ogv", ".webm", ".ts", ".tts", ".m2ts", ".mts", ".avs", ".mxf", ".hevc" };
         public static string[] AudioFileExtensions { get; } = { ".mp3", ".wav", ".wma", ".ogg", ".mpa", ".m4a", ".ape", ".aiff", ".flac", ".aac", ".ac3", ".eac3", ".mka", ".opus", ".adts", ".m4b" };
 
         public static bool IsInteger(string s)
@@ -516,50 +516,53 @@ namespace Nikse.SubtitleEdit.Core.Common
 
         public static void ResetNoBreakAfterList()
         {
-            _lastNoBreakAfterListLanguage = null;
+            _lastNoBreakAfterList = null;
         }
 
-        private static string _lastNoBreakAfterListLanguage;
-        private static List<NoBreakAfterItem> _lastNoBreakAfterList = new List<NoBreakAfterItem>();
+        private static Tuple<string, string, List<NoBreakAfterItem>> _lastNoBreakAfterList;
+
         internal static IEnumerable<NoBreakAfterItem> NoBreakAfterList(string languageName)
         {
             if (string.IsNullOrEmpty(languageName))
             {
-                return new List<NoBreakAfterItem>();
+                return Array.Empty<NoBreakAfterItem>();
             }
 
-            if (languageName == _lastNoBreakAfterListLanguage)
+            var region = languageName == "pt" ? LanguageAutoDetect.LastDetectedPortugueseRegion : null;
+            var previous = _lastNoBreakAfterList;
+            if (previous != null && previous.Item1 == languageName && previous.Item2 == region)
             {
-                return _lastNoBreakAfterList;
+                return previous.Item3;
             }
 
-            _lastNoBreakAfterList = new List<NoBreakAfterItem>();
+            var fileName = GetNoBreakAfterListFileName(region == null ? languageName : languageName + "_" + region);
+            var entries = NoBreakAfterListFile.LoadMerged(fileName).Select(entry => entry.IsRegex
+                ? new NoBreakAfterItem(new Regex(entry.Text, RegexOptions.Compiled), entry.Text)
+                : new NoBreakAfterItem(entry.Text.TrimStart())).ToList();
+            _lastNoBreakAfterList = Tuple.Create(languageName, region, entries);
+            return entries;
+        }
 
-            //load words via xml
-            string noBreakAfterFileName = DictionaryFolder + languageName + "_NoBreakAfterList.xml";
-            var doc = new XmlDocument();
-            if (File.Exists(noBreakAfterFileName))
+        internal static string GetNoBreakAfterListFileName(string languageName)
+        {
+            var fileName = Path.Combine(DictionaryFolder, languageName + NoBreakAfterListFile.FileNameSuffix);
+            var separator = languageName.IndexOfAny(new[] { '-', '_' });
+            if (separator <= 0)
             {
-                doc.Load(noBreakAfterFileName);
-                foreach (XmlNode node in doc.DocumentElement.SelectNodes("Item"))
-                {
-                    if (!string.IsNullOrEmpty(node.InnerText))
-                    {
-                        if (node.Attributes?["RegEx"] != null && node.Attributes["RegEx"].InnerText.Equals("true", StringComparison.OrdinalIgnoreCase))
-                        {
-                            var r = new Regex(node.InnerText, RegexOptions.Compiled);
-                            _lastNoBreakAfterList.Add(new NoBreakAfterItem(r, node.InnerText));
-                        }
-                        else
-                        {
-                            _lastNoBreakAfterList.Add(new NoBreakAfterItem(node.InnerText.TrimStart()));
-                        }
-                    }
-                }
+                return fileName;
             }
-            _lastNoBreakAfterListLanguage = languageName;
 
-            return _lastNoBreakAfterList;
+            var language = languageName.Substring(0, separator).ToLowerInvariant();
+            var region = languageName.Substring(separator + 1).ToUpperInvariant();
+            var regionalFile = Path.Combine(DictionaryFolder, language + "_" + region + NoBreakAfterListFile.FileNameSuffix);
+            if (File.Exists(regionalFile) || File.Exists(NoBreakAfterListFile.GetUserFileName(regionalFile)))
+            {
+                return regionalFile;
+            }
+
+            return File.Exists(fileName) || File.Exists(NoBreakAfterListFile.GetUserFileName(fileName))
+                ? fileName
+                : Path.Combine(DictionaryFolder, language + NoBreakAfterListFile.FileNameSuffix);
         }
 
         public static string AutoBreakLineMoreThanTwoLines(string text, int maximumLength, int mergeLinesShorterThan, string language)
@@ -960,8 +963,46 @@ namespace Nikse.SubtitleEdit.Core.Common
                 s = s.Replace(Environment.NewLine + " ", Environment.NewLine);
             }
 
-            s = s.Replace(Environment.NewLine, " ");
+            s = JoinSubtitleLines(s.SplitToLines());
             return s.Trim();
+        }
+
+        public static bool NeedsSpaceBetweenSubtitleText(string left, string right)
+        {
+            var last = left.Length - 1;
+            if (last > 0 && char.IsSurrogatePair(left[last - 1], left[last])) last--;
+            var previous = last < 0 ? ' ' : char.IsSurrogatePair(left, last) ? char.ConvertToUtf32(left, last) : left[last];
+            var next = right.Length == 0 ? ' ' : char.IsSurrogatePair(right, 0) ? char.ConvertToUtf32(right, 0) : right[0];
+            return !IsUnspacedSubtitleCharacter(previous) && !IsUnspacedSubtitleCharacter(next);
+        }
+
+        private static bool IsUnspacedSubtitleCharacter(int codePoint)
+        {
+            return codePoint is >= 0x0e00 and <= 0x0eff   // Thai and Lao
+                or >= 0x1000 and <= 0x109f                // Myanmar
+                or >= 0x1780 and <= 0x17ff                // Khmer
+                or >= 0x2e80 and <= 0x2fdf                // CJK radicals
+                or >= 0x3000 and <= 0x30ff                // CJK punctuation, Hiragana, Katakana
+                or >= 0x3100 and <= 0x31ff                // Bopomofo and phonetic extensions
+                or >= 0x3400 and <= 0x4dbf                // CJK Extension A
+                or >= 0x4e00 and <= 0x9fff
+                or >= 0xf900 and <= 0xfaff
+                or >= 0xff00 and <= 0xffef
+                or >= 0x20000 and <= 0x2fa1f
+                or >= 0x30000 and <= 0x323af;
+        }
+
+        public static string JoinSubtitleLines(IEnumerable<string> lines)
+        {
+            var result = new StringBuilder();
+            string previous = null;
+            foreach (var line in lines)
+            {
+                if (previous != null && NeedsSpaceBetweenSubtitleText(previous, line)) result.Append(' ');
+                result.Append(line);
+                previous = line;
+            }
+            return result.ToString();
         }
 
         /// <summary>
@@ -1011,7 +1052,7 @@ namespace Nikse.SubtitleEdit.Core.Common
                 return lines[0];
             }
 
-            var singleLine = string.Join(" ", lines).FixExtraSpaces();
+            var singleLine = JoinSubtitleLines(lines.Select(line => line.Trim())).FixExtraSpaces();
 
             if (singleLine.Contains("</")) // Fix tag
             {
@@ -1184,16 +1225,17 @@ namespace Nikse.SubtitleEdit.Core.Common
 
         public static int GetMaxLineLength(string text)
         {
-            var maxLength = 0;
-            foreach (var line in HtmlUtil.RemoveHtmlTags(text, true).SplitToLines())
+            var plain = HtmlUtil.RemoveHtmlTags(text, true);
+            var longest = 0;
+            var start = 0;
+            for (var i = 0; i < plain.Length; i++)
             {
-                if (line.Length > maxLength)
-                {
-                    maxLength = line.Length;
-                }
+                if (plain[i] != '\r' && plain[i] != '\n' && plain[i] != '\u2028') continue;
+                longest = Math.Max(longest, i - start);
+                start = i + 1;
             }
 
-            return maxLength;
+            return Math.Max(longest, plain.Length - start);
         }
 
         public static bool IsRunningOnMono()
@@ -3188,6 +3230,11 @@ namespace Nikse.SubtitleEdit.Core.Common
                 .Replace("\u202C", string.Empty)
                 .Replace("\u202D", string.Empty)
                 .Replace("\u202E", string.Empty)
+                .Replace("\u2060", string.Empty)
+                .Replace("\u2066", string.Empty)
+                .Replace("\u2067", string.Empty)
+                .Replace("\u2068", string.Empty)
+                .Replace("\u2069", string.Empty)
                 .Replace("\u00A0", " "); // no break space
         }
 
@@ -3428,6 +3475,54 @@ namespace Nikse.SubtitleEdit.Core.Common
                 bitmap.Save(memoryStream, ImageFormat.Png);
                 return Convert.ToBase64String(memoryStream.ToArray());
             }
+        }
+
+        public static bool IsAllUppercase(string s)
+        {
+            for (var i = 0; i < s.Length; i++)
+            {
+                if (char.ToUpperInvariant(s[i]) != s[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        public static bool HasUppercase(string s)
+        {
+            for (var i = 0; i < s.Length; i++)
+            {
+                if (char.ToLowerInvariant(s[i]) != s[i])
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public static string AddSpaceBeforeFrenchPunctuation(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return text;
+            }
+
+            var newText = text;
+            var j = 1;
+            while (j < newText.Length)
+            {
+                if ("!?:;".Contains(newText[j]) && char.IsLetter(newText[j - 1]))
+                {
+                    newText = newText.Insert(j++, " ");
+                }
+
+                j++;
+            }
+
+            return newText;
         }
     }
 }

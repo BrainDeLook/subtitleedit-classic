@@ -9,7 +9,9 @@ namespace Nikse.SubtitleEdit.Forms
     {
         private static readonly Dictionary<string, Rectangle> _positionsAndSizes = new Dictionary<string, Rectangle>();
 
-        public bool IsPositionAndSizeSaved => _positionsAndSizes.ContainsKey(Name);
+        private string PositionKey => string.IsNullOrEmpty(Name) ? GetType().Name : Name;
+
+        public bool IsPositionAndSizeSaved => _positionsAndSizes.ContainsKey(PositionKey);
 
         public static void SetPositionAndSize(string name, Rectangle bounds)
         {
@@ -25,17 +27,19 @@ namespace Nikse.SubtitleEdit.Forms
 
         protected override void OnLoad(EventArgs e)
         {
-            if (_positionsAndSizes.TryGetValue(Name, out var ps))
+            if (_positionsAndSizes.TryGetValue(PositionKey, out var ps))
             {
                 StartPosition = FormStartPosition.Manual;
                 Bounds = ps;
             }
+            Nikse.SubtitleEdit.Logic.ClassicWindowPlacement.Restore(this, GetType().FullName);
             base.OnLoad(e);
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
-            SetPositionAndSize(Name, Bounds);
+            SetPositionAndSize(PositionKey, Bounds);
+            Nikse.SubtitleEdit.Logic.ClassicWindowPlacement.Save(this, GetType().FullName);
             base.OnFormClosed(e);
         }
     }

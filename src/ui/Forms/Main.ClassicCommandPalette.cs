@@ -141,7 +141,8 @@ namespace Nikse.SubtitleEdit.Forms
         private void ShowClassicCommandPalette()
         {
             var focus = UiUtil.FindFocusedControl(this);
-            using (var palette = new ClassicCommandPaletteForm(BuildClassicPaletteCommands(), ConfigureClassicPaletteShortcut))
+            using (var palette = new ClassicCommandPaletteForm(BuildClassicPaletteCommands(), ConfigureClassicPaletteShortcut,
+                query => ShowSettings(settings => settings.SearchClassicSettings(query))))
             {
                 if (palette.ShowDialog(this) != DialogResult.OK) return;
                 focus?.Focus(); ClassicCommandPalette.Run(palette.SelectedCommand);

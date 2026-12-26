@@ -1,6 +1,6 @@
-# Subtitle Edit 5.4 integration — local implementation status
+# Subtitle Edit 5.4 integration — implementation and release status
 
-Reference: [upstream v5.4.0](https://github.com/SubtitleEdit/subtitleedit/tree/v5.4.0), commit `57273b2`, released 6 November 2026. The stable summary and all twelve beta/four RC sections form the fixed scope; later main commits are excluded. Latest local package: **Classic 4.0.28.58**, unpublished.
+Reference: [upstream v5.4.0](https://github.com/SubtitleEdit/subtitleedit/tree/v5.4.0), commit `57273b2`, released 6 November 2026. The stable summary and all twelve beta/four RC sections form the fixed scope; later main commits are excluded. Published stable baseline: **[Classic 4.0.29](https://github.com/BrainDeLook/subtitleedit-classic/releases/tag/4.0.29)**. Local follow-up: **4.0.29.1**, unpublished. Historical local revisions below are included in 4.0.29.
 
 ## Result of the complete audit follow-up
 
@@ -10,11 +10,11 @@ The full [inventory](UPSTREAM_5_4_AUDIT_ITEMS.json) contains **334 changelog bul
 
 | Inventory status | Entries | Meaning |
 | --- | ---: | --- |
-| `audit_finding_addressed` | 98 | Repeated release bullets associated with the 33 implemented findings; actual routes and checks are in the completion record. |
+| `audit_finding_addressed` | 99 | Repeated release bullets associated with the 33 implemented findings; actual routes and checks are in the completion record. |
 | `targeted_case_reviewed` | 13 | The seven bounded cases have a concrete check or an explicit Classic equivalent/platform limitation. |
-| `implementation_recorded` | 150 | Existing parser, engine, timing, export and tool integrations retained from earlier work. These are not individually re-certified solely by a status label. |
+| `implementation_recorded` | 150 | Existing integrations now have explicit owning files, relevant test references and bounded notes in the [trace review](CLASSIC_54_TRACE_REVIEW.md). Source tracing is distinct from per-entry end-to-end certification. |
 | `classic_equivalent` | 29 | A retained Classic command/path supplies the functionality. |
-| `classic_scope_exclusion` | 44 | Avalonia presentation or another-platform deployment outside the retained WinForms application. |
+| `classic_scope_exclusion` | 43 | Avalonia presentation or another-platform deployment outside the retained WinForms application. |
 
 ## Delivered functionality
 
@@ -30,11 +30,13 @@ The full [inventory](UPSTREAM_5_4_AUDIT_ITEMS.json) contains **334 changelog bul
 
 Classic retains Windows Forms, its existing commands, menu groups and settings compatibility. All **325 named commands** in the retained menu baseline remain reachable. The updater continues to use this fork's stable releases.
 
-## Toolbar follow-up — 4.0.28.58
+## Release and follow-up — 4.0.29 / local 4.0.29.1
 
-Eight optional quick actions were added before the existing format picker: burned-in OCR, ASR, TTS, translation, speech-based timing, ASS Draw, hard-subtitle video and batch conversion. They forward to the original menu command objects. Existing toolbar controls/order are retained; the existing hard-subtitle button takes precedence over its new shortcut.
+Stable 4.0.29 includes the complete local toolbar follow-up: seven additional quick buttons plus the original hard-subtitle button, consistent outline icons, one Toolbar settings group, synchronized persistent visibility and native overflow. The translation button opens the actual AutoTranslate dialog. The duplicate hard-sub action is removed and its effective visibility migrates to the original control. The release also restores nOCR `.bak` creation. Release CI and the published installer checksum were verified during publication; those historical results are distinct from this local follow-up.
 
-Visibility is remembered per command through the toolbar right-click menu. Localized tooltips, document/format availability, icon ownership and native overflow are covered by **19 focused checks**. The **37 navigation checks** also pass, retaining all 325 named commands. No service request or model download is needed for these tests.
+The 8 November source/test trace review covers every one of the 150 previously generic records in 49 shared groups, plus accessibility entry 54-436. The latter was incorrectly excluded: Classic's custom combo lacked an accessible role/value and change notification. Local 4.0.29.1 corrects that boundary and supplies the Word lists language label. All 334 original bullets remain in the inventory; 150 trace records are not presented as 150 separate end-to-end test certificates.
+
+Current local validation: **1,215 regression cases passed**, plus **10 native accessibility checks**, including a real Windows MSAA value-change event. The same build passed **22 toolbar**, **26 editor/settings**, **68 ASS**, and **66 external-file change checks**. External-change tests explicitly skipped two physical window-activation assertions because Windows did not activate the off-screen fixture; direct reload handling was exercised. See [the trace report](CLASSIC_54_TRACE_REVIEW.md) for per-group sources, tests and limits. A human listening session with NVDA/Narrator is not claimed.
 
 ## Validation of the integration baseline — 4.0.28.57
 
@@ -52,7 +54,7 @@ Earlier packages had separately passed 50 stable nOCR compatibility checks, 59 F
 
 ## Practical limits
 
-Paid services were not called. Large-model inference/downloads, real microphone capture, real browser-cookie extraction, physical DVD hardware and every GPU/player/DPI combination are not certified. The updater helper was exercised with fixture executables; this is distinct from running the production Inno Setup installer.
+Paid services were not called. Large-model inference/downloads, real microphone capture, real browser-cookie extraction, physical DVD hardware and every GPU/player/DPI combination are not certified. The updater helper was exercised with fixture executables. Stable 4.0.29 also passed the production Inno Setup installation/startup job in release CI; this is distinct from every upgrade configuration on a personal computer.
 
 Localization adapts upstream strings rather than replacing Classic XML with Avalonia JSON. The adapter currently matches **601/1,316 literal sites (452/1,130 unique strings)** in 36 locales. Russian/English labels are preserved; unmatched fork-only explanations fall back to English in other locales. See [coverage and fallback policy](CLASSIC_54_LOCALIZATION.md).
 
@@ -60,8 +62,8 @@ Avalonia themes, SVG/theme icon packs, background art, control chrome/rendering 
 
 ## Build, package and manual verification
 
-The SDK build compiles UI, core and CLI from source with the same revision, including resources/config redirects. All three current outputs are versioned **4.0.28.58**. Existing nullable/compatibility warnings remain; the build has no errors. See [build instructions](BUILD_CLASSIC.md).
+The SDK build compiles UI, core and CLI from source with the same revision, including resources/config redirects. All three current local outputs are versioned **4.0.29.1**. Existing nullable/compatibility warnings remain; the build has no errors. See [build instructions](BUILD_CLASSIC.md).
 
-The local package updates an existing Classic 4.0.28 installation. It includes runtime dependencies, checksums, license notices and a backup/rollback installer; it contains no models, generated media or test executables. Installation preserves Settings.xml, dictionaries and models. It is a PowerShell patch, not a fresh Inno Setup installation. **No GitHub release is published.**
+The local follow-up package updates an existing Classic 4.0.28/4.0.29 installation. It includes runtime dependencies, checksums, license notices and a backup/rollback installer; it contains no models, generated media or test executables. Installation preserves Settings.xml, dictionaries and models. It is a PowerShell patch, not a fresh Inno Setup installation. **4.0.29 is published; the 4.0.29.1 follow-up is local only.**
 
 The [consolidated Russian check guide](CLASSIC_54_CHECK.ru.md) explains where to find the additions and what to test after one installation.

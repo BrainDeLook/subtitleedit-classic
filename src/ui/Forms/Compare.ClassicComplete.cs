@@ -57,13 +57,21 @@ namespace Nikse.SubtitleEdit.Forms
         {
             var menu = list.ContextMenuStrip;
             menu.Items.Add(new ToolStripSeparator());
+            if (list == subtitleListView2)
+            {
+                var copy = new ToolStripMenuItem(C("Копировать текст справа", "Copy reference text"));
+                copy.Click += (s, e) => CopyTextToClipboard(richTextBox2);
+                menu.Opening += (s, e) => copy.Enabled = richTextBox2.TextLength > 0;
+                menu.Items.Add(copy);
+            }
             var edit = new ToolStripMenuItem(C("Редактировать текущую реплику (F2)", "Edit current cue (F2)")); edit.Click += (s, e) => BeginClassicInlineEdit();
             var text = new ToolStripMenuItem(C("Взять только текст справа", "Take reference text")); text.Click += (s, e) => TakeClassicReference("text");
+            var formatting = new ToolStripMenuItem(C("Взять текст справа, сохранив оформление", "Take text, keep formatting")); formatting.Click += (s, e) => TakeClassicReference("formatting");
             var time = new ToolStripMenuItem(C("Взять только время справа", "Take reference timing")); time.Click += (s, e) => TakeClassicReference("timing");
             var both = new ToolStripMenuItem(C("Взять текст и время справа", "Take reference text and timing")); both.Click += (s, e) => TakeClassicReference("both");
             var delete = new ToolStripMenuItem(C("Удалить текущую реплику", "Delete current cue")); delete.Click += (s, e) => DeleteClassicCurrent();
-            menu.Items.AddRange(new ToolStripItem[] { edit, text, time, both, delete });
-            menu.Opening += (s, e) => { edit.Enabled = _classicEdit.Enabled; text.Enabled = _classicTakeText.Enabled; time.Enabled = _classicTakeTimes.Enabled; both.Enabled = _classicTakeBoth.Enabled; delete.Enabled = _classicDelete.Enabled; };
+            menu.Items.AddRange(new ToolStripItem[] { edit, text, formatting, time, both, delete });
+            menu.Opening += (s, e) => { edit.Enabled = _classicEdit.Enabled; text.Enabled = _classicTakeText.Enabled; formatting.Enabled = _classicTakeFormatting.Enabled; time.Enabled = _classicTakeTimes.Enabled; both.Enabled = _classicTakeBoth.Enabled; delete.Enabled = _classicDelete.Enabled; };
         }
 
         private void RefreshClassicComplete()
@@ -74,7 +82,7 @@ namespace Nikse.SubtitleEdit.Forms
             _classicLoadSaved.Enabled = _classicEditable && !ClassicInlineEditing && !string.IsNullOrEmpty(_classicSavedFile) && File.Exists(_classicSavedFile);
             if (ClassicInlineEditing)
             {
-                _classicTakeBoth.Enabled = _classicTakeText.Enabled = _classicTakeTimes.Enabled = _classicDelete.Enabled = _classicUndo.Enabled = _classicApply.Enabled = false;
+                _classicTakeFormatting.Enabled = _classicTakeBoth.Enabled = _classicTakeText.Enabled = _classicTakeTimes.Enabled = _classicDelete.Enabled = _classicUndo.Enabled = _classicApply.Enabled = false;
                 _classicPickLeft.Enabled = _classicPickRight.Enabled = _classicRemoveSync.Enabled = _classicClearSync.Enabled = false;
             }
             buttonOpenSubtitle1.Enabled = buttonOpenSubtitle2.Enabled = !ClassicInlineEditing;
@@ -90,7 +98,8 @@ namespace Nikse.SubtitleEdit.Forms
         private void LoadClassicSavedReference()
         {
             if (!_classicLoadSaved.Enabled) return;
-            LoadAndCompare(2, _classicSavedFile); labelSubtitle2.Text = _classicSavedFile; RefreshClassicMerge();
+            LoadAndCompare(2, _classicSavedFile);
+            RefreshClassicMerge();
         }
 
         private bool ClassicCueEdited(Paragraph cue)

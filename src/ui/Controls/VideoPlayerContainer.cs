@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.ContainerFormats.Matroska;
 using Nikse.SubtitleEdit.Core.Settings;
@@ -13,7 +13,7 @@ using System.Windows.Forms;
 
 namespace Nikse.SubtitleEdit.Controls
 {
-    public sealed class VideoPlayerContainer : Panel
+    public sealed partial class VideoPlayerContainer : Panel
     {
         public sealed class DoubleBufferedPanel : Panel
         {
@@ -91,6 +91,7 @@ namespace Nikse.SubtitleEdit.Controls
             set
             {
                 _videoPlayer = value;
+                if (_videoPlayer != null) _emptyBackdropTimer?.Stop();
                 if (_videoPlayer != null)
                 {
                     SetPlayerName(_videoPlayer.PlayerName);
@@ -104,6 +105,10 @@ namespace Nikse.SubtitleEdit.Controls
                 {
                     _subtitlesHeight = GetSubtitlesHeight();
                 }
+                _subtitlePrev = null;
+                _mpvSubOldHash = -1;
+                _mpvTextOld = string.Empty;
+                _retryCount = 3;
                 DeleteTempMpvFileName();
                 VideoPlayerContainerResize(this, null);
                 ShowPlayerLogo();
@@ -302,10 +307,32 @@ namespace Nikse.SubtitleEdit.Controls
             }
         }
 
+        internal Image EmptyArtwork { get; set; }
+
         private void PanelPlayerPaint(object sender, PaintEventArgs e)
         {
             if (_videoPlayer != null)
             {
+                return;
+            }
+
+            if (EmptyArtwork != null)
+            {
+                var scale = Math.Max((float)PanelPlayer.Width / EmptyArtwork.Width, (float)PanelPlayer.Height / EmptyArtwork.Height);
+                var width = EmptyArtwork.Width * scale;
+                var height = EmptyArtwork.Height * scale;
+                if (width > 0 && height > 0)
+                {
+                    e.Graphics.DrawImage(EmptyArtwork, (PanelPlayer.Width - width) / 2, (PanelPlayer.Height - height) / 2, width, height);
+                }
+
+                DrawEmptyBackdrop(e.Graphics, false);
+                return;
+            }
+
+            if (DarkTheme.BrownForest)
+            {
+                DrawEmptyBackdrop(e.Graphics, true);
                 return;
             }
 
@@ -499,6 +526,8 @@ namespace Nikse.SubtitleEdit.Controls
         public Paragraph LastParagraph { get; set; }
 
         public bool PreviewSubtitlesVisible {get;set;}=true;
+        public bool ShowVideoFlipButton { get; set; }
+        public Action CycleVideoFlipAction { get; set; }
         public void SetSubtitleText(string text, Paragraph p, Subtitle subtitle, SubtitleFormat format)
         {
             if(VideoPlayer is LibMpvDynamic previewMpv)previewMpv.SetSubtitleVisibility(PreviewSubtitlesVisible);
@@ -528,7 +557,28 @@ namespace Nikse.SubtitleEdit.Controls
                     VideoPlayerContainerResize(null, null);
                     DeleteTempMpvFileName();
                 }
+                UpdatePreviewPadding();
                 SubtitleText = text;
+            }
+        }
+
+        private void UpdatePreviewPadding()
+        {
+            if (!(VideoPlayer is ClassicFfmpegPlayer) && !(VideoPlayer is LibVlcDynamic))
+            {
+                _panelSubtitle.Padding = Padding.Empty;
+                return;
+            }
+
+            var settings = Configuration.Settings.General;
+            var maxSide = Math.Max(0, (_panelSubtitle.ClientSize.Width - TextBox.Font.Height * 4) / 2);
+            var maxBottom = Math.Max(0, _panelSubtitle.ClientSize.Height - TextBox.Font.Height * 2 - 3);
+            var side = Math.Max(0, Math.Min(settings.MpvPreviewTextMarginHorizontal, maxSide));
+            var bottom = Math.Max(0, Math.Min(settings.MpvPreviewTextMarginVertical, maxBottom));
+            var padding = new Padding(side, 0, side, bottom);
+            if (_panelSubtitle.Padding != padding)
+            {
+                _panelSubtitle.Padding = padding;
             }
         }
 
@@ -555,6 +605,8 @@ namespace Nikse.SubtitleEdit.Controls
                 ShadowWidth = gs.MpvPreviewTextShadowWidth,
                 BorderStyle = gs.MpvPreviewTextOpaqueBoxStyle,
                 Alignment = gs.MpvPreviewTextAlignment,
+                MarginLeft = gs.MpvPreviewTextMarginHorizontal,
+                MarginRight = gs.MpvPreviewTextMarginHorizontal,
                 MarginVertical = gs.MpvPreviewTextMarginVertical
             };
         }
@@ -596,6 +648,7 @@ namespace Nikse.SubtitleEdit.Controls
             {
                 var hideLayers=ReferenceEquals(subtitle,_hiddenLayerDocument) && (uiFormat is AdvancedSubStationAlpha || uiFormat is SubStationAlpha);
                 subtitle = new Subtitle(subtitle, false);
+                subtitle.Paragraphs.RemoveAll(p => !p.EndTime.IsMaxTime && p.EndTime.TotalMilliseconds <= p.StartTime.TotalMilliseconds);
                 if (uiFormat is YouTubeTimedText) { subtitle = YttToAssa.Convert(subtitle, VideoWidth, VideoHeight); uiFormat = new AdvancedSubStationAlpha(); }
 
                 if(hideLayers)subtitle.Paragraphs.RemoveAll(p=>_hiddenAssLayers.Contains(p.Layer));
@@ -604,10 +657,11 @@ namespace Nikse.SubtitleEdit.Controls
                     foreach (var paragraph in subtitle.Paragraphs)
                     {
                         paragraph.StartTime.TotalMilliseconds *= 1.001;
-                        paragraph.EndTime.TotalMilliseconds *= 1.001;
+                        if (!paragraph.EndTime.IsMaxTime) paragraph.EndTime.TotalMilliseconds *= 1.001;
                     }
                 }
 
+                PreviewSubtitleTiming.Normalize(subtitle);
                 SubtitleFormat format = new AdvancedSubStationAlpha();
                 string text;
 
@@ -743,12 +797,13 @@ namespace Nikse.SubtitleEdit.Controls
 
         private void DeleteTempMpvFileName()
         {
+            var previousFile = _mpvTextFileName;
+            _mpvTextFileName = null;
             try
             {
-                if (File.Exists(_mpvTextFileName))
+                if (File.Exists(previousFile))
                 {
-                    File.Delete(_mpvTextFileName);
-                    _mpvTextFileName = null;
+                    File.Delete(previousFile);
                 }
             }
             catch
@@ -1226,6 +1281,7 @@ namespace Nikse.SubtitleEdit.Controls
             _videoPlayer?.Resize(PanelPlayer.Width, PanelPlayer.Height);
 
             _panelSubtitle.SetBounds(_panelSubtitle.Left, Height - (ControlsHeight + _subtitlesHeight), Width, _panelSubtitle.Height);
+            UpdatePreviewPadding();
 
             _panelControls.SetBounds(_panelControls.Left, Height - ControlsHeight + 2, Width, _panelControls.Height);
             _pictureBoxBackground.Width = Width;
@@ -2150,30 +2206,37 @@ namespace Nikse.SubtitleEdit.Controls
                 }
                 return 0;
             }
-            set
+            set => SetPosition(value, false);
+        }
+
+        internal void SeekToSubtitleStart(double seconds) => SetPosition(seconds, true);
+
+        private void SetPosition(double seconds, bool subtitleStart)
+        {
+            PositionOrPlaybackChanged?.Invoke(this, EventArgs.Empty);
+            if (VideoPlayer == null)
             {
-                PositionOrPlaybackChanged?.Invoke(this, EventArgs.Empty);
-                if (VideoPlayer != null)
-                {
-                    var v = value;
+                RefreshProgressBar();
+                return;
+            }
 
-                    if (Configuration.Settings.General.UseTimeFormatHHMMSSFF)
-                    {
-                        var tc = TimeCode.FromSeconds(v);
-                        v = tc.AlignToFrame().TotalSeconds;
-                    }
+            if (Configuration.Settings.General.UseTimeFormatHHMMSSFF && !subtitleStart)
+            {
+                seconds = TimeCode.FromSeconds(seconds).AlignToFrame().TotalSeconds;
+            }
 
-                    if (SmpteMode)
-                    {
-                        v *= 1.001;
-                    }
+            if (SmpteMode)
+            {
+                seconds *= 1.001;
+            }
 
-                    VideoPlayer.CurrentPosition = v;
-                }
-                else
-                {
-                    RefreshProgressBar();
-                }
+            if (subtitleStart && VideoPlayer is LibMpvDynamic mpv)
+            {
+                mpv.SeekToSubtitleStart(seconds);
+            }
+            else
+            {
+                VideoPlayer.CurrentPosition = seconds;
             }
         }
 
@@ -2227,6 +2290,7 @@ namespace Nikse.SubtitleEdit.Controls
 
         protected override void Dispose(bool disposing)
         {
+            if (disposing) _emptyBackdropTimer?.Dispose();
             if(disposing){_classicFullscreenControls?.Dispose();_classicFullscreenControls=null;}
             DeleteTempMpvFileName();
             base.Dispose(disposing);

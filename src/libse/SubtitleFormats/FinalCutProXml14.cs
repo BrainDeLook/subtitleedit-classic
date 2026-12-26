@@ -1,8 +1,8 @@
 ﻿using Nikse.SubtitleEdit.Core.Common;
 using System;
 using System.Collections.Generic;
-using System.Text;
 using System.Xml;
+using System.Globalization;
 
 namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 {
@@ -12,10 +12,14 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         public override string Extension => ".fcpxml";
 
+
+        public override bool StoresFrameNumbers => true;
+
         public override string Name => "Final Cut Pro Xml 1.4";
 
         public override string ToText(Subtitle subtitle, string title)
         {
+            subtitle = ToMediaTime(subtitle);
             if (Configuration.Settings.General.CurrentFrameRate > 26)
             {
                 FrameRate = 30;
@@ -51,7 +55,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 "           <project name=\"We Bought A Zoo\" uid=\"E04A4539-1369-47C8-AC44-F459A96AC90F\">" + Environment.NewLine +
                 "               <sequence duration=\"181421240/24000s\" format=\"r1\" tcStart=\"0s\" tcFormat=\"NDF\" audioLayout=\"stereo\" audioRate=\"48k\">" + Environment.NewLine +
                 "                    <spine>" + Environment.NewLine +
-                "                    <clip>" + Environment.NewLine + // From here down I am unsure how it should be
+                "                    <clip offset=\"0s\" name=\"Subtitles\" duration=\"181421240/24000s\">" + Environment.NewLine +
                 "                    </clip>" + Environment.NewLine +
                 "                    </spine>" + Environment.NewLine +
                 "                </sequence>" + Environment.NewLine +
@@ -94,12 +98,16 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         public override void LoadSubtitle(Subtitle subtitle, List<string> lines, string fileName)
         {
+            LoadSubtitleMediaTime(subtitle, lines, fileName);
+            FromMediaTime(subtitle);
+        }
+
+        private void LoadSubtitleMediaTime(Subtitle subtitle, List<string> lines, string fileName)
+        {
             _errorCount = 0;
             FrameRate = Configuration.Settings.General.CurrentFrameRate;
 
-            var sb = new StringBuilder();
-            lines.ForEach(line => sb.AppendLine(line));
-            string x = sb.ToString();
+            string x = JoinLines(lines);
             if (!x.Contains("<fcpxml version=\"1.4\">") && !x.Contains("<fcpxml version=\"1.5\">"))
             {
                 return;
@@ -174,11 +182,11 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 var arr = duration.Value.TrimEnd('s').Split('/');
                 if (arr.Length == 2)
                 {
-                    return TimeCode.FromSeconds(long.Parse(arr[0]) / double.Parse(arr[1]));
+                    return TimeCode.FromSeconds(long.Parse(arr[0]) / double.Parse(arr[1], CultureInfo.InvariantCulture));
                 }
                 else if (arr.Length == 1)
                 {
-                    return TimeCode.FromSeconds(float.Parse(arr[0]));
+                    return TimeCode.FromSeconds(float.Parse(arr[0], CultureInfo.InvariantCulture));
                 }
             }
             return new TimeCode();

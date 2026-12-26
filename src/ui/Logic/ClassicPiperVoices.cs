@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using Newtonsoft.Json.Linq;
 using Nikse.SubtitleEdit.Core.Common;
@@ -11,6 +12,29 @@ namespace Nikse.SubtitleEdit.Logic
     public static class ClassicPiperVoices
     {
         public static string Folder => Path.Combine(Configuration.DataDirectory, "TextToSpeech", "Piper");
+
+        public static List<PiperModel> Load()
+        {
+            using var stream = typeof(ClassicPiperVoices).Assembly.GetManifestResourceStream("Nikse.SubtitleEdit.Resources.PiperVoices.zip");
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+            using var entry = archive.GetEntry("voices.json").Open();
+            using var reader = new StreamReader(entry);
+            var voices = new List<PiperModel>();
+            const string repository = "https://huggingface.co/rhasspy/piper-voices/resolve/main/";
+            foreach (var voice in JObject.Parse(reader.ReadToEnd()).Properties())
+            {
+                var data = voice.Value;
+                var files = ((JObject)data["files"]).Properties().ToArray();
+                var model = files.First(file => file.Name.EndsWith(".onnx", StringComparison.Ordinal));
+                var config = files.First(file => file.Name.EndsWith(".onnx.json", StringComparison.Ordinal));
+                voices.Add(new PiperModel((string)data["name"], (string)data["language"]["name_english"],
+                    (string)data["quality"], repository + model.Name, repository + config.Name));
+            }
+
+            AddCustom(voices);
+            return voices;
+        }
+
         public static void AddCustom(List<PiperModel> voices)
         {
             if (!Directory.Exists(Folder)) return;

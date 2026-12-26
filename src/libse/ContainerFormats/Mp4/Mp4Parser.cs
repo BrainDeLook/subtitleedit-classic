@@ -16,6 +16,9 @@ namespace Nikse.SubtitleEdit.Core.ContainerFormats.Mp4
     /// </summary>
     public class MP4Parser : Box
     {
+        public static bool SupportsExtension(string extension) => extension.ToLowerInvariant() is
+            ".mp4" or ".m4v" or ".mv4" or ".m4s" or ".mov" or ".3gp" or ".m4a" or ".m4b" or ".cmaf";
+
         public string FileName { get; }
         public Moov Moov { get; private set; }
         internal Moof Moof { get; private set; }

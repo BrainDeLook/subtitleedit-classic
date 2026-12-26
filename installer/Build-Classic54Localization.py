@@ -12,6 +12,7 @@ from pathlib import Path
 
 repo = Path(__file__).resolve().parent.parent
 source = Path(sys.argv[1])
+reference = sys.argv[2] if len(sys.argv) > 2 else "SubtitleEdit v5.4.0 57273b2"
 
 def flatten(value, prefix=""):
     for key, item in value.items():
@@ -50,6 +51,7 @@ feature_aliases = {
     "Engine / models…": "general.models",
     "Engine and AI models…": "general.models",
     "Image colour picker": "assa.imageColorPicker",
+    "Choose font": "tools.pickFontNameTitle",
 }
 for label, key in feature_aliases.items():
     if key not in english:
@@ -99,6 +101,14 @@ for file in sorted(source.glob("*.json")):
             labels[text] = value.replace("_", "")
     for label, keys in composite_aliases.items():
         labels[normalize(label)] = " — ".join(flat.get(key.lower(), english[key]).replace("_", "") for key in keys)
+    # Preserve distinct commands that share an English label with a field or shortcut.
+    for path in ("tools.applyDurationLimits.title", "main.menu.bridgeGaps", "main.dubbingVoiceDotDotDot",
+                 "edit.find.findNext", "video.reEncodeVideoForBetterSubtitlingDotDotDot",
+                 "general.customResolutionDotDotDot", "waveform.waveformDrawStyleRibbon"):
+        value = flat.get(path.lower())
+        if path in english and value:
+            exact = english[path].replace("_", "").replace("…", "...").lower()
+            labels["exact:" + exact] = value.replace("_", "")
     locales[culture] = labels
     aliases[culture] = culture
     base = culture.split("-")[0]
@@ -112,6 +122,6 @@ with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compressleve
         entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
         entry.compress_type = zipfile.ZIP_DEFLATED
         archive.writestr(entry, json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-report = {"reference": "SubtitleEdit v5.4.0 57273b2", "catalogueLocales": locale_report, "literalCallSites": len(call_sites), "matchedCallSites": sum(bool(site["sourceKey"]) for site in call_sites), "uniqueEnglishStrings": len({site["english"] for site in call_sites}), "matchedUniqueEnglishStrings": len({site["english"] for site in call_sites if site["sourceKey"]}), "reviewedFeatureAliases": feature_aliases, "reviewedCompositeAliases": composite_aliases, "callSites": call_sites}
+report = {"reference": reference, "catalogueLocales": locale_report, "literalCallSites": len(call_sites), "matchedCallSites": sum(bool(site["sourceKey"]) for site in call_sites), "uniqueEnglishStrings": len({site["english"] for site in call_sites}), "matchedUniqueEnglishStrings": len({site["english"] for site in call_sites if site["sourceKey"]}), "reviewedFeatureAliases": feature_aliases, "reviewedCompositeAliases": composite_aliases, "callSites": call_sites}
 (repo / "docs/CLASSIC_54_LOCALIZATION_COVERAGE.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 print("Locales:", len(locales), "call sites:", report["literalCallSites"], "matched:", report["matchedCallSites"], "resource bytes:", output.stat().st_size)

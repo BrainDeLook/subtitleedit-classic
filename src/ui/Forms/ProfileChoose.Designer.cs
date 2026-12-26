@@ -59,7 +59,7 @@
             this.listViewProfiles.TabIndex = 11;
             this.listViewProfiles.UseCompatibleStateImageBehavior = false;
             this.listViewProfiles.View = System.Windows.Forms.View.Details;
-            this.listViewProfiles.DoubleClick += new System.EventHandler(this.listViewProfiles_DoubleClick);
+            this.listViewProfiles.MouseDoubleClick += new System.Windows.Forms.MouseEventHandler(this.listViewProfiles_DoubleClick);
             this.listViewProfiles.KeyDown += new System.Windows.Forms.KeyEventHandler(this.listViewProfiles_KeyDown);
             // 
             // columnHeaderName

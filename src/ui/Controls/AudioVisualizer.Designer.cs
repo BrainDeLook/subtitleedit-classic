@@ -17,6 +17,8 @@
             {
                 ClearSpectrogramViewport();
                 _spectrogram?.Dispose();
+                _skiaWaveformRaster?.Dispose();
+                _skiaSelectedWaveformRaster?.Dispose();
                 _spectrogram = null;
             }
             if (disposing && (components != null))

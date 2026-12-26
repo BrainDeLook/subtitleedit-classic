@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -92,6 +92,23 @@ public interface IClassicSpeechVideo
 /// </summary>
 public sealed class ClassicSpeechReader
 {
+    private static bool IsClipFinished(IClassicSpeechAudio player, long msSincePlayStarted, double playedSeconds, ref int earlyPauseRetries)
+    {
+        if (msSincePlayStarted <= 300) return false;
+        var duration = player.Duration;
+        if (duration <= 0 || double.IsNaN(duration) || double.IsInfinity(duration)) return false;
+        if (player.Position >= duration - 0.15 || playedSeconds > duration + 0.4) return true;
+        if (!player.IsPaused) return false;
+        if (earlyPauseRetries < 5)
+        {
+            earlyPauseRetries++;
+            player.Play();
+            return false;
+        }
+        // A paused clip before its end is not a completed clip, even after recovery retries.
+        return false;
+    }
+
     public const double MaxSpeedUp = 1.5;
 
     private const int TickMilliseconds = 40;
@@ -137,6 +154,8 @@ public sealed class ClassicSpeechReader
         var ducked = false;
         var volumeBeforeDuck = 0.0;
         long clipPlayStartedMs = 0;
+        var clipPlayedSeconds = 0.0;
+        var earlyPauseRetries = 0;
         var playRequestedMs = long.MinValue / 2;
         var stopwatch = Stopwatch.StartNew();
         var stallDetector = new ClassicPlaybackStallDetector(10000);
@@ -272,9 +291,8 @@ public sealed class ClassicSpeechReader
                         appliedPlayerSpeed = playerSpeed;
                     }
 
-                    // mpv pauses itself at the clip's end ("keep-open"); the grace period skips the
-                    // moment right after loading or resuming, before it reports playing.
-                    var finished = nowMs - clipPlayStartedMs > 300 && player.IsPaused;
+                    clipPlayedSeconds += elapsedSeconds * Math.Max(0, appliedPlayerSpeed);
+                    var finished = IsClipFinished(player, nowMs - clipPlayStartedMs, clipPlayedSeconds, ref earlyPauseRetries);
                     if (!finished && stallDetector.IsStalled(player.Position, nowMs))
                     {
                         throw new InvalidOperationException("Speech playback stalled at line " + (speaking+1));
@@ -354,6 +372,8 @@ public sealed class ClassicSpeechReader
                 // carries over to the next file, so un-pause explicitly.
                 player.Play();
                 clipPlayStartedMs = stopwatch.ElapsedMilliseconds;
+                clipPlayedSeconds = 0;
+                earlyPauseRetries = 0;
                 stallDetector = new ClassicPlaybackStallDetector(10000);
                 speaking = index;
                 Duck();

@@ -8,12 +8,13 @@ using System.Windows.Forms;
 using System.Xml;
 using Nikse.SubtitleEdit.Controls.Adapters;
 using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Dictionaries;
 using Nikse.SubtitleEdit.Logic;
 using MessageBox = Nikse.SubtitleEdit.Forms.SeMsgBox.MessageBox;
 
 namespace Nikse.SubtitleEdit.Forms.Options
 {
-    public sealed partial class DoNotBreakAfterListEdit : Form
+    public sealed partial class DoNotBreakAfterListEdit : PositionAndSizeForm
     {
         public class DoNotBreakDictionary
         {
@@ -58,7 +59,10 @@ namespace Nikse.SubtitleEdit.Forms.Options
         private void InitLanguages(string selectTwoLetterCode)
         {
             var selectedText = string.Empty;
-            var files = Directory.GetFiles(Configuration.DictionariesDirectory, "*_NoBreakAfterList.xml");
+            var files = Directory.GetFiles(Configuration.DictionariesDirectory, "*" + NoBreakAfterListFile.FileNameSuffix)
+                .Concat(Directory.GetFiles(Configuration.DictionariesDirectory, "*" + NoBreakAfterListFile.UserFileNameSuffix)
+                    .Select(file => file.Substring(0, file.Length - NoBreakAfterListFile.UserFileNameSuffix.Length) + NoBreakAfterListFile.FileNameSuffix))
+                .Distinct(StringComparer.OrdinalIgnoreCase);
             var cultures = CultureInfo.GetCultures(CultureTypes.NeutralCultures);
             _list = new List<DoNotBreakDictionary>();
             foreach (var fileName in files)
@@ -66,23 +70,21 @@ namespace Nikse.SubtitleEdit.Forms.Options
                 try
                 {
                     var s = Path.GetFileName(fileName);
-                    var languageId = s.Substring(0, s.IndexOf('_'));
-                    var ci = cultures.FirstOrDefault(p => p.TwoLetterISOLanguageName == languageId);
-                    if (ci == null)
-                    {
-                        ci = CultureInfo.GetCultureInfoByIetfLanguageTag(languageId);
-                    }
+                    var languageId = s.Substring(0, s.Length - NoBreakAfterListFile.FileNameSuffix.Length);
+                    var ci = cultures.FirstOrDefault(p => p.TwoLetterISOLanguageName == languageId) ??
+                        CultureInfo.GetCultureInfo(languageId.Replace('_', '-'));
 
                     _list.Add(new DoNotBreakDictionary(ci.EnglishName + " (" + ci.NativeName.CapitalizeFirstLetter() + ")", fileName));
 
                     if (!string.IsNullOrEmpty(selectTwoLetterCode))
                     {
-                        if (ci.TwoLetterISOLanguageName == selectTwoLetterCode)
+                        if (string.Equals(languageId, selectTwoLetterCode, StringComparison.OrdinalIgnoreCase))
                         {
                             selectedText = _list[_list.Count - 1].Text;
                         }
                     }
-                    else if ((Configuration.Settings.WordLists.LastLanguage ?? "en-US").StartsWith(languageId, StringComparison.OrdinalIgnoreCase))
+                    else if ((Configuration.Settings.WordLists.LastLanguage ?? "en-US").StartsWith(languageId.Replace('_', '-'), StringComparison.OrdinalIgnoreCase) &&
+                        (languageId.Length > 2 || string.IsNullOrEmpty(selectedText)))
                     {
                         selectedText = _list[_list.Count - 1].Text;
                     }
@@ -122,23 +124,8 @@ namespace Nikse.SubtitleEdit.Forms.Options
             if (idx >= 0)
             {
                 _noBreakAfterList = new List<NoBreakAfterItem>();
-                var doc = new XmlDocument();
-                doc.Load(_list[idx].FileName);
-                foreach (XmlNode node in doc.DocumentElement.SelectNodes("Item"))
-                {
-                    if (!string.IsNullOrEmpty(node.InnerText))
-                    {
-                        if (node.Attributes["RegEx"] != null && node.Attributes["RegEx"].InnerText.Equals("true", StringComparison.OrdinalIgnoreCase))
-                        {
-                            var r = new Regex(node.InnerText, RegexOptions.Compiled);
-                            _noBreakAfterList.Add(new NoBreakAfterItem(r, node.InnerText));
-                        }
-                        else
-                        {
-                            _noBreakAfterList.Add(new NoBreakAfterItem(node.InnerText));
-                        }
-                    }
-                }
+                foreach (var entry in Nikse.SubtitleEdit.Core.Dictionaries.NoBreakAfterListFile.LoadMerged(_list[idx].FileName))
+                    _noBreakAfterList.Add(entry.IsRegex ? new NoBreakAfterItem(new Regex(entry.Text, RegexOptions.Compiled), entry.Text) : new NoBreakAfterItem(entry.Text));
                 _noBreakAfterList.Sort();
                 ShowBreakAfterList(_noBreakAfterList);
             }
@@ -194,21 +181,8 @@ namespace Nikse.SubtitleEdit.Forms.Options
             int idx = comboBoxDictionaries.SelectedIndex;
             if (idx >= 0)
             {
-                var doc = new XmlDocument();
-                doc.LoadXml("<NoBreakAfterList />");
-                foreach (NoBreakAfterItem item in _noBreakAfterList)
-                {
-                    XmlNode node = doc.CreateElement("Item");
-                    node.InnerText = item.Text;
-                    if (item.Regex != null)
-                    {
-                        XmlAttribute attribute = doc.CreateAttribute("RegEx");
-                        attribute.InnerText = true.ToString();
-                        node.Attributes.Append(attribute);
-                    }
-                    doc.DocumentElement.AppendChild(node);
-                }
-                doc.Save(_list[idx].FileName);
+                Nikse.SubtitleEdit.Core.Dictionaries.NoBreakAfterListFile.SaveUserChanges(_list[idx].FileName, _noBreakAfterList.Select(item => new Nikse.SubtitleEdit.Core.Dictionaries.NoBreakAfterListFile.Entry(item.Text, item.Regex != null)));
+
             }
             DialogResult = DialogResult.OK;
         }
@@ -299,13 +273,23 @@ namespace Nikse.SubtitleEdit.Forms.Options
                     return;
                 }
 
-                var fileName = Path.Combine(Configuration.DictionariesDirectory, form.ChosenLanguage.TwoLetterISOLanguageName + "_NoBreakAfterList.xml");
+                var culture = form.ChosenLanguage;
+                var code = culture.IsNeutralCulture ? culture.TwoLetterISOLanguageName : culture.Name.Replace('-', '_');
+                var fileName = Path.Combine(Configuration.DictionariesDirectory, code + NoBreakAfterListFile.FileNameSuffix);
                 if (!File.Exists(fileName))
                 {
-                    File.WriteAllText(fileName, "<NoBreakAfterList><Item>Dr</Item><Item>Dr.</Item><Item>Mr.</Item><Item>Mrs.</Item><Item>Ms.</Item></NoBreakAfterList>");
+                    var parentFile = Path.Combine(Configuration.DictionariesDirectory, culture.TwoLetterISOLanguageName + NoBreakAfterListFile.FileNameSuffix);
+                    var entries = culture.IsNeutralCulture ? new List<NoBreakAfterListFile.Entry>() : NoBreakAfterListFile.LoadMerged(parentFile);
+                    if (entries.Count == 0)
+                    {
+                        entries.AddRange(new[] { "Dr", "Dr.", "Mr.", "Mrs.", "Ms." }.Select(item => new NoBreakAfterListFile.Entry(item, false)));
+                    }
+
+                    NoBreakAfterListFile.SaveItems(fileName, entries);
+                    Utilities.ResetNoBreakAfterList();
                 }
 
-                InitLanguages(form.ChosenLanguage.TwoLetterISOLanguageName);
+                InitLanguages(code);
             }
         }
     }

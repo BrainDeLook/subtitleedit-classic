@@ -1,5 +1,35 @@
 [
   {
+    "Id": "irodori",
+    "Name": "Irodori TTS v3 (CrispASR / local)",
+    "Backend": "irodori-tts",
+    "Codec": true,
+    "SampleRate": 24000,
+    "Notes": "Japanese speech, optional voice reference and emoji style controls.",
+    "NotesRu": "Японская речь с возможностью использовать образец голоса и задавать интонацию эмодзи.",
+    "Presets": ["Default (Japanese)"],
+    "Languages": ["ja|Japanese"],
+    "Models": [
+      {
+        "Key": "Irodori v3 Q8_0",
+        "Files": [
+          {
+            "File": "irodori-tts-500m-v3-q8_0.gguf",
+            "Url": "https://huggingface.co/cstr/irodori-tts-GGUF/resolve/0c961a42ed181c27a129803e6d3d572e3f4eb892/irodori-tts-500m-v3-q8_0.gguf",
+            "Bytes": 623279968,
+            "Hash": "21a96241aaa71db847854c90c8c39623d39978261eaa3c362829d3937fd0f37d"
+          },
+          {
+            "File": "dacvae-ja-32dim-f16.gguf",
+            "Url": "https://huggingface.co/cstr/irodori-tts-GGUF/resolve/0c961a42ed181c27a129803e6d3d572e3f4eb892/dacvae-ja-32dim-f16.gguf",
+            "Bytes": 196142560,
+            "Hash": "837df284f23d2690e28868e8e93e3dcb651784b1ac169ed5440acecef64d4135"
+          }
+        ]
+      }
+    ]
+  },
+  {
     "Id": "cosy",
     "Name": "CosyVoice 3 (CrispASR / local)",
     "Backend": "cosyvoice3-tts",
@@ -532,6 +562,18 @@
             "Bytes": 5732997442,
             "Hash": "38a79cf4ffdcdeed69dc05d6350fc88042f951f952924799f59a0b93bc3895e9",
             "Url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6f45df32f8fb283e4cfce3d3e1cb7688986fcbe6/KugelAudio-0-Open-GGUF/kugelaudio-0-open-q4_k.gguf"
+          },
+          {
+            "File": "KugelAudio-0-Open-GGUF/kugelaudio-model-spec.json",
+            "Bytes": 6274,
+            "Hash": "91179f778880d9364c580fade64814c1e9a65272af15358ee87c84124cc5c923",
+            "Url": "https://github.com/SubtitleEdit/support-files/releases/download/kugelaudio-encoder-2026-11-15/kugelaudio-model-spec.json"
+          },
+          {
+            "File": "KugelAudio-0-Open-GGUF/kugelaudio-0-open-acoustic-encoder.safetensors",
+            "Bytes": 687428480,
+            "Hash": "aec3494983e18c1de073696275e5e6f400d479d05940a17888e57c8aae49baef",
+            "Url": "https://github.com/SubtitleEdit/support-files/releases/download/kugelaudio-encoder-2026-11-15/kugelaudio-0-open-acoustic-encoder.safetensors"
           }
         ]
       },
@@ -544,11 +586,26 @@
             "Bytes": 9752398658,
             "Hash": "9cff404eeafed33ac419f855002fa5fc6f6ef719f160b6fe333095b9cfb5be52",
             "Url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6f45df32f8fb283e4cfce3d3e1cb7688986fcbe6/KugelAudio-0-Open-GGUF/kugelaudio-0-open-q8_0.gguf"
+          },
+          {
+            "File": "KugelAudio-0-Open-GGUF/kugelaudio-model-spec.json",
+            "Bytes": 6274,
+            "Hash": "91179f778880d9364c580fade64814c1e9a65272af15358ee87c84124cc5c923",
+            "Url": "https://github.com/SubtitleEdit/support-files/releases/download/kugelaudio-encoder-2026-11-15/kugelaudio-model-spec.json"
+          },
+          {
+            "File": "KugelAudio-0-Open-GGUF/kugelaudio-0-open-acoustic-encoder.safetensors",
+            "Bytes": 687428480,
+            "Hash": "aec3494983e18c1de073696275e5e6f400d479d05940a17888e57c8aae49baef",
+            "Url": "https://github.com/SubtitleEdit/support-files/releases/download/kugelaudio-encoder-2026-11-15/kugelaudio-0-open-acoustic-encoder.safetensors"
           }
         ]
       }
     ],
-    "Codec": false
+    "Codec": false,
+    "SampleRate": 24000,
+    "Notes": "Presets and reference voice cloning in 23 European languages. Imports use up to 30 seconds of 24 kHz mono audio; no transcript is needed. Cloning also requires the acoustic encoder (687 MB). The model is memory intensive (Q4_K: about 9 GB RAM).",
+    "NotesRu": "Готовые голоса и клонирование по образцу на 23 европейских языках. Образец: до 30 секунд, 24 кГц, моно; расшифровка не нужна. Для клонирования нужен акустический энкодер (687 МБ). Модель требует много памяти (Q4_K: около 9 ГБ ОЗУ)."
   },
   {
     "Id": "breeze",
@@ -2648,140 +2705,283 @@
   },
   {
     "Id": "zonos",
-    "Name": "Zonos TTS (CrispASR / local)",
-    "Backend": "zonos-tts",
+    "Name": "ZONOS3-Mini (CrispASR / local)",
+    "Backend": "zonos3",
     "Runtime": "crisp",
     "Presets": [
-      "Default"
+      "Default",
+      "English - Imogen (British, female)",
+      "English - Rupert (British, male)",
+      "English - Savannah (American, female)",
+      "English - Wyatt (American, male)",
+      "English - Cillian (Irish, male)",
+      "English - Jett (energetic, male)",
+      "English - Thaddeus (announcer, male)",
+      "English - Willow (ASMR, female)",
+      "English - Morgana (witch, female)",
+      "English - Sakura (anime, female)",
+      "French - Gaspard (male)",
+      "German - Liesel (female)",
+      "German - Wolfgang (male)",
+      "Hindi - Ananya (female)",
+      "Hindi - Arjun (male)",
+      "Italian - Ginevra (female)",
+      "Italian - Lorenzo (male)",
+      "Korean - Seoyeon (female)",
+      "Korean - Minjun (male)",
+      "Chinese - Meilin (energetic, female)",
+      "Chinese - Haoran (energetic, male)",
+      "Portuguese - Leonor (female)",
+      "Portuguese - Thiago (male)",
+      "Spanish - Ximena (female)",
+      "Spanish - Rodrigo (male)",
+      "Telugu - Sravya (female)",
+      "Telugu - Chaitanya (male)"
     ],
-    "Languages": [
-      "en-us|English (US)",
-      "af|Afrikaans",
-      "sq|Albanian",
-      "am|Amharic",
-      "ar|Arabic",
-      "an|Aragonese",
-      "hy|Armenian",
-      "hyw|Armenian (Western)",
-      "as|Assamese",
-      "az|Azerbaijani",
-      "ba|Bashkir",
-      "eu|Basque",
-      "bn|Bengali",
-      "bpy|Bishnupriya Manipuri",
-      "bs|Bosnian",
-      "bg|Bulgarian",
-      "my|Burmese",
-      "yue|Cantonese",
-      "ca|Catalan",
-      "cmn|Chinese (Mandarin)",
-      "hak|Chinese (Hakka)",
-      "hr|Croatian",
-      "cs|Czech",
-      "da|Danish",
-      "nl|Dutch",
-      "en-029|English (Caribbean)",
-      "en-gb|English (UK)",
-      "en-gb-x-gbclan|English (UK, Lancashire)",
-      "en-gb-x-rp|English (UK, Received Pronunciation)",
-      "en-gb-x-gbcwmd|English (UK, West Midlands)",
-      "en-gb-scotland|English (Scotland)",
-      "eo|Esperanto",
-      "et|Estonian",
-      "fi|Finnish",
-      "fr-fr|French",
-      "fr-be|French (Belgium)",
-      "fr-ch|French (Switzerland)",
-      "ka|Georgian",
-      "de|German",
-      "el|Greek",
-      "kl|Greenlandic",
-      "gn|Guarani",
-      "gu|Gujarati",
-      "ht|Haitian Creole",
-      "hi|Hindi",
-      "hu|Hungarian",
-      "is|Icelandic",
-      "id|Indonesian",
-      "ga|Irish",
-      "it|Italian",
-      "ja|Japanese",
-      "kn|Kannada",
-      "kk|Kazakh",
-      "quc|K'iche'",
-      "kok|Konkani",
-      "ko|Korean",
-      "ku|Kurdish",
-      "ky|Kyrgyz",
-      "la|Latin",
-      "lv|Latvian",
-      "lt|Lithuanian",
-      "mk|Macedonian",
-      "ms|Malay",
-      "ml|Malayalam",
-      "mt|Maltese",
-      "mi|Māori",
-      "mr|Marathi",
-      "ne|Nepali",
-      "nb|Norwegian (Bokmål)",
-      "or|Odia",
-      "om|Oromo",
-      "pap|Papiamento",
-      "fa|Persian",
-      "fa-latn|Persian (Latin script)",
-      "pl|Polish",
-      "pt|Portuguese",
-      "pt-br|Portuguese (Brazil)",
-      "pa|Punjabi",
-      "ro|Romanian",
-      "ru|Russian",
-      "ru-lv|Russian (Latvia)",
-      "gd|Scottish Gaelic",
-      "sr|Serbian",
-      "tn|Setswana",
-      "shn|Shan",
-      "sd|Sindhi",
-      "si|Sinhala",
-      "sk|Slovak",
-      "sl|Slovenian",
-      "es|Spanish",
-      "es-419|Spanish (Latin America)",
-      "sw|Swahili",
-      "sv|Swedish",
-      "ta|Tamil",
-      "tt|Tatar",
-      "te|Telugu",
-      "tr|Turkish",
-      "ur|Urdu",
-      "uz|Uzbek",
-      "vi|Vietnamese",
-      "vi-vn-x-central|Vietnamese (Central)",
-      "vi-vn-x-south|Vietnamese (Southern)",
-      "cy|Welsh"
-    ],
+    "PresetIds": {
+      "English - Imogen (British, female)": "Imogen_en-British_F_1",
+      "English - Rupert (British, male)": "Rupert_en-British_M_1",
+      "English - Savannah (American, female)": "Savannah_en-American_F_1",
+      "English - Wyatt (American, male)": "Wyatt_en-American_M_1",
+      "English - Cillian (Irish, male)": "Cillian_en-Irish_M_1",
+      "English - Jett (energetic, male)": "Jett_en-energetic_M_1",
+      "English - Thaddeus (announcer, male)": "Thaddeus_en-announcervoice_M_1",
+      "English - Willow (ASMR, female)": "Willow_en-asrm_F_1",
+      "English - Morgana (witch, female)": "Morgana_en-witch_F_1",
+      "English - Sakura (anime, female)": "Sakura_en-anime_F_1",
+      "French - Gaspard (male)": "Gaspard_fr_M_1",
+      "German - Liesel (female)": "Liesel_de_F_1",
+      "German - Wolfgang (male)": "Wolfgang_de_M_1",
+      "Hindi - Ananya (female)": "Ananya_hi_F_1",
+      "Hindi - Arjun (male)": "Arjun_hi_M_1",
+      "Italian - Ginevra (female)": "Ginevra_it_F_1",
+      "Italian - Lorenzo (male)": "Lorenzo_it_M_1",
+      "Korean - Seoyeon (female)": "Seoyeon_ko_F_1",
+      "Korean - Minjun (male)": "Minjun_ko_M_1",
+      "Chinese - Meilin (energetic, female)": "Meilin_zh-energetic_F_1",
+      "Chinese - Haoran (energetic, male)": "Haoran_zh-energetic_M_1",
+      "Portuguese - Leonor (female)": "Leonor_pt_F_1",
+      "Portuguese - Thiago (male)": "Thiago_pt_M_1",
+      "Spanish - Ximena (female)": "Ximena_es_F_1",
+      "Spanish - Rodrigo (male)": "Rodrigo_es_M_1",
+      "Telugu - Sravya (female)": "Sravya_te_F_1",
+      "Telugu - Chaitanya (male)": "Chaitanya_te_M_1"
+    },
+    "Languages": [],
     "Codec": true,
     "SampleRate": 44100,
     "Models": [
       {
-        "Key": "Q8_0",
+        "Key": "ZONOS3-Mini",
         "Files": [
           {
-            "File": "zonos-v0.1-transformer-q8_0.gguf",
-            "Repository": "cstr/zonos-v0.1-transformer-GGUF",
-            "Bytes": 1726190464,
-            "Hash": "6aea47e0ffac9cc1e4910ec8f4dff94dbf52379d903c43048f1adbc9587a0846"
+            "File": "backbone-ptq.gguf",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/backbone-ptq.gguf",
+            "Bytes": 663150624,
+            "Hash": "66fceb6d73a8c30bde80249e4112bb308380ab7f3384fa11c8e4048115e4ceec"
           },
           {
-            "File": "dac-44khz-f16.gguf",
-            "Repository": "cstr/dac-44khz-GGUF",
-            "Bytes": 108695872,
-            "Hash": "6f62c6dbb26fd69f0634db3c7f044464cfbd9a5b8806eb621f8be7034d869a3e"
+            "File": "zac-keep2.gguf",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/zac-keep2.gguf",
+            "Bytes": 452325440,
+            "Hash": "834e5b70b88294afc3c702a478487e0664dcc6b574c16fc6167d72444aabeafd"
+          },
+          {
+            "File": "voices/Imogen_en-British_F_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/English/Imogen_en-British_F_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "683424b91faeade48c8a92e05e1c3679366abbba443ef62eccba8dc40de48e9e"
+          },
+          {
+            "File": "voices/Rupert_en-British_M_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/English/Rupert_en-British_M_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "0c68e699376dbafdc1ab0fadc133f48e7df9cb33b3a7b80b05f42c5c0aad8fa7"
+          },
+          {
+            "File": "voices/Savannah_en-American_F_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/English/Savannah_en-American_F_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "dd81587e66f96fb62da47ef13d5d867de464ca386a83f01b4403cdd19629ca6c"
+          },
+          {
+            "File": "voices/Wyatt_en-American_M_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/English/Wyatt_en-American_M_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "b39d377b653ebaca6bbd4ecd13c382fe16d81f0cfae27217d9b626e5589a0511"
+          },
+          {
+            "File": "voices/Cillian_en-Irish_M_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/English/Cillian_en-Irish_M_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "f3125fae2f679fb5c8128d308ddd02986fd7d914975d17cc6dadf9eb130b1061"
+          },
+          {
+            "File": "voices/Jett_en-energetic_M_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/English/Jett_en-energetic_M_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "624b749d220dac7fdcda479b1964cb8f7de58c838c1357f2f0161dac06e34f48"
+          },
+          {
+            "File": "voices/Thaddeus_en-announcervoice_M_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/English/Thaddeus_en-announcervoice_M_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "fc8e21356730988aa20da70123991404345e0bdbfe3afe31e6371d8d93095461"
+          },
+          {
+            "File": "voices/Willow_en-asrm_F_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/English/Willow_en-asrm_F_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "6ebb84309f21f1dcbe6371e2355dc98f8ee3d0aee5850c305d06a73fe0a7c222"
+          },
+          {
+            "File": "voices/Morgana_en-witch_F_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/English/Morgana_en-witch_F_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "a817387697c43138639aa1e52a9e42d9f3a629655e0faea5ac8565eb8e57c091"
+          },
+          {
+            "File": "voices/Sakura_en-anime_F_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/English/Sakura_en-anime_F_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "daf3e82d2e6f2ce2fe90c73473a312a721295ae7f85763f99c87ee2f861063a9"
+          },
+          {
+            "File": "voices/Gaspard_fr_M_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/French/Gaspard_fr_M_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "6e19a9a545af6a263c00b997368d8396ff8abc761b53dce2a6d4df735f0766e9"
+          },
+          {
+            "File": "voices/Liesel_de_F_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/German/Liesel_de_F_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "2d44e40f8c1f43fcabaabf301e14bfc48325bf4596cb04e076d662d8b2724c5d"
+          },
+          {
+            "File": "voices/Wolfgang_de_M_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/German/Wolfgang_de_M_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "3a0e305b2789f79b843d96628b275b5d8f3f877f89c80e87fe57bf6078901467"
+          },
+          {
+            "File": "voices/Ananya_hi_F_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/Hindi/Ananya_hi_F_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "f7acf756273d86131de701d51b25a7e0b3323d724b7e98a0c890fcf176f85a14"
+          },
+          {
+            "File": "voices/Arjun_hi_M_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/Hindi/Arjun_hi_M_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "9cb0eb4cc81b79acadedb173e1fbbc0203bf71ea9ae66e56bd76393386f25815"
+          },
+          {
+            "File": "voices/Ginevra_it_F_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/Italian/Ginevra_it_F_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "950ecf44f57fd053effd83c65f7f35059df0dcd1bb99dbc197b6649507171621"
+          },
+          {
+            "File": "voices/Lorenzo_it_M_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/Italian/Lorenzo_it_M_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "a355bb33b907130985b74eae3fa05e4aa19d7fe7233f26c0416afad0726c2367"
+          },
+          {
+            "File": "voices/Seoyeon_ko_F_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/Korean/Seoyeon_ko_F_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "dddb6aa68c3febe83ca656c959f4d78246c72e011cde72c3745d1a46a37d8345"
+          },
+          {
+            "File": "voices/Minjun_ko_M_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/Korean/Minjun_ko_M_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "ab3d9c60c3f36080fd7e9eebd20c8ece42059236dd83f19980e5e4dbca94fc4e"
+          },
+          {
+            "File": "voices/Meilin_zh-energetic_F_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/Mandarin%20Chinese/Meilin_zh-energetic_F_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "8430a2852291d874f327666d05bd15ee854a009cc54b9d3cdba9005d6bc7f59b"
+          },
+          {
+            "File": "voices/Haoran_zh-energetic_M_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/Mandarin%20Chinese/Haoran_zh-energetic_M_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "b056f91bcbf4ffda432459f8c6a80b37cdc98cd82fd296e29cf2584325809c6c"
+          },
+          {
+            "File": "voices/Leonor_pt_F_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/Portuguese/Leonor_pt_F_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "c4074805d713ac20444253f1b98f814b7f27c43b6ab29bb2f0feeaaae8f7e4b2"
+          },
+          {
+            "File": "voices/Thiago_pt_M_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/Portuguese/Thiago_pt_M_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "fd1eee487091ef60636fe08cbafc15133c34a3f697629e1057e749c5b9893dc0"
+          },
+          {
+            "File": "voices/Ximena_es_F_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/Spanish/Ximena_es_F_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "b9cc1284c52003705619b37f2c25c59e170d2c70650af39e5692b2fe91782bd6"
+          },
+          {
+            "File": "voices/Rodrigo_es_M_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/Spanish/Rodrigo_es_M_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "0305b7ab40d5d4a1df07ed7aa1c164f64ede1ac4b6250fa56383b4c3ae03e1e1"
+          },
+          {
+            "File": "voices/Sravya_te_F_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/Telugu/Sravya_te_F_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "a62e330ccfe900dbc4caac3e57d661adf284da8c967072dbe91bab154df79c0f"
+          },
+          {
+            "File": "voices/Chaitanya_te_M_1.embedding.npy",
+            "Repository": "Zyphra/ZONOS3-Mini",
+            "Url": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/gguf/voices/Telugu/Chaitanya_te_M_1.embedding.npy",
+            "Bytes": 896,
+            "Hash": "ca818012cf5656d12eb3bccdfad4086831a6a892f8e7bf2277ca11bf921e5eb7"
           }
         ]
       }
     ],
-    "Notes": "One fixed voice; no voice cloning in this backend. Trained languages: English, Japanese, Chinese, French and German; other languages are experimental.",
-    "NotesRu": "Один стандартный голос; клонирование в этом бэкенде недоступно. Обученные языки: английский, японский, китайский, французский и немецкий; остальные экспериментальные."
+    "Notes": "Language is inferred from the text. Use a preset that matches the target language, or Default. This model uses preset speaker embeddings.",
+    "NotesRu": "Язык определяется по тексту. Выберите голос для нужного языка или Default. Модель использует готовые голоса."
   },
   {
     "Id": "voxtraltts",

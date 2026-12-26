@@ -30,5 +30,44 @@ namespace Nikse.SubtitleEdit.Core.Common
             return EbcdicNames.Contains(encoding.WebName);
         }
 
+        public static bool IsUnicodeEncoding(this Encoding encoding)
+        {
+            switch (encoding.CodePage)
+            {
+                case 65000:
+                case 65001:
+                case 1200:
+                case 1201:
+                case 12000:
+                case 12001:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        public static List<string> GetUnencodableCharacters(this Encoding encoding, string text)
+        {
+            var result = new List<string>();
+            if (encoding.IsUnicodeEncoding() || encoding.GetString(encoding.GetBytes(text)) == text)
+            {
+                return result;
+            }
+
+            var examined = new HashSet<string>(StringComparer.Ordinal);
+            for (var index = 0; index < text.Length;)
+            {
+                var length = char.IsSurrogatePair(text, index) ? 2 : 1;
+                var character = text.Substring(index, length);
+                index += length;
+                if (examined.Add(character) && encoding.GetString(encoding.GetBytes(character)) != character)
+                {
+                    result.Add(character);
+                }
+            }
+
+            return result;
+        }
+
     }
 }

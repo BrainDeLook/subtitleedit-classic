@@ -14,7 +14,7 @@ using MessageBox = Nikse.SubtitleEdit.Forms.SeMsgBox.MessageBox;
 
 namespace Nikse.SubtitleEdit.Forms.Options
 {
-    public sealed partial class WordLists : Form
+    public sealed partial class WordLists : PositionAndSizeForm
     {
         private string _listBoxSearchString = string.Empty;
         private DateTime _listBoxSearchStringLastUsed = DateTime.UtcNow;
@@ -34,6 +34,7 @@ namespace Nikse.SubtitleEdit.Forms.Options
             var language = LanguageSettings.Current.Settings;
             groupBoxWordLists.Text = language.WordLists;
             labelWordListLanguage.Text = language.Language;
+            comboBoxWordListLanguage.AccessibleName = language.Language.Replace("&", string.Empty);
             comboBoxWordListLanguage.Left = labelWordListLanguage.Left + labelWordListLanguage.Width + 4;
             groupBoxNamesIgonoreLists.Text = language.NamesIgnoreLists;
             groupBoxUserWordList.Text = language.UserWordList;
@@ -56,6 +57,15 @@ namespace Nikse.SubtitleEdit.Forms.Options
             var removed=new Button{Name="classicRemovedDictionaryWords",Text=Nikse.SubtitleEdit.Logic.AssistedEditing.ClassicAssistedText.L("Исключённые слова…","Removed dictionary words…"),Left=listBoxUserWordLists.Left,Top=listBoxUserWordLists.Top,Width=listBoxUserWordLists.Width,Height=25,Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right};
             listBoxUserWordLists.Top+=29;listBoxUserWordLists.Height-=29;groupBoxUserWordList.Controls.Add(removed);
             removed.Click+=(sender,e)=>{var selected=GetCurrentWordListLanguage();if(selected==null)return;using(var form=new ClassicRemovedWordsForm(selected))form.ShowDialog(this);};
+            var listActions = new FlowLayoutPanel { AutoSize = true, WrapContents = false,
+                Left = linkLabelOpenDictionaryFolder.Right + 8, Top = linkLabelOpenDictionaryFolder.Top - 5,
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Left };
+            var doNotBreak = new Button { AutoSize = true, Text = ClassicLocalization.Text("Не разрывать после…", "Do not break after…") };
+            var translationRules = new Button { AutoSize = true, Text = ClassicLocalization.Text("Словари перевода…", "Translation dictionaries…") };
+            doNotBreak.Click += (_, _) => { using var editor = new DoNotBreakAfterListEdit(); editor.ShowDialog(this); };
+            translationRules.Click += (_, _) => { using var editor = new Translate.ClassicTranslationDictionaryEditor(); editor.ShowDialog(this); };
+            listActions.Controls.AddRange(new Control[] { doNotBreak, translationRules });
+            groupBoxWordLists.Controls.Add(listActions);
             InitComboBoxWordListLanguages();
             labelStatus.Text = string.Empty;
 

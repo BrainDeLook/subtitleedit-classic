@@ -76,7 +76,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             groupBoxOllama.Controls.Add(settings);
             settings.Click += (s,e) => {
                 var id = ClassicBitmapProvider;
-                if (id == null) { MessageBox.Show(this, "Select Mistral, CrispEmbed or llama.cpp / compatible Vision first."); return; }
+                if (id == null) { MessageBox.Show(this, ClassicLocalization.Text("Сначала выберите Mistral, CrispEmbed, llama.cpp или совместимый Vision API.", "Select Mistral, CrispEmbed, llama.cpp or a compatible Vision API first.")); return; }
                 if (id == "lens") { MessageBox.Show(this, Configuration.Settings.General.Language.StartsWith("ru") ? "Google Lens отправляет изображение субтитра на сервер Google. Установка модели и ключ API не требуются." : "Google Lens sends the subtitle image to Google. No model installation or API key is required."); return; }
                 using (var form = new ClassicBitmapForm(id))
                     if (form.ShowDialog(this) == DialogResult.OK)
@@ -92,15 +92,27 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
         public ClassicBitmapForm(string provider) : base(provider == "compatible" ? "OCR — llama.cpp / Vision API" : "OCR: " + provider)
         {
             var settings = ClassicBitmapSettings.Load(provider);
-            Add("url", "URL", settings.Api.Url); Add("key", "API key", settings.Api.ApiKey, true);
+            Add("url", "URL", settings.Api.Url); Add("key", ClassicLocalization.Text("Ключ API", "API key"), settings.Api.ApiKey, true);
             Add("model", provider == "compatible" ? ClassicSpeechSettings.L("Модель внешнего сервера", "External server model") : ClassicSpeechSettings.L("Модель", "Model"), settings.Api.Model);
             Add("models", provider == "crispembed" ? ClassicSpeechSettings.L("Доступные модели", "Available models") : ClassicSpeechSettings.L("Сведения", "Details"),
-                provider == "crispembed" ? string.Join(Environment.NewLine, ClassicBitmapOcr.Models.Select(m => m.Name)) : "OCR sends the selected image to the configured server.", multiline: true);
+                provider == "crispembed" ? string.Join(Environment.NewLine, ClassicBitmapOcr.Models.Select(m => m.Name)) : ClassicLocalization.Text("Изображение отправляется на указанный сервер.", "OCR sends the selected image to the configured server."), multiline: true);
             Fields["models"].ReadOnly = true;
             CheckBox local = null;
+            NumericUpDown timeout = null;
             if (provider == "compatible")
             {
                 ClientSize = new Size(780, 560);
+                Add("prompt", ClassicLocalization.Text("Запрос к модели", "Prompt"), settings.Api.Prompt, multiline: true);
+                timeout = new NumericUpDown
+                {
+                    Name = "visionTimeoutMinutes", Minimum = 1, Maximum = 120,
+                    Value = Math.Max(1, Math.Min(120, (decimal)settings.Api.TimeoutSeconds / 60)),
+                    Dock = DockStyle.Fill,
+                };
+                var timeoutRow = _table.RowCount++;
+                _table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                _table.Controls.Add(new Label { Text = ClassicLocalization.Text("Тайм-аут (минуты)", "Timeout (minutes)"), AutoSize = true }, 0, timeoutRow);
+                _table.Controls.Add(timeout, 1, timeoutRow);
                 local = new CheckBox { Name = "localLlamaOcr", Text = ClassicSpeechSettings.L("Локальная OCR-модель llama.cpp", "Local llama.cpp OCR model"), AutoSize = true, Checked = settings.UseLocalLlama };
                 var row = _table.RowCount++;
                 _table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -111,7 +123,8 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                 _table.Controls.Add(manager, 1, row);
                 Action refresh = () =>
                 {
-                    foreach (var field in new[] { "url", "key", "model" }) Fields[field].Enabled = !local.Checked;
+                    foreach (var field in new[] { "url", "key", "model", "prompt" }) Fields[field].Enabled = !local.Checked;
+                    timeout.Enabled = !local.Checked;
                     manager.Enabled = local.Checked;
                     Fields["models"].Text = local.Checked
                         ? ClassicLlamaSettings.LoadOcr().Model + Environment.NewLine + ClassicSpeechSettings.L("Движок общий с переводом; выбор OCR-модели сохраняется отдельно. Установка запускается кнопкой скачивания в окне моделей.", "The runtime is shared with translation; the OCR model selection is saved separately. Installation starts with Download in the model window.")
@@ -124,6 +137,11 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             SaveWith(() => {
                 if (provider == "crispembed" && !ClassicBitmapOcr.Models.Any(m => m.Name == Fields["model"].Text.Trim())) throw new ArgumentException("Select a model file name from the list.");
                 settings.UseLocalLlama = local?.Checked == true;
+                if (timeout != null)
+                {
+                    settings.Api.Prompt = Fields["prompt"].Text.Trim();
+                    settings.Api.TimeoutSeconds = decimal.ToInt32(timeout.Value) * 60;
+                }
                 settings.Api.Url = Fields["url"].Text.Trim(); settings.Api.ApiKey = Fields["key"].Text.Trim(); settings.Api.Model = Fields["model"].Text.Trim(); settings.Save(provider);
             });
             if (provider == "crispembed") DownloadWith((cancel, progress) => ClassicBitmapOcr.EnsureAsync(Fields["model"].Text.Trim(), cancel, progress));

@@ -195,7 +195,7 @@ namespace Nikse.SubtitleEdit.Forms
                         {
                             p.Text = Utilities.AutoBreakLine(p.Text + Environment.NewLine + next.Text, language);
                         }
-                        p.EndTime = next.EndTime;
+                        p.EndTime.TotalMilliseconds = Math.Max(p.EndTime.TotalMilliseconds, next.EndTime.TotalMilliseconds);
 
                         if (lastMerged)
                         {

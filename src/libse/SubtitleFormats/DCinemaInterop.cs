@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Forms.FixCommonErrors;
 using System;
 using System.Collections.Generic;
@@ -255,6 +255,13 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                         }
 
                         textNode.Attributes.Append(hAlign);
+
+                        if (alignLeft || alignRight)
+                        {
+                            var hPosition = xml.CreateAttribute("HPosition");
+                            hPosition.InnerText = "10";
+                            textNode.Attributes.Append(hPosition);
+                        }
 
                         var direction = xml.CreateAttribute("Direction");
                         direction.InnerText = "horizontal";

@@ -1,4 +1,5 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Http;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Core.Translate;
 using System;
@@ -15,6 +16,7 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
     public class LmStudioTranslate : IAutoTranslator, IDisposable
     {
         private HttpClient _httpClient;
+        public Action<string> PromptLog { get; set; }
 
         public static string StaticName { get; set; } = "LM Studio (local LLM)";
         public override string ToString() => StaticName;
@@ -30,6 +32,8 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
             _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("Content-Type", "application/json");
             _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("accept", "application/json");
             _httpClient.BaseAddress = new Uri(Configuration.Settings.Tools.LmStudioApiUrl.TrimEnd('/'));
+            if (!string.IsNullOrWhiteSpace(Configuration.Settings.Tools.LmStudioApiKey))
+                _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Configuration.Settings.Tools.LmStudioApiKey);
             _httpClient.Timeout = TimeSpan.FromMinutes(15);
         }
 
@@ -55,13 +59,14 @@ namespace Nikse.SubtitleEdit.Core.AutoTranslate
 
             if (string.IsNullOrWhiteSpace(Configuration.Settings.Tools.LmStudioPrompt))
             {
-                Configuration.Settings.Tools.OllamaPrompt = new ToolsSettings().LmStudioPrompt;
+                Configuration.Settings.Tools.LmStudioPrompt = new ToolsSettings().LmStudioPrompt;
             }
             var prompt = string.Format(Configuration.Settings.Tools.LmStudioPrompt, sourceLanguageCode, targetLanguageCode);
             var input = "{ " + modelJson + " \"messages\": [{ \"role\": \"user\", \"content\": \"" + Json.EncodeJsonText(prompt) + "\\n\\n" + Json.EncodeJsonText(text.Trim()) + "\" }]}";
+            PromptLog?.Invoke(prompt + Environment.NewLine + Environment.NewLine + text.Trim());
             var content = new StringContent(input, Encoding.UTF8);
             content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json");
-            var result = await _httpClient.PostAsync(string.Empty, content, cancellationToken);
+            var result = await ClassicHttpRetry.PostAsync(_httpClient, string.Empty, content, cancellationToken);
             var bytes = await result.Content.ReadAsByteArrayAsync();
             var json = Encoding.UTF8.GetString(bytes).Trim();
             if (!result.IsSuccessStatusCode)

@@ -3,6 +3,7 @@ using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Logic;
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -22,8 +23,10 @@ namespace Nikse.SubtitleEdit.Forms
         private readonly Timer _refreshTimer = new Timer();
         private readonly bool _exit;
         private int _startFromNumber = 1;
+        private readonly CheckBox _appendToCurrent = new CheckBox { AutoSize = true, Name = "appendToCurrentSubtitle" };
 
         public Subtitle FixedSubtitle { get; private set; }
+        public bool AppendToCurrentSubtitle => _appendToCurrent.Checked;
         public SubtitleFormat Format { get; set; }
         public string VideoFileName { get; private set; }
 
@@ -165,6 +168,16 @@ namespace Nikse.SubtitleEdit.Forms
             }
             _currentlyLoadedSubtitle = currentlyLoadedSubtitle;
             checkBoxGenerateTimeCodes_CheckedChanged(null, null);
+            if (parentForm != null && _currentlyLoadedSubtitle?.Paragraphs.Count > 0)
+            {
+                _appendToCurrent.Text = ClassicLocalization.Text("Добавить к текущим субтитрам", "Append to current subtitle");
+                _appendToCurrent.Location = new Point(labelStatus.Left, buttonOK.Top);
+                _appendToCurrent.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
+                _appendToCurrent.TabIndex = 103;
+                labelStatus.Top = buttonOK.Bottom + 1;
+                _appendToCurrent.CheckedChanged += checkBoxGenerateTimeCodes_CheckedChanged;
+                Controls.Add(_appendToCurrent);
+            }
         }
 
         private Encoding GetChosenEncoding()
@@ -422,7 +435,7 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 // time codes already generated
             }
-            else if (checkBoxGenerateTimeCodes.Checked && checkBoxUseTimeCodeFromCurrentFile.Visible && checkBoxUseTimeCodeFromCurrentFile.Checked)
+            else if (!AppendToCurrentSubtitle && checkBoxGenerateTimeCodes.Checked && checkBoxUseTimeCodeFromCurrentFile.Visible && checkBoxUseTimeCodeFromCurrentFile.Checked)
             {
                 for (var index = 0; index < FixedSubtitle.Paragraphs.Count; index++)
                 {
@@ -444,6 +457,17 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 FixDurations();
                 MakePseudoStartTime();
+                if (AppendToCurrentSubtitle && FixedSubtitle.Paragraphs.Count > 0)
+                {
+                    var lastEnd = _currentlyLoadedSubtitle.Paragraphs
+                        .Where(cue => !cue.EndTime.IsMaxTime)
+                        .Select(cue => cue.EndTime.TotalMilliseconds)
+                        .DefaultIfEmpty(0)
+                        .Max();
+                    var start = Math.Max(0, lastEnd) + 1000;
+                    var offset = start - FixedSubtitle.Paragraphs[0].StartTime.TotalMilliseconds;
+                    FixedSubtitle.AddTimeToAllParagraphs(TimeSpan.FromMilliseconds(offset));
+                }
             }
             else
             {
@@ -452,6 +476,11 @@ namespace Nikse.SubtitleEdit.Forms
                     p.StartTime.TotalMilliseconds = TimeCode.MaxTimeTotalMilliseconds;
                     p.EndTime.TotalMilliseconds = TimeCode.MaxTimeTotalMilliseconds;
                 }
+            }
+
+            if (AppendToCurrentSubtitle)
+            {
+                FixedSubtitle.Renumber(_currentlyLoadedSubtitle.Paragraphs.Count + 1);
             }
 
             groupBoxImportResult.Text = string.Format(LanguageSettings.Current.ImportText.PreviewLinesModifiedX, FixedSubtitle.Paragraphs.Count);
@@ -768,15 +797,10 @@ namespace Nikse.SubtitleEdit.Forms
         private void ButtonOkClick(object sender, EventArgs e)
         {
             buttonOK.Enabled = false;
-            Application.DoEvents();
-            System.Threading.Thread.Sleep(20);
-            for (var i = 0; i < 10; i++)
+            if (_refreshTimer.Enabled)
             {
-                Application.DoEvents();
-                if (_refreshTimer.Enabled)
-                {
-                    System.Threading.Thread.Sleep(50);
-                }
+                _refreshTimer.Stop();
+                GeneratePreviewReal();
             }
 
             DialogResult = SubtitleListview1.Items.Count > 0 ? DialogResult.OK : DialogResult.Cancel;
@@ -1180,7 +1204,7 @@ namespace Nikse.SubtitleEdit.Forms
         private void checkBoxGenerateTimeCodes_CheckedChanged(object sender, EventArgs e)
         {
             groupBoxTimeCodes.Enabled = checkBoxGenerateTimeCodes.Checked;
-            checkBoxUseTimeCodeFromCurrentFile.Enabled = checkBoxGenerateTimeCodes.Checked;
+            checkBoxUseTimeCodeFromCurrentFile.Enabled = checkBoxGenerateTimeCodes.Checked && !AppendToCurrentSubtitle;
             GeneratePreview();
         }
 

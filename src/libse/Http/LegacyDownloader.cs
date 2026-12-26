@@ -15,24 +15,23 @@ namespace Nikse.SubtitleEdit.Core.Http
         {
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12;
 
-            return Task.Factory.StartNew(delegate
+            return Task.Run(() =>
             {
                 try
                 {
                     const int bufferSize = 4096;
                     var request = (HttpWebRequest)HttpWebRequest.Create(requestUri);
                     request.Timeout = Timeout.Infinite;
-                    var response = (HttpWebResponse)request.GetResponse();
-                    var responseStream = response.GetResponseStream();
-                    var tempFileName = Path.GetTempFileName();
-                    var fileStream = new FileStream(tempFileName, FileMode.OpenOrCreate, FileAccess.Write);
+                    using var registration = cancellationToken.Register(request.Abort);
+                    using var response = (HttpWebResponse)request.GetResponse();
+                    using var responseStream = response.GetResponseStream();
                     var buff = new byte[bufferSize];
                     int bytesRead;
                     long totalBytesRead = 0;
-                    while ((bytesRead = responseStream.Read(buff, 0, bufferSize)) > 0 && !cancellationToken.IsCancellationRequested)
+                    while ((bytesRead = responseStream.Read(buff, 0, bufferSize)) > 0)
                     {
-                        fileStream.Write(buff, 0, bytesRead);
-                        fileStream.Flush();
+                        cancellationToken.ThrowIfCancellationRequested();
+                        destination.Write(buff, 0, bytesRead);
 
                         totalBytesRead += bytesRead;
 
@@ -41,21 +40,12 @@ namespace Nikse.SubtitleEdit.Core.Http
                             progress.Report(totalBytesRead / (float)response.ContentLength);
                         }
                     }
-                    fileStream.Close();
-                    responseStream.Close();
-
-                    var fs = new FileStream(tempFileName, FileMode.Open);
-                    CopyTo(fs, destination, 2048);
-                    fs.Close();
-
-                    try
-                    {
-                        File.Delete(tempFileName);
-                    }
-                    catch
-                    {
-                        // ignore
-                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+                catch (Exception exception) when (cancellationToken.IsCancellationRequested &&
+                                                  (exception is WebException || exception is IOException || exception is ObjectDisposedException))
+                {
+                    throw new OperationCanceledException(cancellationToken);
                 }
                 catch (Exception exception)
                 {

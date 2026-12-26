@@ -37,6 +37,8 @@ namespace Nikse.SubtitleEdit.Forms
 
         public bool AdjustUsingRecalc => radioButtonAutoRecalculate.Checked;
 
+        public bool AdjustUsingFixed => radioButtonFixed.Checked;
+
         public decimal MaxCharactersPerSecond => numericUpDownMaxCharsSec.Value;
 
         public decimal OptimalCharactersPerSecond => numericUpDownOptimalCharsSec.Value;
@@ -71,8 +73,9 @@ namespace Nikse.SubtitleEdit.Forms
                 numericUpDownPercent.Value = adjustPercent;
             }
 
-            numericUpDownOptimalCharsSec.Value = (decimal)Configuration.Settings.General.SubtitleOptimalCharactersPerSeconds;
-            numericUpDownMaxCharsSec.Value = (decimal)Configuration.Settings.General.SubtitleMaximumCharactersPerSeconds;
+            numericUpDownFixedMilliseconds.Value = Configuration.Settings.Tools.AdjustDurationFixedMilliseconds;
+            numericUpDownOptimalCharsSec.Value = Configuration.Settings.Tools.AdjustDurationOptimalCps ?? (decimal)Configuration.Settings.General.SubtitleOptimalCharactersPerSeconds;
+            numericUpDownMaxCharsSec.Value = Configuration.Settings.Tools.AdjustDurationMaximumCps ?? (decimal)Configuration.Settings.General.SubtitleMaximumCharactersPerSeconds;
 
             checkBoxExtendOnly.Checked = Configuration.Settings.Tools.AdjustDurationExtendOnly;
             checkBoxEnforceDurationLimits.Checked = Configuration.Settings.Tools.AdjustDurationExtendEnforceDurationLimits;
@@ -168,6 +171,13 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void ButtonOkClick(object sender, EventArgs e)
         {
+            Configuration.Settings.Tools.AdjustDurationFixedMilliseconds = FixedMilliseconds;
+            if (AdjustUsingRecalc)
+            {
+                Configuration.Settings.Tools.AdjustDurationMaximumCps = numericUpDownMaxCharsSec.Value;
+                Configuration.Settings.Tools.AdjustDurationOptimalCps = numericUpDownOptimalCharsSec.Value;
+            }
+
             Configuration.Settings.Tools.AdjustDurationSeconds = numericUpDownSeconds.Value;
             Configuration.Settings.Tools.AdjustDurationPercent = (int)numericUpDownPercent.Value;
             Configuration.Settings.Tools.AdjustDurationExtendOnly = checkBoxExtendOnly.Checked;

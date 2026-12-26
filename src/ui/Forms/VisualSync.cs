@@ -1,4 +1,4 @@
-using Nikse.SubtitleEdit.Controls;
+﻿using Nikse.SubtitleEdit.Controls;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Forms.FixCommonErrors;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
@@ -24,9 +24,9 @@ namespace Nikse.SubtitleEdit.Forms
         private Subtitle _inputOriginalSubtitle;
         private bool _isStartSceneActive;
         private double _startGoBackPosition;
-        private double _startStopPosition = -1.0;
+        private readonly System.Diagnostics.Stopwatch _startPreviewTimer = new System.Diagnostics.Stopwatch();
         private double _endGoBackPosition;
-        private double _endStopPosition = -1.0;
+        private readonly System.Diagnostics.Stopwatch _endPreviewTimer = new System.Diagnostics.Stopwatch();
         private readonly LanguageStructure.VisualSync _language;
         private readonly LanguageStructure.General _languageGeneral;
         private readonly Timer _timerHideSyncLabel = new Timer();
@@ -119,17 +119,8 @@ namespace Nikse.SubtitleEdit.Forms
             {
                 double indexPositionInSeconds = _paragraphs[index].StartTime.TotalMilliseconds / TimeCode.BaseUnit;
 
-                if (indexPositionInSeconds > mediaPlayer.Duration)
-                {
-                    indexPositionInSeconds = mediaPlayer.Duration - (2 * 60);
-                }
-
-                if (indexPositionInSeconds < 0)
-                {
-                    indexPositionInSeconds = 0;
-                }
-
-                mediaPlayer.CurrentPosition = indexPositionInSeconds;
+                mediaPlayer.CurrentPosition = Math.Max(0, Math.Min(mediaPlayer.Duration, indexPositionInSeconds));
+                UpdateClassicWaves();
                 mediaPlayer.RefreshProgressBar();
             }
         }
@@ -251,26 +242,28 @@ namespace Nikse.SubtitleEdit.Forms
             UpdateClassicWaves();
             if (MediaPlayerStart != null)
             {
+                if (_startPreviewTimer.IsRunning && _startPreviewTimer.Elapsed.TotalSeconds >= Configuration.Settings.Tools.VerifyPlaySeconds)
+                {
+                    MediaPlayerStart.Pause();
+                    MediaPlayerStart.CurrentPosition = _startGoBackPosition;
+                    _startPreviewTimer.Reset();
+                }
+
                 if (!MediaPlayerStart.IsPaused)
                 {
                     MediaPlayerStart.RefreshProgressBar();
-                    if (_startStopPosition >= 0 && MediaPlayerStart.CurrentPosition > _startStopPosition)
-                    {
-                        MediaPlayerStart.Pause();
-                        MediaPlayerStart.CurrentPosition = _startGoBackPosition;
-                        _startStopPosition = -1;
-                    }
                     UiUtil.ShowSubtitle(ClassicVisualPreview(), MediaPlayerStart, _inputSubtitle.OriginalFormat ?? new SubRip());
                 }
+                if (_endPreviewTimer.IsRunning && _endPreviewTimer.Elapsed.TotalSeconds >= Configuration.Settings.Tools.VerifyPlaySeconds)
+                {
+                    MediaPlayerEnd.Pause();
+                    MediaPlayerEnd.CurrentPosition = _endGoBackPosition;
+                    _endPreviewTimer.Reset();
+                }
+
                 if (!MediaPlayerEnd.IsPaused)
                 {
                     MediaPlayerEnd.RefreshProgressBar();
-                    if (_endStopPosition >= 0 && MediaPlayerEnd.CurrentPosition > _endStopPosition)
-                    {
-                        MediaPlayerEnd.Pause();
-                        MediaPlayerEnd.CurrentPosition = _endGoBackPosition;
-                        _endStopPosition = -1;
-                    }
                     UiUtil.ShowSubtitle(ClassicVisualPreview(), MediaPlayerEnd, _inputSubtitle.OriginalFormat ?? new SubRip());
                 }
             }
@@ -527,15 +520,9 @@ namespace Nikse.SubtitleEdit.Forms
 
         private void GoBackSeconds(double seconds, VideoPlayerContainer mediaPlayer)
         {
-            if (mediaPlayer.CurrentPosition > seconds)
-            {
-                mediaPlayer.CurrentPosition -= seconds;
-            }
-            else
-            {
-                mediaPlayer.CurrentPosition = 0;
-            }
-
+            mediaPlayer.CurrentPosition = Math.Max(0, Math.Min(mediaPlayer.Duration, mediaPlayer.CurrentPosition - seconds));
+            mediaPlayer.RefreshProgressBar();
+            UpdateClassicWaves();
             UiUtil.ShowSubtitle(ClassicVisualPreview(), mediaPlayer, _inputSubtitle.OriginalFormat ?? new SubRip());
         }
 
@@ -683,7 +670,7 @@ namespace Nikse.SubtitleEdit.Forms
                 {
                     if (_isStartSceneActive)
                     {
-                        _startStopPosition = -1;
+                        _startPreviewTimer.Reset();
                         if (!MediaPlayerStart.IsPaused)
                         {
                             MediaPlayerStart.Pause();
@@ -691,7 +678,7 @@ namespace Nikse.SubtitleEdit.Forms
                     }
                     else
                     {
-                        _endStopPosition = -1;
+                        _endPreviewTimer.Reset();
                         if (!MediaPlayerEnd.IsPaused)
                         {
                             MediaPlayerEnd.Pause();
@@ -702,13 +689,13 @@ namespace Nikse.SubtitleEdit.Forms
                 {
                     if (_isStartSceneActive)
                     {
-                        _startStopPosition = -1;
+                        _startPreviewTimer.Reset();
                         MediaPlayerStart.TogglePlayPause();
                     }
                     else
                     {
-                        _endStopPosition = -1;
-                        MediaPlayerStart.TogglePlayPause();
+                        _endPreviewTimer.Reset();
+                        MediaPlayerEnd.TogglePlayPause();
                     }
                 }
                 else if (e.Modifiers == Keys.Alt && e.KeyCode == Keys.Left)
@@ -763,7 +750,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     e.SuppressKeyPress = true;
                 }
-                else if (e.Modifiers == (Keys.Control | Keys.Shift) && e.KeyCode == Keys.Right)
+                else if (e.Modifiers == (Keys.Control | Keys.Shift) && e.KeyCode == Keys.Left)
                 {
                     if (_isStartSceneActive)
                     {
@@ -776,7 +763,7 @@ namespace Nikse.SubtitleEdit.Forms
 
                     e.SuppressKeyPress = true;
                 }
-                else if (e.Modifiers == (Keys.Control | Keys.Shift) && e.KeyCode == Keys.Left)
+                else if (e.Modifiers == (Keys.Control | Keys.Shift) && e.KeyCode == Keys.Right)
                 {
                     if (_isStartSceneActive)
                     {
@@ -815,7 +802,7 @@ namespace Nikse.SubtitleEdit.Forms
             if (MediaPlayerStart != null && MediaPlayerStart.VideoPlayer != null)
             {
                 _startGoBackPosition = MediaPlayerStart.CurrentPosition;
-                _startStopPosition = _startGoBackPosition + Configuration.Settings.Tools.VerifyPlaySeconds;
+                _startPreviewTimer.Restart();
                 MediaPlayerStart.Play();
             }
         }
@@ -825,7 +812,7 @@ namespace Nikse.SubtitleEdit.Forms
             if (MediaPlayerEnd != null && MediaPlayerEnd.VideoPlayer != null)
             {
                 _endGoBackPosition = MediaPlayerEnd.CurrentPosition;
-                _endStopPosition = _endGoBackPosition + Configuration.Settings.Tools.VerifyPlaySeconds;
+                _endPreviewTimer.Restart();
                 MediaPlayerEnd.Play();
             }
         }

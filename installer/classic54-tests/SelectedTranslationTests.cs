@@ -42,7 +42,15 @@ namespace Classic54Tests
   }
   [Fact]public void InvalidResponseDoesNotApplyPartialChanges()
   {
-   var source=Source();var target=Source();using(var handler=new Handler{Invalid=true})using(var translator=Translator(handler)){Assert.Throws<InvalidDataException>(()=>ClassicSelectedTranslation.Translate(source,target,new[]{1,3},translator,"en","ru",CancellationToken.None).GetAwaiter().GetResult());Assert.Equal(2,handler.Calls);Assert.All(target.Paragraphs,p=>Assert.StartsWith("English cue",p.Text));}
+   var source=Source();var target=Source();using(var handler=new Handler{Invalid=true})using(var translator=Translator(handler))
+   {
+    var oldText=target.Paragraphs.Select(p=>p.Text).ToArray();
+    Assert.Throws<InvalidDataException>(()=>ClassicSelectedTranslation.Translate(source,target,new[]{1,3},translator,"en","ru",CancellationToken.None).GetAwaiter().GetResult());
+    // Two attempts for the original batch, then two for its first singleton. The failed
+    // singleton aborts the split before the second half; no partial selection is committed.
+    Assert.Equal(4,handler.Calls);Assert.Equal(1,((JArray)handler.Payload["lines"]).Count);
+    Assert.Equal(oldText,target.Paragraphs.Select(p=>p.Text));
+   }
   }
   [Fact]public void CancellingLaterBatchKeepsAllOldTranslations()
   {

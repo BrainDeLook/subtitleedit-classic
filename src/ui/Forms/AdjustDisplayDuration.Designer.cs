@@ -358,7 +358,7 @@
             0,
             0});
             this.numericUpDownFixedMilliseconds.Minimum = new decimal(new int[] {
-            0,
+            1,
             0,
             0,
             0});

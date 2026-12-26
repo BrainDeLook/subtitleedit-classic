@@ -17,8 +17,10 @@ namespace Nikse.SubtitleEdit.Logic.Plugins
             var list = new List<PluginUpdate>();
             foreach (var installedPlugin in installedPlugins)
             {
-                var onlinePlugin = onlinePlugins.FirstOrDefault(p => 
-                    (p.Name == installedPlugin.Text) || (p.Name == installedPlugin.Name));
+                var onlinePlugin = onlinePlugins.FirstOrDefault(p => p.IsExternal == installedPlugin.IsExternal &&
+                    (p.IsExternal
+                        ? string.Equals(p.Name, installedPlugin.Name, System.StringComparison.OrdinalIgnoreCase)
+                        : (p.Name == installedPlugin.Text) || (p.Name == installedPlugin.Name)));
                 if (onlinePlugin != null &&
                     MakeComparableVersionNumber(installedPlugin.Version) < 
                     MakeComparableVersionNumber(onlinePlugin.Version))
@@ -32,6 +34,7 @@ namespace Nikse.SubtitleEdit.Logic.Plugins
 
         private static long MakeComparableVersionNumber(string versionNumber)
         {
+            if (string.IsNullOrEmpty(versionNumber)) return 0;
             var s = versionNumber.Replace(',', '.').Replace(" ", string.Empty);
             var arr = s.Split('.');
             if (arr.Length == 1 && long.TryParse(arr[0], out var a0))

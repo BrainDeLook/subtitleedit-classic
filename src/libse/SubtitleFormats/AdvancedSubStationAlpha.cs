@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.Common;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -61,34 +61,64 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         public const string NameOfFormat = "Advanced Sub Station Alpha";
         public override string Name => NameOfFormat;
 
-        public override bool IsMine(List<string> lines, string fileName)
-        {
-            var subtitle = new Subtitle();
+        public override double MaxTimeCodeTotalMilliseconds => TimeCode.MaxSupportedTotalMilliseconds;
 
-            var sb = new StringBuilder();
-            lines.ForEach(line => sb.AppendLine(line));
-            var all = sb.ToString();
-            if (!string.IsNullOrEmpty(fileName) && fileName.EndsWith(".ass", StringComparison.OrdinalIgnoreCase) && !all.Contains("[V4 Styles]"))
+        public override bool IsMine(List<string> lines, string fileName) =>
+            TryLoadAndDetect(new Subtitle(), lines, fileName, keep: false);
+
+        internal override bool TryLoadAndDetect(Subtitle subtitle, List<string> lines, string fileName, bool keep)
+        {
+            if (!SubStationAlpha.HasEvents(lines))
             {
+                Errors = null;
+                _errorCount = 0;
+                return false;
             }
-            else if (!all.Contains("[V4+ Styles]") && new SubStationAlpha().IsMine(lines, fileName))
+
+            var assExtension = fileName != null && fileName.EndsWith(".ass", StringComparison.OrdinalIgnoreCase);
+            if (!lines.Exists(line => line.Contains("[V4+ Styles]")) &&
+                (!assExtension || lines.Exists(line => line.Contains("[V4 Styles]"))) &&
+                new SubStationAlpha().IsMine(lines, fileName))
             {
                 return false;
             }
 
             LoadSubtitle(subtitle, lines, fileName);
-            Errors = null;
-            if (subtitle.Paragraphs.Count > _errorCount)
+            var detected = subtitle.Paragraphs.Count > _errorCount ||
+                (subtitle.Paragraphs.Count == 0 && _errorCount == 0 && IsStylesOnlyScript(lines));
+            if (!detected || !keep)
             {
-                if (!string.IsNullOrEmpty(subtitle.Header))
-                {
-                    subtitle.Header = subtitle.Header.Replace("[V4 Styles]", "[V4+ Styles]");
-                }
-
-                return true;
+                Errors = null;
             }
 
-            return false;
+            return detected;
+        }
+
+        private static bool IsStylesOnlyScript(List<string> lines)
+        {
+            var section = string.Empty;
+            var hasScriptInfo = false;
+            var hasStyle = false;
+            var hasEventsFormat = false;
+            foreach (var line in lines)
+            {
+                var trimmed = line.Trim();
+                if (trimmed.Length > 1 && trimmed[0] == '[' && trimmed[trimmed.Length - 1] == ']')
+                {
+                    section = trimmed.ToLowerInvariant();
+                    hasScriptInfo |= section == "[script info]";
+                }
+                else if (section == "[v4+ styles]" && trimmed.StartsWith("Style:", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasStyle = true;
+                }
+                else if (section == "[events]" && trimmed.StartsWith("Format:", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasEventsFormat = true;
+                }
+            }
+
+            return hasScriptInfo && hasStyle && hasEventsFormat;
         }
 
         public static string HeaderNoStyles = @"[Script Info]
@@ -239,7 +269,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
                 var effect = string.Empty;
                 if (!string.IsNullOrEmpty(p.Effect))
                 {
-                    effect = p.Effect;
+                    // A comma ends the Effect field and would move its remainder into Text.
+                    effect = p.Effect.IndexOf(',') >= 0 ? p.Effect.Replace(',', ';') : p.Effect;
                 }
 
                 var text = p.Text.Replace(Environment.NewLine, "\\N");
@@ -269,8 +300,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
             var fragment = (int)Math.Round(timeCode.Milliseconds / 10.0, MidpointRounding.AwayFromZero);
             if (fragment >= 100)
             {
-                tc = new TimeCode(tc.Hours, tc.Minutes, tc.Seconds + 1, 0);
-                fragment = 0;
+                if (timeCode.TotalMilliseconds > TimeCode.MaxSupportedTotalMilliseconds - 9)
+                {
+                    fragment = 99;
+                }
+                else
+                {
+                    tc = new TimeCode(tc.Hours, tc.Minutes, tc.Seconds + 1, 0);
+                    fragment = 0;
+                }
             }
 
             return string.Format(timeCodeFormat, tc.Hours, tc.Minutes, tc.Seconds, fragment);
@@ -793,7 +831,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
                 }
                 else if (sectionOn &&
                          s.StartsWith(tagName, StringComparison.OrdinalIgnoreCase) &&
-                         s.RemoveChar(' ').StartsWith(tagName + ":", StringComparison.OrdinalIgnoreCase))
+                         s.RemoveChar(' ').StartsWith(tagName.RemoveChar(' ') + ":", StringComparison.OrdinalIgnoreCase))
                 {
                     return s;
                 }
@@ -817,7 +855,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
                 }
                 else if (sectionOn &&
                          s.StartsWith(tagName, StringComparison.OrdinalIgnoreCase) &&
-                         s.RemoveChar(' ').StartsWith(tagName + ":", StringComparison.OrdinalIgnoreCase))
+                         s.RemoveChar(' ').StartsWith(tagName.RemoveChar(' ') + ":", StringComparison.OrdinalIgnoreCase))
                 {
 
                     return s.Remove(0, s.IndexOf(':') + 1).Trim();
@@ -863,7 +901,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
                 }
                 else if (sectionOn && !added &&
                          s.StartsWith(tagName, StringComparison.OrdinalIgnoreCase) &&
-                         s.RemoveChar(' ').StartsWith(tagName + ":", StringComparison.OrdinalIgnoreCase))
+                         s.RemoveChar(' ').StartsWith(tagName.RemoveChar(' ') + ":", StringComparison.OrdinalIgnoreCase))
                 {
                     sb.AppendLine(tagAndValue);
                     added = true;
@@ -915,7 +953,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
                 }
                 else if (sectionOn &&
                          s.StartsWith(tagName, StringComparison.OrdinalIgnoreCase) &&
-                         s.RemoveChar(' ').StartsWith(tagName + ":", StringComparison.OrdinalIgnoreCase))
+                         s.RemoveChar(' ').StartsWith(tagName.RemoveChar(' ') + ":", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -2796,6 +2834,93 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
             var styles = GetSsaStylesFromHeader(header).Where(p => p.Name != style.Name).ToList();
             styles.Add(style);
             return GetHeaderAndStylesFromAdvancedSubStationAlpha(header, styles);
+        }
+        /// <summary>
+        /// Reads LayoutResX/LayoutResY (libass 0.17+, xy-VSFilter). They replace the video storage
+        /// size in libass' aspect-ratio correction and in the VSFilter-style scaling of borders,
+        /// shadows and blur (ScaledBorderAndShadow: no), so a script that carries them renders the
+        /// same on every video of the same display aspect ratio. Positions and font sizes are still
+        /// in PlayRes units. Only a pair of positive numbers counts - libass ignores anything else.
+        /// </summary>
+        public static bool TryGetLayoutResolution(string header, out int width, out int height)
+        {
+            width = 0;
+            height = 0;
+            if (string.IsNullOrEmpty(header))
+            {
+                return false;
+            }
+
+            if (!int.TryParse(GetTagValueFromHeader("LayoutResX", "[Script Info]", header), NumberStyles.Integer, CultureInfo.InvariantCulture, out var w) ||
+                !int.TryParse(GetTagValueFromHeader("LayoutResY", "[Script Info]", header), NumberStyles.Integer, CultureInfo.InvariantCulture, out var h) ||
+                w <= 0 || h <= 0)
+            {
+                return false;
+            }
+
+            width = w;
+            height = h;
+            return true;
+        }
+
+        /// <summary>
+        /// Writes LayoutResX/LayoutResY into [Script Info]; a width or height of zero (or less) removes both.
+        /// </summary>
+        public static string SetLayoutResolution(string header, int width, int height)
+        {
+            var h = string.IsNullOrWhiteSpace(header) ? DefaultHeader : header;
+            if (width <= 0 || height <= 0)
+            {
+                h = RemoveTagFromHeader("LayoutResX", "[Script Info]", h);
+                return RemoveTagFromHeader("LayoutResY", "[Script Info]", h);
+            }
+
+            h = AddTagToHeader("LayoutResX", "LayoutResX: " + width.ToString(CultureInfo.InvariantCulture), "[Script Info]", h);
+            return AddTagToHeader("LayoutResY", "LayoutResY: " + height.ToString(CultureInfo.InvariantCulture), "[Script Info]", h);
+        }
+
+        /// <summary>
+        /// The LayoutRes a script needs after its PlayRes is resampled from source to target, so it
+        /// renders the same (Aegisub's rule, "Properly adjust LayoutRes when resampling resolution").
+        /// LayoutResY never changes (vertical blur and the perspective focal length are in its
+        /// units), and LayoutResX follows the change of aspect ratio, so the ratio between the
+        /// LayoutRes and PlayRes aspect ratios - how much text is stretched against drawings -
+        /// stays the same. A proportional resample (same aspect ratio) leaves LayoutRes untouched.
+        /// </summary>
+        public static (int Width, int Height) GetLayoutResolutionAfterResample(int layoutWidth, int layoutHeight, decimal sourceWidth, decimal sourceHeight, decimal targetWidth, decimal targetHeight)
+        {
+            if (layoutWidth <= 0 || layoutHeight <= 0 || sourceWidth <= 0 || sourceHeight <= 0 || targetWidth <= 0 || targetHeight <= 0)
+            {
+                return (layoutWidth, layoutHeight);
+            }
+
+            var sourceAspect = sourceWidth / sourceHeight;
+            var targetAspect = targetWidth / targetHeight;
+            var width = (int)Math.Round(layoutWidth * targetAspect / sourceAspect, MidpointRounding.AwayFromZero);
+            return (Math.Max(1, width), layoutHeight);
+        }
+
+        /// <summary>
+        /// The display size of a video frame: the storage size widened (or heightened) to the display
+        /// aspect ratio, never shrunk - an anamorphic 720x576 PAL DVD with DAR 16:9 gives 1024x576.
+        /// This is what LayoutRes should be set to for a new script (libass ASS File Format Guide).
+        /// A missing or invalid display aspect ratio means square pixels.
+        /// </summary>
+        public static (int Width, int Height) GetDisplayResolution(int storageWidth, int storageHeight, double displayAspectRatio)
+        {
+            if (storageWidth <= 0 || storageHeight <= 0)
+            {
+                return (storageWidth, storageHeight);
+            }
+
+            var storageAspect = (double)storageWidth / storageHeight;
+            if (displayAspectRatio <= 0 || double.IsNaN(displayAspectRatio) || double.IsInfinity(displayAspectRatio))
+            {
+                displayAspectRatio = storageAspect;
+            }
+
+            return ((int)Math.Round(storageWidth * Math.Max(1.0, displayAspectRatio / storageAspect), MidpointRounding.AwayFromZero),
+                    (int)Math.Round(storageHeight * Math.Max(1.0, storageAspect / displayAspectRatio), MidpointRounding.AwayFromZero));
         }
     }
 }

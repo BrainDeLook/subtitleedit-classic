@@ -1234,6 +1234,7 @@ namespace Nikse.SubtitleEdit.Forms.Styles
                 return;
             }
 
+            var firstRemoved = listViewStyles.SelectedIndices[0];
             foreach (ListViewItem selectedItem in listViewStyles.SelectedItems)
             {
                 var name = selectedItem.Text;
@@ -1254,7 +1255,7 @@ namespace Nikse.SubtitleEdit.Forms.Styles
                 InitializeStylesListView();
             }
 
-            UpdateSelectedIndices(listViewStyles);
+            UpdateSelectedIndices(listViewStyles, firstRemoved);
         }
 
         private void buttonRemoveAll_Click(object sender, EventArgs e)
@@ -1733,6 +1734,13 @@ namespace Nikse.SubtitleEdit.Forms.Styles
 
         private void listViewStyles_KeyDown(object sender, KeyEventArgs e)
         {
+            if (e.Modifiers == Keys.Control && (e.KeyCode == Keys.Up || e.KeyCode == Keys.Down))
+            {
+                ClassicStyleTransfer.MoveRows(listViewStyles, _currentFileStyles, e.KeyCode == Keys.Up ? "up" : "down");
+                e.SuppressKeyPress = true;
+                return;
+            }
+
             if (e.Modifiers == Keys.Control && e.KeyCode == Keys.C)
             {
                 buttonCopy_Click(null, null);
@@ -1760,122 +1768,22 @@ namespace Nikse.SubtitleEdit.Forms.Styles
 
         private void moveUpToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            MoveUp(listViewStyles);
-        }
-
-        private void MoveUp(ListView listView)
-        {
-            if (listView.SelectedItems.Count != 1)
-            {
-                return;
-            }
-
-            var idx = listView.SelectedItems[0].Index;
-            if (idx == 0)
-            {
-                return;
-            }
-
-            var item = listView.SelectedItems[0];
-            listView.Items.RemoveAt(idx);
-
-            var style = _currentFileStyles[idx];
-            _currentFileStyles.RemoveAt(idx);
-            _currentFileStyles.Insert(idx - 1, style);
-
-
-            idx--;
-            listView.Items.Insert(idx, item);
-            UpdateSelectedIndices(listView, idx);
-        }
-
-        private void MoveDown(ListView listView)
-        {
-            if (listView.SelectedItems.Count != 1)
-            {
-                return;
-            }
-
-            var idx = listView.SelectedItems[0].Index;
-            if (idx >= listView.Items.Count - 1)
-            {
-                return;
-            }
-
-            var item = listView.SelectedItems[0];
-            listView.Items.RemoveAt(idx);
-
-            var style = _currentFileStyles[idx];
-            _currentFileStyles.RemoveAt(idx);
-            _currentFileStyles.Insert(idx + 1, style);
-
-            idx++;
-            listView.Items.Insert(idx, item);
-            UpdateSelectedIndices(listView, idx);
-        }
-
-        private void MoveToTop(ListView listView)
-        {
-            if (listView.SelectedItems.Count != 1)
-            {
-                return;
-            }
-
-            var idx = listView.SelectedItems[0].Index;
-            if (idx == 0)
-            {
-                return;
-            }
-
-            var item = listView.SelectedItems[0];
-            listView.Items.RemoveAt(idx);
-
-            var style = _currentFileStyles[idx];
-            _currentFileStyles.RemoveAt(idx);
-            _currentFileStyles.Insert(0, style);
-
-            idx = 0;
-            listView.Items.Insert(idx, item);
-            UpdateSelectedIndices(listView, idx);
-        }
-
-        private void MoveToBottom(ListView listView)
-        {
-            if (listView.SelectedItems.Count != 1)
-            {
-                return;
-            }
-
-            var idx = listView.SelectedItems[0].Index;
-            if (idx == listView.Items.Count - 1)
-            {
-                return;
-            }
-
-            var item = listView.SelectedItems[0];
-            listView.Items.RemoveAt(idx);
-
-            var style = _currentFileStyles[idx];
-            _currentFileStyles.RemoveAt(idx);
-            _currentFileStyles.Add(style);
-
-            listView.Items.Add(item);
-            UpdateSelectedIndices(listView);
+            ClassicStyleTransfer.MoveRows(listViewStyles, _currentFileStyles, "up");
         }
 
         private void moveDownToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            MoveDown(listViewStyles);
+            ClassicStyleTransfer.MoveRows(listViewStyles, _currentFileStyles, "down");
         }
 
         private void moveTopToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            MoveToTop(listViewStyles);
+            ClassicStyleTransfer.MoveRows(listViewStyles, _currentFileStyles, "top");
         }
 
         private void moveBottomToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            MoveToBottom(listViewStyles);
+            ClassicStyleTransfer.MoveRows(listViewStyles, _currentFileStyles, "bottom");
         }
 
         private void setPreviewTextToolStripMenuItem_Click(object sender, EventArgs e)

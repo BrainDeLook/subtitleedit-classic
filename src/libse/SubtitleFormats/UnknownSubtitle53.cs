@@ -1,4 +1,5 @@
 ﻿using Nikse.SubtitleEdit.Core.Common;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -43,7 +44,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             foreach (string line in lines)
             {
                 string s = line.Trim();
-                if (RegexTimeCodes.Match(s).Success)
+                if (RegexTimeCodes.IsMatch(s))
                 {
                     if (!string.IsNullOrEmpty(p?.Text))
                     {
@@ -76,6 +77,11 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                 else if (s.Length == 11 && RegexTimeCodesEnd.IsMatch(line) && p != null)
                 {
                     p.EndTime = DecodeTimeCodeFramesFourParts(s.Split(':'));
+                }
+                else if (s.Length > 0 && p != null)
+                {
+                    // continuation line (ToText writes a two-line cue as two lines) - was an error and lost
+                    p.Text = (p.Text + Environment.NewLine + s).Trim();
                 }
                 else if (s.Length > 0)
                 {

@@ -85,7 +85,7 @@ namespace Nikse.SubtitleEdit.Forms.Tts
                 var noteRow = root.RowCount++; root.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); root.Controls.Add(note, 0, noteRow); root.SetColumnSpan(note, 2);
                 var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft }; var ok = new Button { Text = "OK", DialogResult = DialogResult.OK }; var cancel = new Button { Text = CL("Отмена", "Cancel"), DialogResult = DialogResult.Cancel }; buttons.Controls.AddRange(new Control[] { cancel, ok });
                 var rowButtons = root.RowCount++; root.RowStyles.Add(new RowStyle(SizeType.Absolute, 38)); root.Controls.Add(buttons, 0, rowButtons); root.SetColumnSpan(buttons, 2);
-                dialog.ClientSize = new Size(620, id == "edge" ? 340 : 210); dialog.MinimumSize = dialog.Size; dialog.Controls.Add(root); dialog.AcceptButton = ok; dialog.CancelButton = cancel;
+                dialog.ClientSize = new Size(620, id == "edge" ? 340 : 210); dialog.MinimumSize = dialog.Size; dialog.Controls.Add(root); dialog.AcceptButton = ok; dialog.CancelButton = cancel; dialog.ActiveControl = id == "mistral" ? key : id == "google" ? keyFile : exe;
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 settings.Credentials.ApiKey = key.Text.Trim(); settings.KeyFile = keyFile.Text.Trim(); settings.Python = python.Text.Trim(); settings.Executable = exe.Text.Trim(); settings.Rate = ClassicOnlineTts.NormalizeProsody(rate.Text, "%"); settings.Pitch = ClassicOnlineTts.NormalizeProsody(pitch.Text, "Hz"); settings.Volume = ClassicOnlineTts.NormalizeProsody(volume.Text, "%"); settings.Save(id); FillFinalOnlineControls(id);
             }

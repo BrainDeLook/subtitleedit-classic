@@ -105,7 +105,7 @@
             this.listViewShotChanges.TabIndex = 0;
             this.listViewShotChanges.UseCompatibleStateImageBehavior = false;
             this.listViewShotChanges.View = System.Windows.Forms.View.Details;
-            this.listViewShotChanges.DoubleClick += new System.EventHandler(this.listViewShotChanges_DoubleClick);
+            this.listViewShotChanges.MouseDoubleClick += new System.Windows.Forms.MouseEventHandler(this.listViewShotChanges_MouseDoubleClick);
             // 
             // columnHeaderNumber
             // 

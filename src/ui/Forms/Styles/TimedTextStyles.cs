@@ -371,17 +371,14 @@ namespace Nikse.SubtitleEdit.Forms.Styles
         {
             if (listViewStyles.SelectedItems.Count == 1)
             {
-                int index = listViewStyles.SelectedItems[0].Index;
-                string name = listViewStyles.SelectedItems[0].Text;
-
-                UpdateHeaderXmlRemoveStyle(listViewStyles.SelectedItems[0].Text);
-                listViewStyles.Items.RemoveAt(listViewStyles.SelectedItems[0].Index);
-
-                if (index >= listViewStyles.Items.Count)
+                var item = listViewStyles.SelectedItems[0];
+                var index = item.Index;
+                UpdateHeaderXmlRemoveStyle(item.Text);
+                listViewStyles.Items.Remove(item);
+                if (listViewStyles.Items.Count > 0)
                 {
-                    index--;
+                    listViewStyles.Items[Math.Min(index, listViewStyles.Items.Count - 1)].Selected = true;
                 }
-                listViewStyles.Items[index].Selected = true;
             }
         }
 

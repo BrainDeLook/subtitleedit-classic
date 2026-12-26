@@ -39,21 +39,22 @@ namespace Nikse.SubtitleEdit.Core.Http
             try
             {
                 _httpClient.Timeout = Timeout.InfiniteTimeSpan;
-                using (var response = await _httpClient.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken))
+                using (var response = await _httpClient.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
                 {
+                    response.EnsureSuccessStatusCode();
                     var contentLength = response.Content.Headers.ContentLength;
-                    using (var downloadStream = await response.Content.ReadAsStreamAsync())
+                    using (var downloadStream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                     {
-                        if (progress == null || !contentLength.HasValue)
+                        if (progress == null || contentLength.GetValueOrDefault() <= 0)
                         {
-                            await downloadStream.CopyToAsync(destination);
+                            await downloadStream.CopyToAsync(destination, 81920, cancellationToken).ConfigureAwait(false);
                             return;
                         }
 
                         // Convert absolute progress (bytes downloaded) into relative progress (0% - 100%)
                         var relativeProgress = new Progress<long>(totalBytes => progress.Report((float)totalBytes / contentLength.Value));
                         // Use extension method to report progress while downloading
-                        await CopyToAsync(downloadStream, destination, 81920, relativeProgress, cancellationToken);
+                        await CopyToAsync(downloadStream, destination, 81920, relativeProgress, cancellationToken).ConfigureAwait(false);
                         progress.Report(1);
                     }
                 }

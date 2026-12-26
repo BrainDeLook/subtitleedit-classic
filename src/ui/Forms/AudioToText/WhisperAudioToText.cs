@@ -48,6 +48,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
         private readonly WavePeakData _wavePeaks;
         private readonly List<string> _outputBatchFileNames = new List<string>();
 
+        public bool SkipPersistentPeakCache { get; set; }
         public bool UnknownArgument { get; set; }
         public bool RunningOnCuda { get; set; }
         public bool IncompleteModel { get; set; }
@@ -225,7 +226,10 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                     var parts = model.Folder.Split('/', '\\').ToList();
                     path = Path.Combine(path, parts[0]);
 
-                    if (Directory.Exists(path))
+                    var isDownloaded = Configuration.Settings.Tools.WhisperChoice == WhisperChoice.PurfviewFasterWhisperXxl
+                        ? File.Exists(Path.Combine(modelsFolder, model.Folder, "model.bin"))
+                        : Directory.Exists(path);
+                    if (isDownloaded)
                     {
                         comboBoxModels.Items.Add(model);
                         if (model.Name == selectName)
@@ -516,6 +520,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             progressBar1.Style = ProgressBarStyle.Blocks;
             timer1.Start();
             var transcript = TranscribeViaWhisper(waveFileName, _videoFileName);
+            transcript?.AddTimeToAllParagraphs(TimeSpan.FromMilliseconds(MediaTimeline.ForFile(_videoFileName).OffsetMilliseconds));
             timer1.Stop();
             if (_cancel && (transcript == null || transcript.Paragraphs.Count == 0 || MessageBox.Show(LanguageSettings.Current.AudioToText.KeepPartialTranscription, Text, MessageBoxButtons.YesNoCancel) != DialogResult.Yes))
             {
@@ -566,6 +571,8 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                 Configuration.Settings.Tools.WhisperPostProcessingFixShortDuration,
                 Configuration.Settings.Tools.WhisperPostProcessingSplitLines);
 
+            TranscribedSubtitle = FixSpeechCommonErrors(TranscribedSubtitle, checkBoxUsePostProcessing.Checked,
+                checkBoxTranslateToEnglish.Checked ? "en" : _languageCode);
             UpdateLog();
             SeLogger.WhisperInfo(textBoxLog.Text);
             if (transcript == null || transcript.Paragraphs.Count == 0)
@@ -665,6 +672,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                 _outputText.Add(string.Empty);
                 progressBar1.Style = ProgressBarStyle.Blocks;
                 var transcript = TranscribeViaWhisper(waveFileName, videoFileName);
+            transcript?.AddTimeToAllParagraphs(TimeSpan.FromMilliseconds(MediaTimeline.ForFile(videoFileName).OffsetMilliseconds));
                 if (_cancel)
                 {
                     TaskbarList.SetProgressState(_parentForm.Handle, TaskbarButtonProgressFlags.NoProgress);
@@ -704,6 +712,8 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                     Configuration.Settings.Tools.WhisperPostProcessingSplitLines);
 
 
+                TranscribedSubtitle = FixSpeechCommonErrors(TranscribedSubtitle, checkBoxUsePostProcessing.Checked,
+                    checkBoxTranslateToEnglish.Checked ? "en" : _languageCode);
                 SaveToSourceFolder(videoFileName);
                 TaskbarList.SetProgressValue(_parentForm.Handle, _batchFileNumber, listViewInputFiles.Items.Count);
             }
@@ -722,8 +732,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                 MessageBox.Show(this, $"{errorCount} error(s)!{Environment.NewLine}{errors}", Text, MessageBoxButtons.OK);
             }
 
-            var fileList = Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, _outputBatchFileNames);
-            MessageBox.Show(this, string.Format(LanguageSettings.Current.AudioToText.XFilesSavedToVideoSourceFolder, listViewInputFiles.Items.Count - errorCount) + fileList, Text, MessageBoxButtons.OK);
+            using (var files = new ClassicGeneratedFilesForm(_outputBatchFileNames)) files.ShowDialog(this);
 
             EnableGroupBoxInputFiles(true);
             buttonGenerate.Enabled = true;
@@ -798,15 +807,16 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                     {
                         if (!string.IsNullOrEmpty(_videoFileName) && File.Exists(_videoFileName))
                         {
-                            return waveFile.GeneratePeaks(delayInMilliseconds, WavePeakGenerator.GetPeakWaveFileName(_videoFileName));
+                            return waveFile.GeneratePeaks(delayInMilliseconds + MediaTimeline.ForFile(_videoFileName).OffsetMilliseconds, SkipPersistentPeakCache ? null : WavePeakGenerator.GetPeakWaveFileName(_videoFileName));
                         }
                     }
                 }
             }
             catch
             {
-                // ignore
+                // A missing waveform is optional; transcription can continue.
             }
+            finally { if (File.Exists(targetFile)) File.Delete(targetFile); }
 
             return null;
         }
@@ -838,10 +848,12 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
 
             var text = TranscribedSubtitle.ToText(format);
 
-            var fileName = Path.Combine(Utilities.GetPathAndFileNameWithoutExtension(videoFileName)) + format.Extension;
+            var stem = Utilities.GetPathAndFileNameWithoutExtension(videoFileName);
+            var languageSuffix = SpeechToTextFileNameLanguage.Suffix(checkBoxTranslateToEnglish.Checked, _languageCode, TranscribedSubtitle);
+            var fileName = stem + languageSuffix + format.Extension;
             if (File.Exists(fileName))
             {
-                fileName = $"{Path.Combine(Utilities.GetPathAndFileNameWithoutExtension(videoFileName))}.{Guid.NewGuid().ToString()}{format.Extension}";
+                fileName = $"{stem}.{Guid.NewGuid()}{languageSuffix}{format.Extension}";
             }
 
             try
@@ -930,17 +942,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             Application.DoEvents();
             _resultList = new List<ResultText>();
 
-            var inputFile = waveFileName;
-            if (!_useCenterChannelOnly &&
-                comboBoxWhisperEngine.Text == WhisperChoice.PurfviewFasterWhisperXxl &&
-                (videoFileName.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase) ||
-                 videoFileName.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) &&
-                _audioTrackNumber <= 0)
-            {
-                inputFile = videoFileName;
-            }
-
-            var process = GetWhisperProcess(inputFile, model.Name, _languageCode, checkBoxTranslateToEnglish.Checked, OutputHandler);
+            var process = GetWhisperProcess(waveFileName, model.Name, _languageCode, checkBoxTranslateToEnglish.Checked, OutputHandler);
             var sw = Stopwatch.StartNew();
             _outputText.Add($"Calling whisper ({Configuration.Settings.Tools.WhisperChoice}) with : {process.StartInfo.FileName} {process.StartInfo.Arguments}{Environment.NewLine}");
             _startTicks = Stopwatch.GetTimestamp();
@@ -1210,9 +1212,32 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             return (decimal)(TimeCode.ParseToMilliseconds(timeCode) / 1000.0);
         }
 
+        private static readonly Regex PurfviewTrackOption = new Regex(
+            @"(?<!\S)--ff_track(?:\s+|=)(?:""(?<track>\d+)""|(?<track>\d+))(?=\s|$)|""(?:\\.|[^""\\])*""",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        internal static int? PurfviewTrackIndex(string arguments)
+        {
+            var index = (int?)null;
+            foreach (Match match in PurfviewTrackOption.Matches(arguments ?? string.Empty))
+            {
+                if (int.TryParse(match.Groups["track"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0)
+                {
+                    index = number - 1;
+                }
+            }
+            return index;
+        }
+
+        internal static string PurfviewArgumentsForWave(string arguments)
+        {
+            return PurfviewTrackOption.Replace(arguments ?? string.Empty,
+                match => match.Groups["track"].Success ? string.Empty : match.Value).Trim();
+        }
+
         private string GenerateWavFile(string videoFileName, int audioTrackNumber)
         {
-            if (videoFileName.EndsWith(".wav"))
+            if (videoFileName.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
             {
                 try
                 {
@@ -1336,16 +1361,26 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             }
 
             var audioParameter = string.Empty;
-            if (audioTrackNumber > 0)
+            if (audioTrackNumber >= 0 && !videoFileName.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
             {
                 audioParameter = $"-map 0:a:{audioTrackNumber}";
             }
 
+            var frontCenter = _useCenterChannelOnly;
+            if (comboBoxWhisperEngine.Text == WhisperChoice.PurfviewFasterWhisperXxl &&
+                !videoFileName.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+            {
+                var track = PurfviewTrackIndex(Configuration.Settings.Tools.WhisperExtraSettings) ?? Math.Max(0, audioTrackNumber);
+                audioParameter = "-map 0:a:" + track.ToString(CultureInfo.InvariantCulture);
+                frontCenter = Configuration.Settings.General.FFmpegUseCenterChannelOnly &&
+                    FfmpegMediaInfo.Parse(videoFileName).HasFrontCenterAudio(track);
+            }
+
             labelFC.Text = string.Empty;
             var fFmpegWaveTranscodeSettings = "-i \"{0}\" -vn -ar 16000 -ac 1 -ab 32k -af volume=1.75 -f wav {2} \"{1}\"";
-            if (_useCenterChannelOnly)
+            if (frontCenter)
             {
-                fFmpegWaveTranscodeSettings = "-i \"{0}\" -vn -ar 16000 -ab 32k -af volume=1.75 -af \"pan=mono|c0=FC\" -f wav {2} \"{1}\"";
+                fFmpegWaveTranscodeSettings = "-i \"{0}\" -vn -ar 16000 -ab 32k -af \"pan=mono|c0=FC,volume=1.75\" -f wav {2} \"{1}\"";
                 labelFC.Text = "FC";
             }
 
@@ -1424,8 +1459,14 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             var w = WhisperHelper.GetWhisperPathAndFileName();
             var m = ClassicLegacyAsr.ModelArgument(model);
             if(model==ClassicLegacyAsr.AnimeName){if(language!="ja")throw new ArgumentException("anime-whisper supports Japanese transcription only.");translateToEnglish="";}
-            var languageArgument=ClassicLegacyAsr.LanguageArguments(Configuration.Settings.Tools.WhisperChoice,language,Configuration.Settings.Tools.WhisperExtraSettings);
-            var parameters = $"{languageArgument}--model \"{m}\" {outputSrt}{translateToEnglish}{Configuration.Settings.Tools.WhisperExtraSettings} \"{waveFileName}\"{postParams}";
+            var choice = Configuration.Settings.Tools.WhisperChoice;
+            var extra = Configuration.Settings.Tools.WhisperExtraSettings;
+            if (choice == WhisperChoice.PurfviewFasterWhisperXxl && waveFileName.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+            {
+                extra = PurfviewArgumentsForWave(extra);
+            }
+            var languageArgument = ClassicLegacyAsr.LanguageArguments(choice, language, extra);
+            var parameters = $"{languageArgument}--model \"{m}\" {outputSrt}{translateToEnglish}{extra} \"{waveFileName}\"{postParams}";
 
             SeLogger.WhisperInfo($"{w} {parameters}");
 
@@ -1689,7 +1730,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             using (var form = new WhisperModelDownload { AutoClose = true })
             {
                 var result = form.ShowDialog(this);
-                if (result == DialogResult.OK)
+                if (result == DialogResult.OK || form.ModelsDeleted)
                 {
                     FillModels(comboBoxModels, form.LastDownloadedModel != null ? form.LastDownloadedModel.Name : string.Empty);
                 }
@@ -1718,10 +1759,18 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
 
         private void buttonRemoveFile_Click(object sender, EventArgs e)
         {
+            if (listViewInputFiles.SelectedIndices.Count == 0)
+            {
+                return;
+            }
+
+            var first = listViewInputFiles.SelectedIndices[0];
             for (var i = listViewInputFiles.SelectedIndices.Count - 1; i >= 0; i--)
             {
                 listViewInputFiles.Items.RemoveAt(listViewInputFiles.SelectedIndices[i]);
             }
+
+            listViewInputFiles.SelectAfterRemoval(first);
         }
 
         private void buttonClear_Click(object sender, EventArgs e)
@@ -2032,7 +2081,13 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
 
         private void comboBoxLanguages_SelectedIndexChanged(object sender, EventArgs e)
         {
-            if (IsModernSpeech) { SaveModernSelection(); return; }
+            if (IsModernSpeech)
+            {
+                if (!_modernUpdating && comboBoxLanguages.SelectedItem is SpeechLanguage language)
+                    _modernOptions.PreferredLanguage = language.Code;
+                SaveModernSelection();
+                return;
+            }
             if (comboBoxLanguages.SelectedIndex > 0 && comboBoxLanguages.Text == LanguageSettings.Current.General.ChangeLanguageFilter)
             {
                 using (var form = new DefaultLanguagesChooser(Configuration.Settings.General.DefaultLanguages))
@@ -2303,11 +2358,19 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
 
         private void comboBoxWhisperEngine_SelectedIndexChanged(object sender, EventArgs e)
         {
+            var wasModern = _modernReady && ModernNames.Contains(_modernOptions.Engine);
             if (HandleModernEngineChanged()) return;
             FixPurfviewWhisperStandardArgument(labelAdvanced, comboBoxWhisperEngine.Text);
 
+            if (wasModern)
+            {
+                _modernOptions.Engine = comboBoxWhisperEngine.Text;
+                _modernOptions.Save();
+            }
+
             if (comboBoxWhisperEngine.Text == Configuration.Settings.Tools.WhisperChoice)
             {
+                if (wasModern) Init();
                 return;
             }
 
@@ -2482,6 +2545,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                     Configuration.Settings.Tools.WhisperPostProcessingFixCasing,
                     Configuration.Settings.Tools.WhisperPostProcessingFixShortDuration,
                     Configuration.Settings.Tools.WhisperPostProcessingSplitLines);
+                TranscribedSubtitle = FixSpeechCommonErrors(TranscribedSubtitle, checkBoxUsePostProcessing.Checked, _languageCode);
                 DialogResult = DialogResult.OK;
             }
             finally
@@ -2501,7 +2565,7 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
             if (IsModernSpeech)
             {
                 if(ModernEngine.Family=="compatible-api"){EditCompatibleAsrSettings();return;}
-                using (var settings = new ClassicSpeechSettings(ModernEngine, _modernOptions)) settings.ShowDialog(this);
+                using (var settings = new ClassicSpeechSettings(ModernEngine, _modernOptions, _selectedSpeech == null)) settings.ShowDialog(this);
                 UpdateModernRuntimeStatus(); return;
             }
             using (var form = new WhisperAdvanced(comboBoxWhisperEngine.Text))
@@ -2578,6 +2642,10 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                 SplitLines = Configuration.Settings.Tools.WhisperPostProcessingSplitLines,
                 FixCasing = Configuration.Settings.Tools.WhisperPostProcessingFixCasing,
                 FixShortDuration = Configuration.Settings.Tools.WhisperPostProcessingFixShortDuration,
+                FixCommonErrors = Configuration.Settings.Tools.WhisperPostProcessingFixCommonErrors,
+                ApplyMultipleReplace = Configuration.Settings.Tools.WhisperPostProcessingMultipleReplace,
+                UseBuiltInFixes = Configuration.Settings.Tools.WhisperPostProcessingUseBuiltInFixes,
+                FixProfile = Configuration.Settings.Tools.WhisperPostProcessingFixProfile,
             })
             {
                 if (form.ShowDialog(owner) == DialogResult.OK)
@@ -2587,8 +2655,51 @@ namespace Nikse.SubtitleEdit.Forms.AudioToText
                     Configuration.Settings.Tools.WhisperPostProcessingSplitLines = form.SplitLines;
                     Configuration.Settings.Tools.WhisperPostProcessingFixCasing = form.FixCasing;
                     Configuration.Settings.Tools.WhisperPostProcessingFixShortDuration = form.FixShortDuration;
+                    Configuration.Settings.Tools.WhisperPostProcessingFixCommonErrors = form.FixCommonErrors;
+                    Configuration.Settings.Tools.WhisperPostProcessingMultipleReplace = form.ApplyMultipleReplace;
+                    Configuration.Settings.Tools.WhisperPostProcessingUseBuiltInFixes = form.UseBuiltInFixes;
+                    Configuration.Settings.Tools.WhisperPostProcessingFixProfile = form.FixProfile;
+                    Configuration.Settings.Tools.WhisperPostProcessingFixProfiles = form.FixProfiles;
+                    Configuration.Settings.Save();
                 }
             }
+        }
+
+        internal static Subtitle FixSpeechCommonErrors(Subtitle subtitle, bool postProcessing, string language)
+        {
+            var settings = Configuration.Settings.Tools;
+            if (postProcessing && settings.WhisperPostProcessingMultipleReplace && subtitle.Paragraphs.Count > 0)
+            {
+                subtitle = new Subtitle(subtitle, false);
+                using var replace = new MultipleReplace();
+                replace.RunFromBatch(subtitle);
+                subtitle = replace.FixedSubtitle; // Keep empty cues for speech timings.
+            }
+
+            if (!postProcessing || !settings.WhisperPostProcessingFixCommonErrors || subtitle.Paragraphs.Count == 0)
+            {
+                return subtitle;
+            }
+
+            var detectedLanguage = ClassicSpeechExtras.NormalizeLanguage(language);
+            var culture = CultureInfo.GetCultures(CultureTypes.NeutralCultures | CultureTypes.SpecificCultures)
+                .FirstOrDefault(candidate => string.Equals(candidate.Name, detectedLanguage, StringComparison.OrdinalIgnoreCase));
+            detectedLanguage = culture?.Name ?? LanguageAutoDetect.AutoDetectGoogleLanguage(subtitle);
+            var rules = settings.WhisperPostProcessingUseBuiltInFixes ? new Nikse.SubtitleEdit.Core.Settings.FixCommonErrorsSettings() : null;
+            if (settings.WhisperPostProcessingFixProfile != null &&
+                settings.WhisperPostProcessingFixProfiles.TryGetValue(settings.WhisperPostProcessingFixProfile, out var savedRules))
+            {
+                rules = new Nikse.SubtitleEdit.Core.Settings.FixCommonErrorsSettings();
+                rules.LoadUserDefaultFixes(savedRules);
+            }
+            return ClassicSpeechExtras.ProcessByActor(subtitle, group =>
+            {
+                using var fixer = new FixCommonErrors { BatchMode = true };
+                SubtitleFormat format = group.Paragraphs.Any(p => !string.IsNullOrEmpty(p.Actor))
+                    ? (SubtitleFormat)new AdvancedSubStationAlpha() : new SubRip();
+                fixer.RunBatch(group, format, Encoding.UTF8, detectedLanguage, rules);
+                return fixer.FixedSubtitle;
+            });
         }
 
         private void WhisperAudioToText_Activated(object sender, EventArgs e)

@@ -23,6 +23,8 @@ namespace Nikse.SubtitleEdit.Core.VobSub
         public Idx(List<string> lines)
         {
             int languageIndex = 0;
+            int currentTrack = 0;
+            string currentLanguage = string.Empty;
             foreach (string line in lines)
             {
                 if (TimeCodeLinePattern.IsMatch(line))
@@ -30,6 +32,8 @@ namespace Nikse.SubtitleEdit.Core.VobSub
                     IdxParagraph p = GetTimeCodeAndFilePosition(line);
                     if (p != null)
                     {
+                        p.TrackIndex = currentTrack;
+                        p.LanguageCode = currentLanguage;
                         IdxParagraphs.Add(p);
                     }
                 }
@@ -61,6 +65,8 @@ namespace Nikse.SubtitleEdit.Core.VobSub
                         }
                         // Use U+200E (LEFT-TO-RIGHT MARK) to support right-to-left scripts
                         Languages.Add(string.Format("{0} \x200E(0x{1:x})", languageName, languageIndex + 32));
+                        currentTrack = languageIndex;
+                        currentLanguage = twoLetterLanguageId;
                         languageIndex++;
                     }
                 }

@@ -11,6 +11,11 @@ namespace Nikse.SubtitleEdit.Forms
         public int VideoHeight { get; set; }
 
         public ChooseResolution()
+            : this(1920, 1080)
+        {
+        }
+
+        internal ChooseResolution(int width, int height)
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
@@ -19,6 +24,15 @@ namespace Nikse.SubtitleEdit.Forms
             buttonCancel.Text = LanguageSettings.Current.General.Cancel;
             Text = LanguageSettings.Current.ExportPngXml.VideoResolution;
             labelVideoResolution.Text = LanguageSettings.Current.ExportPngXml.VideoResolution;
+            numericUpDownVideoWidth.Minimum = numericUpDownVideoHeight.Minimum = 16;
+            numericUpDownVideoWidth.Maximum = numericUpDownVideoHeight.Maximum = 16384;
+            SetDimensions(width, height);
+        }
+
+        private void SetDimensions(int width, int height)
+        {
+            numericUpDownVideoWidth.Value = Math.Max(numericUpDownVideoWidth.Minimum, Math.Min(numericUpDownVideoWidth.Maximum, width));
+            numericUpDownVideoHeight.Value = Math.Max(numericUpDownVideoHeight.Minimum, Math.Min(numericUpDownVideoHeight.Maximum, height));
         }
 
         private void button1_Click(object sender, EventArgs e)
@@ -32,8 +46,7 @@ namespace Nikse.SubtitleEdit.Forms
                 VideoInfo info = UiUtil.GetVideoInfo(openFileDialog1.FileName);
                 if (info != null && info.Success)
                 {
-                    numericUpDownVideoWidth.Value = info.Width;
-                    numericUpDownVideoHeight.Value = info.Height;
+                    SetDimensions(info.Width, info.Height);
                 }
             }
         }

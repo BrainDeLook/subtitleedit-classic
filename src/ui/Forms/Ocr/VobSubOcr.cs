@@ -64,7 +64,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             }
         }
 
-        internal class SubPicturesWithSeparateTimeCodes
+        public class SubPicturesWithSeparateTimeCodes
         {
             public SubPicture Picture { get; }
             public TimeSpan Start { get; }
@@ -331,13 +331,14 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
         private IList<IBinaryParagraphWithPosition> _binaryParagraphWithPositions;
 
         private string _lastLine;
+        private ISet<string> _runAbbreviations;
         private string _languageId;
         private string _importLanguageString;
 
         // Dictionaries/spellchecking/fixing
         private OcrFixEngine _ocrFixEngine;
         private int _tesseractOcrAutoFixes;
-        private string Tesseract5Version = "5.5.0";
+        private string Tesseract5Version = DownloadTesseract5.TesseractVersion;
 
         // Minimum driver version for CUDA 11.8 (PaddleOCR GPU version)
         private static readonly string requiredDriverVersion = "522.25";
@@ -419,6 +420,10 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             InitializeComponent();
             UiUtil.FixFonts(this);
             SetDoubleBuffered(subtitleListView1);
+            InitializeForcedCueCount();
+            var editor = Configuration.Settings.General;
+            textBoxCurrentText.TextBoxFont = UiUtil.CreateSubtitleFont(editor.SubtitleFontName,
+                editor.SubtitleTextBoxFontSize, editor.SubtitleTextBoxFontBold);
 
             _unknownWordsDictionary = new Dictionary<string, int>();
             var language = LanguageSettings.Current.VobSubOcr;
@@ -1022,10 +1027,27 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             DoBatch();
         }
 
-        internal void InitializeBatch(List<SubPicturesWithSeparateTimeCodes> list, string fileName, string language, string ocrEngine)
+        internal void InitializeBatch(List<SubPicturesWithSeparateTimeCodes> list, string fileName, string language, string ocrEngine, CancellationToken cancellationToken = default)
         {
             Initialize(list, Configuration.Settings.VobSubOcr, fileName);
             InitializeOcrEngineBatch(language, ocrEngine);
+            _cancellationToken = cancellationToken;
+            DoBatch();
+        }
+
+        internal void InitializeBatch(Subtitle imageSubtitle, string language, string ocrEngine, CancellationToken cancellationToken)
+        {
+            Initialize(imageSubtitle, Configuration.Settings.VobSubOcr, false);
+            InitializeOcrEngineBatch(language, ocrEngine);
+            _cancellationToken = cancellationToken;
+            DoBatch();
+        }
+
+        internal void InitializeBatch(List<SpHeader> pictures, string fileName, string language, string ocrEngine, CancellationToken cancellationToken)
+        {
+            Initialize(fileName, null, Configuration.Settings.VobSubOcr, pictures);
+            InitializeOcrEngineBatch(language, ocrEngine);
+            _cancellationToken = cancellationToken;
             DoBatch();
         }
 
@@ -1548,7 +1570,8 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                     _subtitle.Paragraphs.Add(new Paragraph
                     {
                         StartTime = new TimeCode(x.StartTime / 90.0),
-                        EndTime = new TimeCode(x.EndTime / 90.0)
+                        EndTime = new TimeCode(x.EndTime / 90.0),
+                        Forced = x.IsForced,
                     });
                 }
             }
@@ -1582,7 +1605,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                     checkBoxShowOnlyForced.Checked == false)
                 {
                     _vobSubMergedPackList.Add(x);
-                    Paragraph p = new Paragraph(string.Empty, x.StartTime.TotalMilliseconds, x.EndTime.TotalMilliseconds);
+                    var p = new Paragraph(string.Empty, x.StartTime.TotalMilliseconds, x.EndTime.TotalMilliseconds) { Forced = x.IsForced };
                     if (checkBoxUseTimeCodesFromIdx.Checked && x.IdxLine != null)
                     {
                         double durationMilliseconds = p.DurationTotalMilliseconds;
@@ -1622,7 +1645,8 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                 _subtitle.Paragraphs.Add(new Paragraph
                 {
                     StartTime = new TimeCode(x.StartTimeCode.TotalMilliseconds),
-                    EndTime = new TimeCode(x.EndTimeCode.TotalMilliseconds)
+                    EndTime = new TimeCode(x.EndTimeCode.TotalMilliseconds),
+                    Forced = x.IsForced,
                 });
             }
 
@@ -1662,61 +1686,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             }
         }
 
-        public bool GetIsForced(int index)
-        {
-            if (_mp4List != null)
-            {
-                return _mp4List[index].Picture.Forced;
-            }
-
-            if (_spList != null)
-            {
-                return _spList[index].Picture.Forced;
-            }
-
-            if (_bdnXmlSubtitle != null)
-            {
-                return false;
-            }
-
-            if (_xSubList != null)
-            {
-                return false;
-            }
-
-            if (_dvbSubtitles != null)
-            {
-                //                return _dvbSubtitles[index]. ??
-                return false;
-            }
-
-            if (_dvbPesSubtitles != null)
-            {
-                return false;
-            }
-
-            if (_binaryParagraphWithPositions != null)
-            {
-                return _binaryParagraphWithPositions[index].IsForced;
-            }
-
-            if (_bluRaySubtitlesOriginal != null)
-            {
-                return _bluRaySubtitles[index].IsForced;
-            }
-
-            if (_vobSubMergedPackList != null && checkBoxCustomFourColors.Checked)
-            {
-                return _vobSubMergedPackList[index].SubPicture.Forced;
-            }
-
-            if (_vobSubMergedPackList != null && index < _vobSubMergedPackList.Count)
-            {
-                return _vobSubMergedPackList[index].SubPicture.Forced;
-            }
-
-            return false;
-        }
+        public bool GetIsForced(int index) => _subtitle.GetParagraphOrDefault(index)?.Forced == true;
 
         public Bitmap GetSubtitleBitmap(int index, bool crop = true)
         {
@@ -1768,7 +1738,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                     }
                     else
                     {
-                        returnBmp = _spList[index].Picture.GetBitmap(null, Color.Transparent, Color.Black, Color.White, Color.Black, false);
+                        returnBmp = _spList[index].Picture.GetDvdSupBitmap();
                         if (makeTransparent && autoTransparentBackgroundToolStripMenuItem.Checked)
                         {
                             returnBmp.MakeTransparent();
@@ -1802,7 +1772,9 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                     {
                         try
                         {
-                            returnBmp = new Bitmap(fullFileName);
+                            using var imageStream = new FileStream(fullFileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                            using var sourceImage = new Bitmap(imageStream);
+                            returnBmp = sourceImage.Clone(new Rectangle(0, 0, sourceImage.Width, sourceImage.Height), sourceImage.PixelFormat);
                             if (makeTransparent && autoTransparentBackgroundToolStripMenuItem.Checked)
                             {
                                 returnBmp.MakeTransparent();
@@ -1847,7 +1819,9 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                             {
                                 try
                                 {
-                                    var temp = new Bitmap(fullFileName);
+                                    using var imageStream = new FileStream(fullFileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                                    using var sourceImage = new Bitmap(imageStream);
+                                    var temp = sourceImage.Clone(new Rectangle(0, 0, sourceImage.Width, sourceImage.Height), sourceImage.PixelFormat);
                                     if (temp.Width > maxWidth)
                                     {
                                         maxWidth = temp.Width;
@@ -2746,12 +2720,6 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
         internal CompareMatch GetNOcrCompareMatchNew(ImageSplitterItem targetItem, NikseBitmap parentBitmap, NOcrDb nOcrDb, bool tryItalicScaling, bool deepSeek, int index, List<ImageSplitterItem> list)
         {
             deepSeek = true;
-            var expandedResult = nOcrDb.GetMatchExpanded(parentBitmap, targetItem, index, list);
-            if (expandedResult != null)
-            {
-                return new CompareMatch(expandedResult.Text, expandedResult.Italic, expandedResult.ExpandCount, null, expandedResult) { ImageSplitterItem = targetItem };
-            }
-
             ClassicNOcrBitmap.SetBaselines(list);
             var result = nOcrDb.GetMatch(parentBitmap,list,targetItem,targetItem.Top,deepSeek,(int)numericUpDownNOcrMaxWrongPixels.Value);
             if (result == null)
@@ -3674,7 +3642,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
 
                 if (_abort)
                 {
-                    return MatchesToItalicStringConverter.GetStringWithItalicTags(matches);
+                    return ItalicTextMerger.MergeWithItalicTags(matches, _runAbbreviations ?? ItalicTextMerger.Abbreviations(_languageId));
                 }
 
                 if (!expandSelection && !shrinkSelection)
@@ -3689,7 +3657,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                 }
             }
 
-            string line = MatchesToItalicStringConverter.GetStringWithItalicTags(matches);
+            string line = ItalicTextMerger.MergeWithItalicTags(matches, _runAbbreviations ?? ItalicTextMerger.Abbreviations(_languageId));
 
             if (checkBoxAutoFixCommonErrors.Checked && _ocrFixEngine != null)
             {
@@ -3744,7 +3712,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                         j++;
                     }
 
-                    var tempLine = MatchesToItalicStringConverter.GetStringWithItalicTags(matches);
+                    var tempLine = ItalicTextMerger.MergeWithItalicTags(matches, _runAbbreviations ?? ItalicTextMerger.Abbreviations(_languageId));
                     var oldAutoGuessesUsed = new List<LogItem>(_ocrFixEngine.AutoGuessesUsed);
                     var oldUnknownWordsFound = new List<LogItem>(_ocrFixEngine.UnknownWordsFound);
                     _ocrFixEngine.AutoGuessesUsed.Clear();
@@ -3939,6 +3907,32 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             }
         }
 
+        private static void FixRecognizedGlyphs(List<CompareMatch> matches, int pixelsAreSpace, List<ImageSplitterItem> letters, ISet<ImageSplitterItem> manual = null)
+        {
+            var glyphs = matches.Select(m => new NOcrChar
+            {
+                Text = m.Text, Italic = m.Italic, ExpandCount = m.ExpandCount, ImageSplitterItem = m.ImageSplitterItem
+            }).ToList();
+            var source = new Dictionary<NOcrChar, CompareMatch>();
+            for (int i = 0; i < matches.Count; i++)
+            {
+                source.Add(glyphs[i], matches[i]);
+            }
+            glyphs = NOcrSpaceDetector.FixSpacingAfterRecognition(glyphs, pixelsAreSpace, letters);
+            NOcrCaseFixer.FixUppercaseWords(glyphs, manual);
+            matches.Clear();
+            foreach (var glyph in glyphs)
+            {
+                if (!source.TryGetValue(glyph, out var match))
+                {
+                    match = new CompareMatch(glyph.Text, glyph.Italic, glyph.ExpandCount, null) { ImageSplitterItem = glyph.ImageSplitterItem };
+                }
+                match.Text = glyph.Text;
+                match.Italic = glyph.Italic;
+                matches.Add(match);
+            }
+        }
+
         private string OcrViaNOCR(Bitmap bitmap, int listViewIndex)
         {
             if (_ocrFixEngine == null)
@@ -3961,7 +3955,9 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             {
                 matches = new List<CompareMatch>();
                 var listTemp = ClassicNOcrBitmap.Split(nbmpInput, NOcrSpaceDetector.SplitPixelsAreSpace, checkBoxRightToLeftNOCR.Checked, Configuration.Settings.VobSubOcr.TopToBottom, GetMinLineHeight(), _autoLineHeight);
-                listTemp=_classicSpaceDetector.RemoveFalseSpaces(listTemp,out _);
+                _nOcrDb.SetLanguageHint(_languageId);
+                listTemp = _classicSpaceDetector.RemoveFalseSpaces(listTemp, out var pixelsAreSpace);
+                var manual = new HashSet<ImageSplitterItem>();
                 var list = new List<ImageSplitterItem>();
                 foreach (var imageSplitterItem in listTemp)
                 {
@@ -4027,7 +4023,8 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                             }
 
                             var text = _vobSubOcrNOcrCharacter.NOcrChar.Text;
-                            matches.Add(new CompareMatch(text, _vobSubOcrNOcrCharacter.IsItalic, expandSelectionList.Count, null));
+                            manual.Add(item);
+                            matches.Add(new CompareMatch(text, _vobSubOcrNOcrCharacter.IsItalic, expandSelectionList.Count, null) { ImageSplitterItem = item });
                             expandSelectionList = new List<ImageSplitterItem>();
                         }
                         else if (result == DialogResult.Abort)
@@ -4043,7 +4040,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                     }
                     else if (item.NikseBitmap == null)
                     {
-                        matches.Add(new CompareMatch(item.SpecialCharacter, false, 0, null));
+                        matches.Add(new CompareMatch(item.SpecialCharacter, false, 0, null) { ImageSplitterItem = item });
                     }
                     else
                     {
@@ -4067,6 +4064,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                                 }
 
                                 string text = _vobSubOcrNOcrCharacter.NOcrChar.Text;
+                                manual.Add(item);
                                 matches.Add(new CompareMatch(text, _vobSubOcrNOcrCharacter.IsItalic, 0, null) { ImageSplitterItem = item });
                             }
                             else if (result == DialogResult.Abort)
@@ -4082,7 +4080,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                         }
                         else // found image match
                         {
-                            matches.Add(new CompareMatch(match.Text, match.Italic, 0, null) { ImageSplitterItem = item });
+                            matches.Add(new CompareMatch(match.Text, match.Italic, match.ExpandCount, null) { ImageSplitterItem = item });
                             if (match.ExpandCount > 0)
                             {
                                 index += match.ExpandCount - 1;
@@ -4092,7 +4090,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
 
                     if (_abort)
                     {
-                        return MatchesToItalicStringConverter.GetStringWithItalicTags(matches);
+                        return ItalicTextMerger.MergeWithItalicTags(matches, _runAbbreviations ?? ItalicTextMerger.Abbreviations(_languageId));
                     }
 
                     if (!expandSelection && !shrinkSelection)
@@ -4107,7 +4105,8 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                     }
                 }
 
-                line = MatchesToItalicStringConverter.GetStringWithItalicTags(matches);
+                FixRecognizedGlyphs(matches, pixelsAreSpace, list, manual);
+                line = ItalicTextMerger.MergeWithItalicTags(matches, _runAbbreviations ?? ItalicTextMerger.Abbreviations(_languageId));
             }
 
             var fixCommonErrors = checkBoxAutoFixCommonErrors.Checked;
@@ -4152,7 +4151,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
 
                         j++;
                     }
-                    var tempLine = MatchesToItalicStringConverter.GetStringWithItalicTags(matches);
+                    var tempLine = ItalicTextMerger.MergeWithItalicTags(matches, _runAbbreviations ?? ItalicTextMerger.Abbreviations(_languageId));
                     var oldAutoGuessesUsed = new List<LogItem>(_ocrFixEngine.AutoGuessesUsed);
                     var oldUnknownWordsFound = new List<LogItem>(_ocrFixEngine.UnknownWordsFound);
                     _ocrFixEngine.AutoGuessesUsed.Clear();
@@ -4566,16 +4565,71 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             return new ImageSplitterItem(minimumX, minimumY, nbmp);
         }
 
-        public Subtitle SubtitleFromOcr
+        public Subtitle SubtitleFromOcr => GetSubtitleFromOcr(null);
+
+        internal Subtitle GetSubtitleFromOcr(IDictionary<string, byte[]> sourceImages)
         {
-            get
+            if (!_classicCaptureAssaPosition && sourceImages == null)
             {
-                if(!_classicCaptureAssaPosition)return _subtitle;
-                var result=new Subtitle(_subtitle,false);result.Paragraphs.Clear();
-                foreach(var cue in _subtitle.Paragraphs)
-                    foreach(var text in OcrAssaAlignment.SplitTextByAlignmentGroups(cue.Text))result.Paragraphs.Add(new Paragraph(cue,true){Text=text});
-                result.Renumber();return result;
+                return _subtitle;
             }
+
+            var result = _classicCaptureAssaPosition ? new Subtitle(_subtitle, false) : _subtitle;
+            if (_classicCaptureAssaPosition)
+            {
+                result.Paragraphs.Clear();
+            }
+
+            for (var index = 0; index < _subtitle.Paragraphs.Count; index++)
+            {
+                var cue = _subtitle.Paragraphs[index];
+                byte[] image = null;
+                if (sourceImages != null)
+                {
+                    try
+                    {
+                        using (var bitmap = GetSubtitleBitmap(index))
+                        using (var buffer = new MemoryStream())
+                        {
+                            if (bitmap != null)
+                            {
+                                bitmap.Save(buffer, System.Drawing.Imaging.ImageFormat.Png);
+                                image = buffer.ToArray();
+                            }
+                        }
+                    }
+                    catch (Exception exception) when (exception is IOException || exception is ArgumentException ||
+                                                       exception is System.Runtime.InteropServices.ExternalException)
+                    {
+                        SeLogger.Error(exception, "Could not retain OCR source image for subtitle " + cue.Number);
+                    }
+                }
+
+                if (!_classicCaptureAssaPosition)
+                {
+                    if (image != null)
+                    {
+                        sourceImages[cue.Id] = image;
+                    }
+                    continue;
+                }
+
+                foreach (var text in OcrAssaAlignment.SplitTextByAlignmentGroups(cue.Text))
+                {
+                    var split = new Paragraph(cue, true) { Text = text };
+                    result.Paragraphs.Add(split);
+                    if (image != null)
+                    {
+                        sourceImages[split.Id] = image;
+                    }
+                }
+            }
+
+            if (_classicCaptureAssaPosition)
+            {
+                result.Renumber();
+            }
+            return result;
         }
 
         private void FormVobSubOcr_Shown(object sender, EventArgs e)
@@ -4679,6 +4733,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                 ReadyVobSubRip();
             }
 
+            UpdateForcedCueCount();
             VobSubOcr_Resize(null, null);
 
             if (Configuration.Settings.VobSubOcr.BinaryAutoDetectBestDb)
@@ -4937,6 +4992,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
         private void InitializeNOcrThreads(int max)
         {
             _nOcrDbThread = new NOcrDb(_nOcrDb, null);
+            _nOcrDbThread.SetLanguageHint(_languageId);
             _nOcrThreadResults = new NOcrThreadResult[max];
 
             int noOfThreads = Environment.ProcessorCount - 1;
@@ -5015,7 +5071,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
 
             var minLineHeight = GetMinLineHeight();
             var list = ClassicNOcrBitmap.Split(parentBitmap, NOcrSpaceDetector.SplitPixelsAreSpace, p.RightToLeft, Configuration.Settings.VobSubOcr.TopToBottom, minLineHeight, _autoLineHeight);
-            list=_classicSpaceDetector.RemoveFalseSpaces(list,out _);
+            list = _classicSpaceDetector.RemoveFalseSpaces(list, out var pixelsAreSpace);
             p.ResultMatches = new List<CompareMatch>();
             int index = 0;
             while (index < list.Count)
@@ -5023,7 +5079,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                 var item = list[index];
                 if (item.NikseBitmap == null)
                 {
-                    p.ResultMatches.Add(new CompareMatch(item.SpecialCharacter, false, 0, null));
+                    p.ResultMatches.Add(new CompareMatch(item.SpecialCharacter, false, 0, null) { ImageSplitterItem = item });
                 }
                 else
                 {
@@ -5034,7 +5090,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                         return;
                     }
 
-                    p.ResultMatches.Add(new CompareMatch(match.Text, match.Italic, 0, null) { ImageSplitterItem = item });
+                    p.ResultMatches.Add(new CompareMatch(match.Text, match.Italic, match.ExpandCount, null) { ImageSplitterItem = item });
                     if (match.ExpandCount > 0)
                     {
                         index += match.ExpandCount - 1;
@@ -5042,7 +5098,8 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                 }
                 index++;
             }
-            p.ResultText = MatchesToItalicStringConverter.GetStringWithItalicTags(p.ResultMatches);
+            FixRecognizedGlyphs(p.ResultMatches, pixelsAreSpace, list);
+            p.ResultText = ItalicTextMerger.MergeWithItalicTags(p.ResultMatches, _runAbbreviations ?? ItalicTextMerger.Abbreviations(_languageId));
         }
 
         private void CleanLogsGreaterThanOrEqualTo(decimal value)
@@ -5594,7 +5651,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
 
             var bmp = GetSubtitleBitmap(i);
             bool is302 = _ocrMethodIndex == _ocrMethodTesseract302;
-            _tesseractThreadRunner.AddImageJob(bmp, i, _languageId, string.Empty, _tesseractEngineMode.ToString(CultureInfo.InvariantCulture), is302, is302 && checkBoxTesseractMusicOn.Checked);
+            _tesseractThreadRunner.AddImageJob(bmp, i, _languageId, string.Empty, _tesseractEngineMode.ToString(CultureInfo.InvariantCulture), is302, is302 && checkBoxTesseractMusicOn.Checked, _vobSubMergedPackList?.Count > 0);
             _tesseractThreadRunner.CheckQueue();
             return false;
         }
@@ -5716,7 +5773,17 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             }
 
             string pngFileName = Path.GetTempPath() + Guid.NewGuid() + ".png";
-            bmp.Save(pngFileName, System.Drawing.Imaging.ImageFormat.Png);
+            if (_vobSubMergedPackList?.Count > 0)
+            {
+                var image = new NikseBitmap(bmp);
+                image.MakeBlackAndWhiteForVobSubOcr();
+                using var prepared = image.GetBitmap();
+                prepared.Save(pngFileName, System.Drawing.Imaging.ImageFormat.Png);
+            }
+            else
+            {
+                bmp.Save(pngFileName, System.Drawing.Imaging.ImageFormat.Png);
+            }
             var result = _tesseractRunner.Run(language, psmMode, tesseractEngineMode.ToString(CultureInfo.InvariantCulture), pngFileName, _ocrMethodIndex != _ocrMethodTesseract5);
             if (_tesseractRunner.TesseractErrors.Count <= 2 && !string.IsNullOrEmpty(_tesseractRunner.LastError))
             {
@@ -7364,7 +7431,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             {
                 using (var goToLine = new GoToLine())
                 {
-                    goToLine.Initialize(1, subtitleListView1.Items.Count);
+                    goToLine.Initialize(subtitleListView1);
                     if (goToLine.ShowDialog(this) == DialogResult.OK)
                     {
                         subtitleListView1.SelectNone();
@@ -7594,6 +7661,10 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
 
         private void LoadOcrFixEngine(string threeLetterIsoLanguageName, string hunspellName)
         {
+            var abbreviationLanguage = !string.IsNullOrWhiteSpace(hunspellName)
+                ? Path.GetFileNameWithoutExtension(hunspellName)
+                : !string.IsNullOrWhiteSpace(threeLetterIsoLanguageName) ? threeLetterIsoLanguageName : _importLanguageString;
+            _runAbbreviations = ItalicTextMerger.LoadAbbreviations(Configuration.DictionariesDirectory, abbreviationLanguage ?? _languageId);
             if (_ocrMethodIndex != _ocrMethodTesseract5 && _ocrMethodIndex != _ocrMethodTesseract302)
             {
                 try
@@ -7722,11 +7793,12 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                 comboBoxTesseractEngineMode.Visible = true;
                 labelTesseractEngineMode.Visible = true;
                 checkBoxTesseractFallback.Text = string.Format(LanguageSettings.Current.VobSubOcr.FallbackToX, "Tesseract 3.02");
-                if (Configuration.IsRunningOnWindows && !File.Exists(Path.Combine(Configuration.TesseractDirectory, "tesseract.exe")))
+                var needsInstall = !File.Exists(Path.Combine(Configuration.TesseractDirectory, "tesseract.exe"));
+                if (Configuration.IsRunningOnWindows && (needsInstall || !DownloadTesseract5.UpdateDeclined && DownloadTesseract5.IsOutdated(Configuration.TesseractDirectory)))
                 {
                     if (IntPtr.Size * 8 == 32)
                     {
-                        MessageBox.Show("Sorry, Tesseract {Tesseract5Version} requires a 64-bit processor");
+                        MessageBox.Show($"Sorry, Tesseract {Tesseract5Version} requires a 64-bit processor");
                         comboBoxOcrMethod.SelectedIndex = _ocrMethodBinaryImageCompare;
                         return;
                     }
@@ -7737,14 +7809,18 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
                         {
                             if (form.ShowDialog(this) == DialogResult.OK)
                             {
-                                buttonGetTesseractDictionaries_Click(sender, e);
+                                if (needsInstall) buttonGetTesseractDictionaries_Click(sender, e);
                             }
                         }
                     }
                     else
                     {
-                        comboBoxOcrMethod.SelectedIndex = _ocrMethodBinaryImageCompare;
-                        return;
+                        DownloadTesseract5.UpdateDeclined = true;
+                        if (needsInstall)
+                        {
+                            comboBoxOcrMethod.SelectedIndex = _ocrMethodBinaryImageCompare;
+                            return;
+                        }
                     }
                 }
             }
@@ -8270,6 +8346,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
 
             subtitleListView1.Fill(_subtitle);
             subtitleListView1.EndUpdate();
+            UpdateForcedCueCount();
         }
 
         private void LoadDvbSubtitles()
@@ -8390,6 +8467,10 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
         {
             _binaryParagraphList = binaryParagraphList;
             _subtitle = subtitle;
+            for (var index = 0; index < _subtitle.Paragraphs.Count; index++)
+            {
+                _subtitle.Paragraphs[index].Forced = binaryParagraphList.GetIsForced(index);
+            }
             subtitleListView1.Fill(_subtitle);
             subtitleListView1.SelectIndexAndEnsureVisible(0);
 
@@ -8812,7 +8893,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
 
             foreach (SpHeader header in _spList)
             {
-                Paragraph p = new Paragraph(string.Empty, header.StartTime.TotalMilliseconds, header.StartTime.TotalMilliseconds + header.Picture.Delay.TotalMilliseconds);
+                var p = new Paragraph(string.Empty, header.StartTime.TotalMilliseconds, header.StartTime.TotalMilliseconds + header.Picture.Delay.TotalMilliseconds) { Forced = header.Picture.Forced };
                 _subtitle.Paragraphs.Add(p);
             }
 
@@ -8870,7 +8951,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
 
             foreach (SubPicturesWithSeparateTimeCodes subItem in _mp4List)
             {
-                var p = new Paragraph(string.Empty, subItem.Start.TotalMilliseconds, subItem.End.TotalMilliseconds);
+                var p = new Paragraph(string.Empty, subItem.Start.TotalMilliseconds, subItem.End.TotalMilliseconds) { Forced = subItem.Picture.Forced };
                 _subtitle.Paragraphs.Add(p);
             }
 
@@ -9896,7 +9977,7 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             _subtitle.Paragraphs.Clear();
             foreach (var sub in _dvbSubtitles)
             {
-                _subtitle.Paragraphs.Add(new Paragraph(string.Empty, sub.StartMilliseconds, sub.EndMilliseconds));
+                _subtitle.Paragraphs.Add(new Paragraph(string.Empty, sub.StartMilliseconds, sub.EndMilliseconds) { Forced = sub.IsForced });
             }
 
             _subtitle.Renumber();
@@ -10016,8 +10097,9 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             _numericUpDownMaxErrorPct = (double)numericUpDownMaxErrorPct.Value;
         }
 
-        private void subtitleListView1_DoubleClick(object sender, EventArgs e)
+        private void subtitleListView1_DoubleClick(object sender, System.Windows.Forms.MouseEventArgs e)
         {
+            if (subtitleListView1.GetItemAt(e.X, e.Y) == null) return;
             if (subtitleListView1.SelectedItems.Count > 0 && _ocrMethodIndex == _ocrMethodBinaryImageCompare)
             {
                 InspectImageCompareMatchesForCurrentImageToolStripMenuItem_Click(null, null);
@@ -10379,14 +10461,22 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             }
         }
 
+        private void ToggleClassicTagWithOcrSpelling(string tag)
+        {
+            TextBoxListViewToggleTag(tag);
+            var cue = _subtitle.GetParagraphOrDefault(_selectedIndex);
+            if (cue != null && _unknownWordsDictionary.TryGetValue(cue.Id, out var unknown))
+                SetUnknownWordsColor(_selectedIndex, unknown, HtmlUtil.RemoveHtmlTags(cue.Text));
+        }
+
         private void boldToolStripMenuItem1_Click(object sender, EventArgs e)
         {
-            TextBoxListViewToggleTag(HtmlUtil.TagBold);
+            ToggleClassicTagWithOcrSpelling(HtmlUtil.TagBold);
         }
 
         private void italicToolStripMenuItem1_Click(object sender, EventArgs e)
         {
-            TextBoxListViewToggleTag(HtmlUtil.TagItalic);
+            ToggleClassicTagWithOcrSpelling(HtmlUtil.TagItalic);
         }
 
         private void underlineToolStripMenuItem1_Click(object sender, EventArgs e)
@@ -10630,15 +10720,12 @@ namespace Nikse.SubtitleEdit.Forms.Ocr
             }
         }
 
-        public void FindDialogFindPrevious(string findText)
+        public void FindDialogFindPrevious(string findText, ReplaceType findReplaceType, Regex regex)
         {
-            if (_findHelper == null)
-            {
-                return;
-            }
-
+            _findHelper = _findHelper ?? _findDialog.GetFindDialogHelper(_selectedIndex);
+            _findHelper.FindReplaceType = findReplaceType;
             _findHelper.FindText = findText;
-            _findHelper.FindTextLength = findText.Length;
+            _findHelper.SetRegex(regex);
             _findHelper.InProgress = true;
             var tb = textBoxCurrentText;
 

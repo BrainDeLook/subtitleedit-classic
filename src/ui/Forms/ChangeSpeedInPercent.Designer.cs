@@ -94,12 +94,12 @@
             0});
             this.numericUpDownPercent.Location = new System.Drawing.Point(12, 40);
             this.numericUpDownPercent.Maximum = new decimal(new int[] {
-            200,
+            1000,
             0,
             0,
             0});
             this.numericUpDownPercent.Minimum = new decimal(new int[] {
-            50,
+            1,
             0,
             0,
             0});

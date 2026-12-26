@@ -13,6 +13,17 @@ namespace Nikse.SubtitleEdit.Forms
         {
             UiUtil.PreInitialize(this);
             InitializeComponent();
+            listBoxTracks.MouseDoubleClick += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Left && listBoxTracks.IndexFromPoint(e.Location) >= 0)
+                    buttonOK_Click(s, e);
+            };
+            listBoxTracks.KeyDown += (s, e) =>
+            {
+                if (e.KeyData != Keys.Enter || listBoxTracks.SelectedIndex < 0) return;
+                e.SuppressKeyPress = true;
+                buttonOK_Click(s, e);
+            };
             UiUtil.FixFonts(this);
             foreach (string track in tracks)
             {

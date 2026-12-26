@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Nikse.SubtitleEdit.Logic
 {
@@ -19,6 +20,7 @@ namespace Nikse.SubtitleEdit.Logic
     public sealed class ClassicCommandPalette
     {
         private static readonly List<string> Recent = new List<string>();
+        private static readonly Regex CommandIdWords = new Regex("(?<=[a-z0-9])(?=[A-Z])", RegexOptions.Compiled);
         public static string Clean(string text) => (text ?? "").Replace("&&", "\u0001").Replace("&", "").Replace("\u0001", "&").Trim().TrimEnd('.', '…');
         private static string Initials(string text)
         {
@@ -35,9 +37,13 @@ namespace Nikse.SubtitleEdit.Logic
         private static int Score(ClassicPaletteCommand item, string query, string[] tokens)
         {
             var name = item.Name.ToLowerInvariant();
-            var searchable = (item.Name + " " + item.Group + " " + item.Shortcut).ToLowerInvariant();
+            var searchable = item.Name + " " + item.Group + " " + item.Shortcut + " " + CommandIdWords.Replace(item.Id ?? "", " ");
+            if (searchable.IndexOf("ocr", StringComparison.OrdinalIgnoreCase) >= 0) searchable += " распознавание текста вшитые субтитры";
+            if (searchable.IndexOf("whisper", StringComparison.OrdinalIgnoreCase) >= 0) searchable += " asr transcribe распознавание речи аудио в текст";
+            if (searchable.IndexOf("texttospeech", StringComparison.OrdinalIgnoreCase) >= 0 || searchable.IndexOf("text to speech", StringComparison.OrdinalIgnoreCase) >= 0) searchable += " tts озвучка дубляж";
+            if (searchable.IndexOf("burnin", StringComparison.OrdinalIgnoreCase) >= 0 || searchable.IndexOf("burn in", StringComparison.OrdinalIgnoreCase) >= 0) searchable += " hardsub хардсаб";
             var initials = tokens.Length == 1 && query.Length > 1 && Initials(name).StartsWith(query, StringComparison.Ordinal);
-            if (!initials && tokens.Any(t => !searchable.Contains(t))) return -1;
+            if (!initials && !SearchQuery.Matches(searchable, tokens)) return SearchQuery.Matches(searchable, tokens, allowTypos: true) ? 6 : -1;
             if (name.StartsWith(query, StringComparison.Ordinal)) return 0;
             if (initials) return 1;
             if (tokens.All(t => WordStart(name, t))) return 2;
@@ -47,7 +53,7 @@ namespace Nikse.SubtitleEdit.Logic
         private static int RecentRank(ClassicPaletteCommand command) { var rank = Recent.IndexOf(command.Id); return rank < 0 ? int.MaxValue : rank; }
         public static List<ClassicPaletteCommand> Filter(IEnumerable<ClassicPaletteCommand> commands, string query)
         {
-            query = (query ?? "").Trim().ToLowerInvariant(); var tokens = query.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            query = (query ?? "").Trim().ToLowerInvariant(); var tokens = SearchQuery.Tokenize(query);
             return commands.Select(c => new { Command = c, Score = tokens.Length == 0 ? 0 : Score(c, query, tokens) }).Where(c => c.Score >= 0)
                 .OrderBy(c => c.Score).ThenBy(c => RecentRank(c.Command)).ThenBy(c => c.Command.Name, StringComparer.CurrentCultureIgnoreCase).Select(c => c.Command).ToList();
         }

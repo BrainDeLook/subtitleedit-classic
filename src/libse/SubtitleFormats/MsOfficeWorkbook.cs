@@ -1,7 +1,6 @@
 ﻿using Nikse.SubtitleEdit.Core.Common;
 using System;
 using System.Collections.Generic;
-using System.Text;
 using System.Xml;
 
 namespace Nikse.SubtitleEdit.Core.SubtitleFormats
@@ -21,9 +20,7 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
 
         public override bool IsMine(List<string> lines, string fileName)
         {
-            var sb = new StringBuilder();
-            lines.ForEach(line => sb.AppendLine(line));
-            var xmlAsString = sb.ToString().Trim();
+            var xmlAsString = JoinLinesTrimmed(lines);
             return xmlAsString.Contains("urn:schemas-microsoft-com:office:excel") && base.IsMine(lines, fileName);
         }
 
@@ -124,7 +121,8 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
             MakeCell(xml, row, HtmlUtil.RemoveHtmlTags(p.Text.Replace(Environment.NewLine, "\n"), true));
             MakeCell(xml, row, string.Empty);
             MakeCell(xml, row, string.Empty);
-            MakeCell(xml, row, "0");
+            MakeCell(xml, row, "0"); // Good
+            MakeCell(xml, row, "0"); // Marked
             MakeAlignmentCell(xml, p, row);
             MakeCell(xml, row, "None");
             MakeCell(xml, row, p.Actor);
@@ -149,16 +147,26 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
         public override void LoadSubtitle(Subtitle subtitle, List<string> lines, string fileName)
         {
             _errorCount = 0;
-            var sb = new StringBuilder();
-            lines.ForEach(line => sb.AppendLine(line));
             var xml = new XmlDocument { XmlResolver = null, PreserveWhitespace = true };
             try
             {
-                xml.LoadXml(sb.ToString().RemoveControlCharactersButWhiteSpace().Trim());
+                xml.LoadXml(JoinLines(lines).RemoveControlCharactersButWhiteSpace().Trim());
             }
             catch
             {
-                xml.LoadXml(sb.ToString());
+                try
+                {
+                    xml.LoadXml(JoinLines(lines));
+                }
+                catch (Exception exception)
+                {
+                    // The retry is the last chance to make sense of the file; a truncated or
+                    // damaged one must read as "not mine", not throw out of the reader (and out
+                    // of IsMine, which runs for every format when a file is opened).
+                    System.Diagnostics.Debug.WriteLine(exception.Message);
+                    _errorCount = 1;
+                    return;
+                }
             }
 
             var xmlNamespaceManager = MakeNamespaceManager(xml);
@@ -176,7 +184,19 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                     var start = cells[0].SelectSingleNode("ss:Data", xmlNamespaceManager)?.InnerText;
                     var end = cells[1].SelectSingleNode("ss:Data", xmlNamespaceManager)?.InnerText;
                     var text = cells[2].SelectSingleNode("ss:Data", xmlNamespaceManager)?.InnerText;
-                    var alignment = cells[7].SelectSingleNode("ss:Data", xmlNamespaceManager)?.InnerText;
+                    // Columns per the header row: Start, End, Text, Description, Comment, Good, Marked,
+                    // Position, Line Shift, Actors. Older SE files wrote 9 cells (no Marked), so
+                    // Position was the 7th cell and the actor the 9th.
+                    var tenColumns = cells.Count >= 10;
+                    var alignment = cells[tenColumns ? 7 : 6].SelectSingleNode("ss:Data", xmlNamespaceManager)?.InnerText;
+                    var actor = cells[tenColumns ? 9 : 8].SelectSingleNode("ss:Data", xmlNamespaceManager)?.InnerText;
+
+                    if (string.IsNullOrEmpty(start) || !char.IsDigit(start.TrimStart()[0]))
+                    {
+                        // the header row ("Start", "End", ...) - it was counted as an error, so a
+                        // one-cue workbook (1 cue, 1 error) was never detected
+                        continue;
+                    }
 
                     try
                     {
@@ -185,6 +205,11 @@ namespace Nikse.SubtitleEdit.Core.SubtitleFormats
                             DecodeTimeCodeFrames(start, new[] { ':' }),
                             DecodeTimeCodeFrames(end, new[] { ':' }),
                             GetAlignment(alignment) + text);
+                        if (!string.IsNullOrWhiteSpace(actor))
+                        {
+                            p.Actor = actor;
+                        }
+
                         subtitle.Paragraphs.Add(p);
                     }
                     catch

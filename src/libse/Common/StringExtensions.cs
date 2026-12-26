@@ -503,7 +503,17 @@ namespace Nikse.SubtitleEdit.Core.Common
             return RestoreSavedAndRemovedTags(properCaseText, tags);
         }
 
+        public static string ToUpperWithCapitalSharpS(this string text, CultureInfo culture)
+        {
+            return text.ToUpper(culture).Replace('\u00DF', '\u1E9E');
+        }
+
         public static string ToLowercaseButKeepTags(this string input)
+        {
+            return ToLowercaseButKeepTags(input, CultureInfo.InvariantCulture);
+        }
+
+        public static string ToLowercaseButKeepTags(this string input, CultureInfo culture)
         {
             if (string.IsNullOrWhiteSpace(input))
             {
@@ -512,7 +522,7 @@ namespace Nikse.SubtitleEdit.Core.Common
 
             var sb = new StringBuilder();
             var tags = RemoveAndSaveTags(input, sb, new SubRip());
-            var lowercaseText = sb.ToString().ToLowerInvariant();
+            var lowercaseText = sb.ToString().ToLower(culture ?? CultureInfo.InvariantCulture);
             var result = RestoreSavedAndRemovedTags(lowercaseText, tags);
             return result;
         }
