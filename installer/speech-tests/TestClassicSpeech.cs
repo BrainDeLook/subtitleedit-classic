@@ -81,7 +81,12 @@ internal static class TestClassicSpeech
         Check(File.ReadAllLines(Path.Combine(job,"transcript.args")).Contains("C:\\папка с пробелом\\голос.wav"),"argv quoting");
         Environment.SetEnvironmentVariable("MOCK_SPEECH_MODE","empty-vad"); options.UseVad=true;
         transcript=ClassicSpeechRunner.TranscribeAsync(engine,model,options,"audio.wav",job,null,CancellationToken.None,null,mock).GetAwaiter().GetResult();
-        Check(transcript.Paragraphs.Count==1 && File.ReadAllLines(Path.Combine(job,"transcript.runs")).Contains("vad"),"VAD retry");
+        Check(transcript.Paragraphs.Count==0 && File.ReadAllLines(Path.Combine(job,"transcript.runs")).Last()=="vad","GigaAM requires VAD");
+        var optional = ClassicSpeechCatalog.Get(ClassicSpeechCatalog.Crisp,"parakeet");
+        var retryJob = Path.Combine(directory,"optional-vad");
+        Directory.CreateDirectory(retryJob);
+        transcript=ClassicSpeechRunner.TranscribeAsync(optional,optional.Models.First(m=>!m.Aligner),options,"audio.wav",retryJob,null,CancellationToken.None,null,mock).GetAwaiter().GetResult();
+        Check(transcript.Paragraphs.Count==1 && File.ReadAllLines(Path.Combine(retryJob,"transcript.runs")).SequenceEqual(new[]{"vad","speech"}),"VAD retry");
         Environment.SetEnvironmentVariable("MOCK_SPEECH_MODE","failure");
         Expect<InvalidOperationException>(()=>ClassicSpeechRunner.TranscribeAsync(engine,model,options,"audio.wav",job,null,CancellationToken.None,null,mock).GetAwaiter().GetResult());
         Environment.SetEnvironmentVariable("MOCK_SPEECH_MODE","hang"); options.UseVad=false;
